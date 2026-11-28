@@ -47,6 +47,10 @@ x-oc2-plugins:
   enabled: true
   allowlist: [superpowers]
 
+x-host-v2-plugins:
+  enabled: true
+  allowlist: [superpowers, justice]
+
 x-oc2-phase4:
   enabled: true
   allowlist: [akane, sibyl]
@@ -291,13 +295,14 @@ shell: bash
 snapshot: true
 
 plugin:
-  - "superpowers@git+https://github.com/obra/superpowers.git#v6.4.2"
+  - "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2"
   # - "@yohi/sibyl/server@1.0.0"
   - "file:///home/y_ohi/program/private/sibyl/dist/server.js"
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "file://{env:HOME}/program/private/justice-v4/dist/opencode-plugin.js"
+  # - "file://{env:HOME}/program/private/justice-v4/dist/opencode-plugin.js"
+  - "@yohi/justice@6.0.0-rc1"
   - "@yohi/akane@1.6.2"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.3.0"

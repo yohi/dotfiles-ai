@@ -29,6 +29,11 @@ HOST_V2_APM_EXCLUDED = {
     "anthropics/claude-code//plugins/code-review":
         "Claude Code plugin path is absent upstream; not a Host V2 skill",
 }
+HOST_V2_PLUGIN_PACKAGE_NAMES = {
+    "superpowers": "superpowers",
+    "justice": "@yohi/justice",
+}
+HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 
 
 
@@ -38,6 +43,46 @@ def stop(message: str) -> None:
 
 def json_hash(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def project_host_plugins(source: dict) -> list[str]:
+    """Project only explicitly enabled, allowlisted Host V2 plugins."""
+    if "x-host-v2-plugins" not in source:
+        return []
+    selection = source["x-host-v2-plugins"]
+    if not isinstance(selection, dict) or set(selection) != {"enabled", "allowlist"}:
+        stop("x-host-v2-plugins fields are invalid")
+    enabled = selection["enabled"]
+    allowlist = selection["allowlist"]
+    if type(enabled) is not bool:
+        stop("x-host-v2-plugins.enabled must be a boolean")
+    if (not isinstance(allowlist, list)
+            or any(not isinstance(item, str) or not item for item in allowlist)
+            or len(allowlist) != len(set(allowlist))):
+        stop("x-host-v2-plugins.allowlist must be a unique list of nonempty strings")
+    unsupported = set(allowlist) - HOST_V2_PLUGIN_IDS
+    if unsupported:
+        stop(f"unsupported Host V2 plugin candidate(s): {sorted(unsupported)}")
+    if not enabled:
+        return []
+    if not allowlist:
+        stop("enabled Host V2 plugin selection must include at least one plugin")
+
+    declarations = source.get("plugin")
+    if (not isinstance(declarations, list)
+            or any(not isinstance(item, str) or not item for item in declarations)):
+        stop("APM plugin declarations must be a list of nonempty strings")
+    projected = []
+    for plugin_id in allowlist:
+        package_name = HOST_V2_PLUGIN_PACKAGE_NAMES[plugin_id]
+        matches = [
+            item for item in declarations
+            if item == package_name or item.startswith(f"{package_name}@")
+        ]
+        if len(matches) != 1:
+            stop(f"enabled {plugin_id} plugin must have exactly one APM plugin declaration")
+        projected.append(matches[0])
+    return projected
 
 
 def read_object(path: Path) -> dict:
@@ -60,7 +105,7 @@ def apm_version(command: str) -> tuple[int, int, int]:
     return version
 
 
-def prepare_apm_manifest() -> tuple[dict, str]:
+def prepare_apm_manifest() -> tuple[dict, str, list[str]]:
     """Project only APM-owned fields out of the anchor-bearing source SSOT."""
     source = REPO / "apm.yml"
     if source.is_symlink() or not source.is_file() or source.stat().st_size > 2 * 1024 * 1024:
@@ -71,6 +116,7 @@ def prepare_apm_manifest() -> tuple[dict, str]:
         stop(f"cannot parse source APM SSOT: {exc}")
     if not isinstance(parsed, dict) or not isinstance(parsed.get("dependencies"), dict):
         stop("APM SSOT lacks dependencies mapping")
+    host_plugins = project_host_plugins(parsed)
     dependencies = parsed["dependencies"]
     packages, servers = dependencies.get("apm"), dependencies.get("mcp")
     if not isinstance(packages, list) or not isinstance(servers, list):
@@ -114,7 +160,7 @@ def prepare_apm_manifest() -> tuple[dict, str]:
             return True
 
     rendered = yaml.dump(manifest, Dumper=NoAliasDumper, sort_keys=False, allow_unicode=True)
-    return manifest, rendered
+    return manifest, rendered, host_plugins
 
 
 def stage_apm_source(stage: Path, rendered: str) -> None:
@@ -153,7 +199,7 @@ def destination_ok(dest: Path, prior: dict | None, name: str) -> None:
 
 def refresh_codegraph_mcp(home: Path) -> None:
     """Refresh only CodeGraph's Host V2 command, retaining MCP enablement."""
-    manifest, _ = prepare_apm_manifest()
+    manifest, _, _ = prepare_apm_manifest()
     matches = [item for item in manifest["dependencies"]["mcp"]
                if isinstance(item, dict) and item.get("name") == "codegraph"]
     if (len(matches) != 1 or matches[0].get("command") != "codegraph"
@@ -251,19 +297,30 @@ def apply(apm: str, home: Path) -> None:
     if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
         stop("V2 MCP configuration is not an mcp.servers mapping")
     old_servers = mcp.get("servers", {})
+    old_plugins = config.get("plugins", [])
+    if not isinstance(old_plugins, list):
+        stop("V2 plugins configuration is not a list")
     prior = read_object(state_path) if state_path.exists() or state_path.is_symlink() else None
     if prior:
         if json_hash(old_servers) != prior.get("mcp_sha256"):
             stop("V2 MCP entries changed since last APM sync; refusing overwrite")
+        prior_plugins_hash = prior.get("plugins_sha256")
+        if prior_plugins_hash is None:
+            if old_plugins:
+                stop("unmanaged V2 plugin entries exist; refusing overwrite")
+        elif json_hash(old_plugins) != prior_plugins_hash:
+            stop("V2 plugins changed since last APM sync; refusing overwrite")
     elif old_servers:
         stop("unmanaged V2 MCP entries exist; refusing overwrite")
+    elif old_plugins:
+        stop("unmanaged V2 plugin entries exist; refusing overwrite")
     for name in ("skills", "commands", "AGENTS.md"):
         destination_ok(private / name, prior, name)
 
     # APM's --root redirects project package, MCP and lockfile outputs to stage.
     # The seed forces native V2 mcp.servers layout rather than legacy V1 mcp.
     # Validate the source before writing any stage files or invoking APM.
-    manifest, rendered = prepare_apm_manifest()
+    manifest, rendered, host_plugins = prepare_apm_manifest()
     snapshots = home / ".local/share/opencode-v2/apm-host-snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=snapshots))
@@ -302,6 +359,7 @@ def apply(apm: str, home: Path) -> None:
         # Existing user-defined V2 settings are retained; imported tools are
         # disabled until the human owner explicitly chooses which to activate.
         config["mcp"] = {**mcp, "servers": servers}
+        config["plugins"] = host_plugins
         asset_paths = {
             "skills": stage / ".agents/skills",
             "commands": stage / ".opencode/commands",
@@ -319,6 +377,7 @@ def apply(apm: str, home: Path) -> None:
         stage.rename(snapshot)
         promoted = True
         state = {"snapshot": str(snapshot), "mcp_sha256": json_hash(servers),
+                 "plugins_sha256": json_hash(host_plugins),
                  "apm_version": apm_version(apm), "source": "apm.yml"}
         # No partial generated files are exposed until the APM pipeline and
         # validation have succeeded. Adapter swaps and config are per-file atomic.
@@ -366,10 +425,11 @@ def main() -> int:
     version = apm_version(apm)
     print(f"APM {'.'.join(map(str, version))}; source={REPO / 'apm.yml'}; target=opencode")
     if args.check:
-        manifest, rendered = prepare_apm_manifest()
+        manifest, rendered, host_plugins = prepare_apm_manifest()
         print(f"CHECK_ONLY: APM-only manifest valid; "
               f"{len(manifest['dependencies']['apm'])} packages, "
-              f"{len(manifest['dependencies']['mcp'])} MCP entries; "
+              f"{len(manifest['dependencies']['mcp'])} MCP entries, "
+              f"selected plugins={len(host_plugins)}; "
               f"normalized SHA-256={hashlib.sha256(rendered.encode()).hexdigest()}")
         print("No files changed; this does not resolve or execute dependencies.")
         return 0

@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 import hashlib
-import hashlib
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -91,6 +91,159 @@ class APMHostV2Tests(unittest.TestCase):
         for name in ['AGENTS.md','skills','commands']:
             self.assertTrue((self.config.parent / name).is_symlink())
         self.assertEqual((self.config.parent/'AGENTS.md').read_text(), 'instructions')
+
+    def test_initial_apply_projects_only_x_host_v2_plugins(self):
+        result = self.run_cli('--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        obj = json.loads(self.config.read_text())
+        expected = [
+            'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
+            '@yohi/justice@6.0.0-rc1',
+        ]
+        self.assertEqual(obj['plugins'], expected)
+        state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
+        self.assertEqual(state['plugins_sha256'], hashlib.sha256(json.dumps(
+            expected, sort_keys=True, separators=(',', ':')
+        ).encode()).hexdigest())
+
+    def test_projected_host_v2_plugins_follow_allowlist_and_apm_specs(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        result = project_plugins({
+            'x-host-v2-plugins': {
+                'enabled': True,
+                'allowlist': ['superpowers', 'justice'],
+            },
+            'plugin': [
+                '@yohi/justice@6.0.0-rc1',
+                'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
+                '@yohi/akane@3.0.1',
+                '@nick-vi/opencode-type-inject@latest',
+            ],
+        })
+        self.assertEqual(result, [
+            'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
+            '@yohi/justice@6.0.0-rc1',
+        ])
+
+    def test_missing_host_v2_plugin_selection_projects_none(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        self.assertEqual(project_plugins({}), [])
+
+    def test_disabled_host_v2_plugin_selection_projects_none(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        self.assertEqual(project_plugins({
+            'x-host-v2-plugins': {
+                'enabled': False,
+                'allowlist': ['superpowers', 'justice'],
+            },
+        }), [])
+
+    def test_enabled_empty_host_v2_plugin_allowlist_is_rejected(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        with self.assertRaisesRegex(RuntimeError, 'at least one plugin'):
+            project_plugins({
+                'x-host-v2-plugins': {'enabled': True, 'allowlist': []},
+                'plugin': [],
+            })
+
+    def test_unknown_host_v2_plugin_id_is_rejected(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        with self.assertRaisesRegex(RuntimeError, 'unsupported Host V2 plugin'):
+            project_plugins({
+                'x-host-v2-plugins': {
+                    'enabled': True,
+                    'allowlist': ['justice-extra'],
+                },
+                'plugin': ['@yohi/justice-extra@6.0.0-rc1'],
+            })
+
+    def test_duplicate_host_v2_plugin_id_is_rejected(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        with self.assertRaisesRegex(RuntimeError, 'unique list'):
+            project_plugins({
+                'x-host-v2-plugins': {
+                    'enabled': True,
+                    'allowlist': ['justice', 'justice'],
+                },
+                'plugin': ['@yohi/justice@6.0.0-rc1'],
+            })
+
+    def test_malformed_host_v2_plugin_selection_is_rejected(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        invalid_selections = (
+            None,
+            {'enabled': True, 'allowlist': ['justice'], 'extra': False},
+            {'enabled': 'true', 'allowlist': ['justice']},
+            {'enabled': True, 'allowlist': 'justice'},
+        )
+        for selection in invalid_selections:
+            with self.subTest(selection=selection), self.assertRaises(RuntimeError):
+                project_plugins({'x-host-v2-plugins': selection})
+
+    def test_missing_host_v2_plugin_declaration_is_rejected(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
+            project_plugins({
+                'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
+                'plugin': ['superpowers@git+https://github.com/obra/superpowers.git#v7.0.2'],
+            })
+
+    def test_duplicate_host_v2_plugin_declaration_is_rejected(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
+            project_plugins({
+                'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
+                'plugin': [
+                    '@yohi/justice@6.0.0-rc1',
+                    '@yohi/justice@6.0.0-rc1',
+                ],
+            })
+
+    def test_justice_package_prefix_collision_is_rejected(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
+            project_plugins({
+                'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
+                'plugin': ['@yohi/justice-extra@6.0.0-rc1'],
+            })
+
+    def test_unmanaged_plugins_are_rejected(self):
+        obj = json.loads(self.config.read_text())
+        obj['plugins'] = ['manual-plugin']
+        self.config.write_text(json.dumps(obj))
+        before = self.config.read_bytes()
+        result = self.run_cli('--apply')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('unmanaged', result.stderr)
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_modified_apm_plugins_are_rejected(self):
+        self.assertEqual(self.run_cli('--apply').returncode, 0)
+        obj = json.loads(self.config.read_text())
+        obj['plugins'].append('manual-plugin')
+        self.config.write_text(json.dumps(obj))
+        before = self.config.read_bytes()
+        result = self.run_cli('--apply')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('changed', result.stderr)
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_legacy_receipt_with_empty_plugins_can_be_upgraded(self):
+        self.assertEqual(self.run_cli('--apply').returncode, 0)
+        obj = json.loads(self.config.read_text())
+        obj['plugins'] = []
+        self.config.write_text(json.dumps(obj))
+        state_file = self.config.parent / 'apm-host-sync-state.json'
+        state = json.loads(state_file.read_text())
+        state.pop('plugins_sha256', None)
+        state_file.write_text(json.dumps(state))
+        result = self.run_cli('--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = [
+            'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
+            '@yohi/justice@6.0.0-rc1',
+        ]
+        self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
     def test_apm_manifest_normalized_and_source_unchanged(self):
         original = (SCRIPT.parents[2] / 'apm.yml').read_bytes()
@@ -262,11 +415,13 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertFalse((self.config.parent/'skills').exists())
 
     def test_unmanaged_mcp_stops(self):
-        obj=json.loads(self.config.read_text()); obj['mcp']['servers']['mine']={}
+        obj=json.loads(self.config.read_text())
+        obj['mcp']['servers']['mine']={}
         self.config.write_text(json.dumps(obj))
         result=self.run_cli('--apply')
         self.assertNotEqual(result.returncode,0)
         self.assertIn('unmanaged',result.stderr)
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()
