@@ -19,7 +19,7 @@ V2 while keeping the OC2 Sandbox plugin selection unchanged.
   enabled with `allowlist: [superpowers, justice]`.
 - Preserve the existing `plugin:` declarations and pins, including
   `superpowers@git+https://github.com/obra/superpowers.git#v7.0.2` and
-  `@yohi/justice@6.0.0-rc1`.
+  `@yohi/justice@6.0.0-rc.1`.
 - Do not copy unrelated entries from the complete APM `plugin:` list.
 - Do not apply the result to the live Host V2 profile during implementation.
 

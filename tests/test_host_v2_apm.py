@@ -98,7 +98,7 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.0.0-rc1',
+            '@yohi/justice@6.0.0-rc.1',
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -114,7 +114,7 @@ class APMHostV2Tests(unittest.TestCase):
                 'allowlist': ['superpowers', 'justice'],
             },
             'plugin': [
-                '@yohi/justice@6.0.0-rc1',
+                '@yohi/justice@6.0.0-rc.1',
                 'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
                 '@yohi/akane@3.0.1',
                 '@nick-vi/opencode-type-inject@latest',
@@ -122,7 +122,7 @@ class APMHostV2Tests(unittest.TestCase):
         })
         self.assertEqual(result, [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.0.0-rc1',
+            '@yohi/justice@6.0.0-rc.1',
         ])
 
     def test_missing_host_v2_plugin_selection_projects_none(self):
@@ -131,7 +131,7 @@ class APMHostV2Tests(unittest.TestCase):
             'x-oc2-plugins': {'enabled': True, 'allowlist': ['superpowers']},
             'plugin': [
                 'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-                '@yohi/justice@6.0.0-rc1',
+                '@yohi/justice@6.0.0-rc.1',
                 '@nick-vi/opencode-type-inject@latest',
             ],
         }), [])
@@ -145,7 +145,7 @@ class APMHostV2Tests(unittest.TestCase):
             },
             'plugin': [
                 'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-                '@yohi/justice@6.0.0-rc1',
+                '@yohi/justice@6.0.0-rc.1',
                 '@nick-vi/opencode-type-inject@latest',
             ],
         }), [])
@@ -183,7 +183,7 @@ class APMHostV2Tests(unittest.TestCase):
                     'enabled': True,
                     'allowlist': ['justice', 'justice'],
                 },
-                'plugin': ['@yohi/justice@6.0.0-rc1'],
+                'plugin': ['@yohi/justice@6.0.0-rc.1'],
             })
 
     def test_malformed_host_v2_plugin_selection_is_rejected(self):
@@ -225,8 +225,8 @@ class APMHostV2Tests(unittest.TestCase):
             project_plugins({
                 'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
                 'plugin': [
-                    '@yohi/justice@6.0.0-rc1',
-                    '@yohi/justice@6.0.0-rc1',
+                    '@yohi/justice@6.0.0-rc.1',
+                    '@yohi/justice@6.0.0-rc.1',
                 ],
             })
 
@@ -272,7 +272,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.0.0-rc1',
+            '@yohi/justice@6.0.0-rc.1',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 

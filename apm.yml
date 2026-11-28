@@ -302,7 +302,7 @@ plugin:
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
   # - "file://{env:HOME}/program/private/justice-v4/dist/opencode-plugin.js"
-  - "@yohi/justice@6.0.0-rc1"
+  - "@yohi/justice@6.0.0-rc.1"
   - "@yohi/akane@1.6.2"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.3.0"
