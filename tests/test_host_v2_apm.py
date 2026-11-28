@@ -14,6 +14,7 @@ import unittest
 import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'host/opencode2/sync_apm.py'
+sys.path.insert(0, str(SCRIPT.parent))
 MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
@@ -452,6 +453,84 @@ class APMHostV2Tests(unittest.TestCase):
         result=self.run_cli('--apply')
         self.assertNotEqual(result.returncode,0)
         self.assertIn('unmanaged',result.stderr)
+
+    def test_check_rejects_unmanaged_mcp_without_writing(self):
+        obj=json.loads(self.config.read_text())
+        obj['mcp']['servers']['mine']={'type':'remote','url':'https://example.invalid'}
+        self.config.write_text(json.dumps(obj))
+        before=self.config.read_bytes()
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('unmanaged',result.stderr)
+        self.assertEqual(self.config.read_bytes(),before)
+        self.assertFalse((self.home/'.local').exists())
+
+    def test_check_rejects_unmanaged_plugin_without_writing(self):
+        obj=json.loads(self.config.read_text())
+        obj['plugins']=['manual-plugin']
+        self.config.write_text(json.dumps(obj))
+        before=self.config.read_bytes()
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('unmanaged',result.stderr)
+        self.assertEqual(self.config.read_bytes(),before)
+
+    def test_check_rejects_receipt_hash_mismatch(self):
+        self.assertEqual(self.run_cli('--apply').returncode,0)
+        state_file=self.config.parent/'apm-host-sync-state.json'
+        state=json.loads(state_file.read_text())
+        state['mcp_sha256']='0'*64
+        state_file.write_text(json.dumps(state))
+        before=self.config.read_bytes()
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('changed',result.stderr)
+        self.assertEqual(self.config.read_bytes(),before)
+
+    def test_check_rejects_unmanaged_adapter_without_writing(self):
+        destination=self.config.parent/'skills'
+        destination.mkdir()
+        sentinel=destination/'sentinel'
+        sentinel.write_text('preserve')
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('unmanaged',result.stderr)
+        self.assertEqual(sentinel.read_text(),'preserve')
+
+    def test_check_rejects_malformed_receipt_without_writing(self):
+        state_file=self.config.parent/'apm-host-sync-state.json'
+        state_file.write_text(json.dumps({'source':'apm.yml','mcp_sha256':'bad'}))
+        before=self.config.read_bytes()
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(self.config.read_bytes(),before)
+        self.assertFalse((self.home/'.local').exists())
+
+    def test_check_rejects_missing_or_invalid_config_without_writing(self):
+        self.config.unlink()
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertFalse((self.home/'.local').exists())
+
+    def test_check_rejects_host_v2_config_root_redirect_to_v1(self):
+        self.config.unlink()
+        private_root=self.home/'.config/opencode-v2'
+        (self.home/'.config/opencode-v2/opencode').rmdir()
+        private_root.rmdir()
+        private_root.symlink_to(self.home/'.config/opencode',target_is_directory=True)
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(self.global_v1.read_text(),'sentinel-v1')
+
+    def test_check_rejects_redirected_snapshot_root(self):
+        snapshot_root=self.home/'.local/share/opencode-v2/apm-host-snapshots'
+        snapshot_root.parent.mkdir(parents=True)
+        snapshot_root.symlink_to(self.home/'.config/opencode',target_is_directory=True)
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(self.global_v1.read_text(),'sentinel-v1')
+        self.assertEqual(self.config.read_text(),
+                         json.dumps({'update':'disable','plugins':[], 'mcp':{'servers':{}}}))
 
 
 if __name__ == '__main__':

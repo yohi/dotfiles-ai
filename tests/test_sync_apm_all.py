@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,7 +13,6 @@ import io
 SCRIPT = Path(__file__).resolve().parents[1] / '_scripts/sync_apm_all.py'
 spec = importlib.util.spec_from_file_location('sync_apm_all', SCRIPT)
 mod = importlib.util.module_from_spec(spec)
-import sys
 sys.modules[spec.name] = mod
 spec.loader.exec_module(mod)
 
@@ -38,6 +38,7 @@ class SyncAPMAllTests(unittest.TestCase):
         )
 
     def test_standard_plan_is_non_destructive_and_explicit(self):
+        (self.home/'.config/opencode').mkdir(parents=True)
         targets=mod.source_targets()
         steps, skipped=mod.build_steps(targets,self.home)
         commands=[x.command for x in steps]
@@ -51,6 +52,71 @@ class SyncAPMAllTests(unittest.TestCase):
         self.assertIn('Claude Code',skipped)
         self.assertIn('Gemini CLI',skipped)
         self.assertIn('Antigravity',skipped)
+
+    def test_codex_only_plan_does_not_deploy_to_other_agent_profiles(self):
+        self.write_manifest(['codex'])
+        skillport=self.home/'.skillport'
+        skillport.mkdir()
+        (skillport/'sentinel').write_text('preserve')
+        steps, skipped=mod.build_steps(mod.source_targets(),self.home)
+        commands=[x.command for x in steps]
+        self.assertNotIn(('make','--no-print-directory','setup-skill-adapters'),commands)
+        self.assertFalse(any('setup-opencode' in command for command in commands))
+        command_steps=[command for command in commands if 'link-agent-commands' in command]
+        self.assertEqual(len(command_steps),1)
+        self.assertEqual(command_steps[0][-1],'AGENT_TARGETS=codex')
+        self.assertIn('OpenCode V1', skipped)
+        adapters=[command for command in commands if 'setup-skill-adapters' in command]
+        self.assertEqual(adapters,[])
+        self.assertIn('SkillPort',skipped)
+        self.assertEqual((skillport/'sentinel').read_text(),'preserve')
+
+    def test_skill_adapter_target_selection_preserves_unselected_home_paths(self):
+        adapter_makefile=Path(__file__).resolve().parents[1]/'_mk/skills-adapters.mk'
+        runtime=self.repo/'.agents/skills'
+        runtime.mkdir(parents=True)
+        home=self.home
+        for relative in ('.opencode/skills','.claude/skills','.skillport/skills'):
+            path=home/relative
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.mkdir()
+            (path/'sentinel').write_text(relative)
+        result=mod.subprocess.run([
+            'make','--no-print-directory','-f',str(adapter_makefile),
+            'setup-skill-adapters',f'HOME_DIR={home}',
+            f'RUNTIME_SKILLS_DIR={runtime}', 'SKILL_ADAPTERS=opencode',
+        ],text=True,capture_output=True,check=False)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertTrue((home/'.opencode/skills').is_symlink())
+        self.assertEqual((home/'.claude/skills/sentinel').read_text(),'.claude/skills')
+        self.assertEqual((home/'.skillport/skills/sentinel').read_text(),'.skillport/skills')
+
+    def test_command_link_target_selection_does_not_create_skipped_profiles(self):
+        makefile=Path(__file__).resolve().parents[1]/'_mk/sync-agents.mk'
+        (self.repo/'agent-commands').mkdir()
+        (self.repo/'agent-commands/example.md').write_text('---\ndescription: test\n---\nbody\n')
+        result=mod.subprocess.run([
+            'make','--no-print-directory','-f',str(makefile),'link-agent-commands',
+            f'REPO_ROOT={self.repo}','AGENT_TARGETS=codex',
+        ],text=True,capture_output=True,check=False)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertTrue((self.repo/'codex/skills/example.md').is_file())
+        for relative in ('opencode/commands','claude/commands','gemini/commands',
+                         'ide/cursor/commands/agent','.cursor/rules'):
+            self.assertFalse((self.repo/relative).exists(),relative)
+
+    def test_unconfigured_claude_does_not_create_skill_adapter(self):
+        adapter_makefile=Path(__file__).resolve().parents[1]/'_mk/skills-adapters.mk'
+        runtime=self.repo/'.agents/skills'
+        runtime.mkdir(parents=True)
+        result=mod.subprocess.run([
+            'make','--no-print-directory','-f',str(adapter_makefile),
+            'setup-skill-adapters',f'HOME_DIR={self.home}',
+            f'RUNTIME_SKILLS_DIR={runtime}', 'SKILL_ADAPTERS=opencode',
+        ],text=True,capture_output=True,check=False)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse((self.home/'.claude').exists())
+        self.assertFalse((self.home/'.skillport').exists())
 
     def test_host_v2_plan_includes_models_and_apm(self):
         conf=self.home/'.config/opencode-v2/opencode/opencode.json'
@@ -118,7 +184,8 @@ class SyncAPMAllTests(unittest.TestCase):
         executed=[]
         def runner(command,**kw):
             executed.append(tuple(command))
-            class Result: returncode=12 if len(executed)==3 else 0
+            class Result:
+                returncode=12 if len(executed)==3 else 0
             return Result()
         with mock.patch.object(mod,'protect_tracked_generated'), \
              mock.patch.object(mod.shutil,'which',return_value='/usr/bin/mock'), \
@@ -165,6 +232,33 @@ class SyncAPMAllTests(unittest.TestCase):
             mod.preflight(mod.source_targets(),mod.build_steps(mod.source_targets(),self.home)[0],self.home,'apm')
         self.assertEqual(len(executed),2)
         self.assertTrue(all(x[-1]=='--check' for x in executed))
+
+    def test_host_v2_preflight_failure_stops_before_any_environment_apply(self):
+        conf=self.home/'.config/opencode-v2/opencode/opencode.json'
+        conf.parent.mkdir(parents=True)
+        conf.write_text('{}')
+        host_dir=self.repo/'host/opencode2'
+        host_dir.mkdir(parents=True)
+        for name in ('sync_models.py','sync_apm.py'):
+            (host_dir/name).write_text('')
+        executed=[]
+        def reject_host_check(command, **kwargs):
+            executed.append(tuple(command))
+            class Result:
+                returncode=1
+                stderr='unmanaged Host V2 state'
+                stdout=''
+            return Result()
+        with mock.patch.object(mod,'protect_tracked_generated'), \
+             mock.patch.object(mod.shutil,'which',return_value='/usr/bin/mock'), \
+             mock.patch.object(mod.subprocess,'run',side_effect=reject_host_check), \
+             mock.patch.dict(mod.os.environ,{'HOME':str(self.home)}), \
+             contextlib.redirect_stderr(io.StringIO()), \
+             contextlib.redirect_stdout(io.StringIO()):
+            result=mod.main(['--apply'])
+        self.assertEqual(result,1)
+        self.assertEqual(len(executed),1)
+        self.assertEqual(executed[0][-1],'--check')
 
 if __name__=='__main__':
     unittest.main()

@@ -25,10 +25,13 @@ package="@opencode/cli@$version"
 prefix="$HOME/.local/opt/opencode-v2-$version"
 cli="$prefix/node_modules/.bin/opencode"
 launcher_target="$HOME/.local/bin/opencode2"
+helper_target="$HOME/.local/bin/opencode2-path-safety.py"
 config="$HOME/.config/opencode-v2/opencode/opencode.json"
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 launcher_source="$source_dir/opencode2"
+helper_source="$source_dir/path_safety.py"
 
+python3 "$source_dir/path_safety.py" --home "$HOME" || exit 73
 printf 'OpenCode V2 package: %s\nV2 prefix: %s\nV2 launcher: %s\nV2 config: %s\n' \
   "$package" "$prefix" "$launcher_target" "$config"
 if [[ "$action" == '--check' ]]; then exit 0; fi
@@ -54,6 +57,7 @@ matches_pinned_version() {
 # Validate all existing targets BEFORE any installation writes. Never replace a
 # different executable, unexpected prefix, or a symlinked config file.
 if [[ -e "$prefix" || -L "$prefix" ]]; then
+  python3 "$source_dir/path_safety.py" --home "$HOME" --check-cli || exit 73
   if [[ -L "$prefix" || ! -d "$prefix" || ! -x "$cli" ]]; then
     printf 'install: unexpected V2 prefix; refusing to overwrite\n' >&2
     exit 73
@@ -70,6 +74,12 @@ fi
 if [[ -e "$launcher_target" || -L "$launcher_target" ]]; then
   if [[ -L "$launcher_target" || ! -f "$launcher_target" ]] || ! cmp -s "$launcher_source" "$launcher_target"; then
     printf 'install: opencode2 already exists and differs; refusing to overwrite\n' >&2
+    exit 73
+  fi
+fi
+if [[ -e "$helper_target" || -L "$helper_target" ]]; then
+  if [[ -L "$helper_target" || ! -f "$helper_target" ]] || ! cmp -s "$helper_source" "$helper_target"; then
+    printf 'install: opencode2 path helper already exists and differs; refusing to overwrite\n' >&2
     exit 73
   fi
 fi
@@ -122,6 +132,7 @@ PACKAGE
   trap - EXIT
 fi
 
+python3 "$source_dir/path_safety.py" --home "$HOME" --check-cli || exit 73
 mkdir -p -- "$(dirname "$config")" "$(dirname "$launcher_target")"
 if [[ ! -e "$config" ]]; then
   # Bash noclobber avoids truncating a concurrently created config.
@@ -139,5 +150,9 @@ fi
 if [[ ! -e "$launcher_target" ]]; then
   ( set -C; cat -- "$launcher_source" > "$launcher_target" )
   chmod 0755 -- "$launcher_target"
+fi
+if [[ ! -e "$helper_target" ]]; then
+  ( set -C; cat -- "$helper_source" > "$helper_target" )
+  chmod 0644 -- "$helper_target"
 fi
 printf 'Host V2 ready: %s\nRun: %s --version\n' "$launcher_target" "$launcher_target"

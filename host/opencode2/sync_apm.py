@@ -15,6 +15,7 @@ import tempfile
 import uuid
 
 import yaml
+from path_safety import check_chain, validate_host_paths
 
 REPO = Path(__file__).resolve().parents[2]
 REQUIRED_APM = (0, 37, 0)
@@ -197,8 +198,93 @@ def destination_ok(dest: Path, prior: dict | None, name: str) -> None:
         stop(f"changed adapter; refusing replacement: {dest}")
 
 
+def validate_receipt(
+    home: Path, prior: dict, servers: dict, plugins: list[str],
+) -> None:
+    allowed_fields = {
+        "snapshot", "mcp_sha256", "plugins_sha256", "apm_version", "source",
+    }
+    if set(prior) - allowed_fields:
+        stop("APM ownership receipt contains unsupported fields")
+    if prior.get("source") != "apm.yml":
+        stop("APM ownership receipt source is invalid")
+    version = prior.get("apm_version")
+    if (not isinstance(version, list) or len(version) != 3
+            or any(type(part) is not int or part < 0 for part in version)):
+        stop("APM ownership receipt version is invalid")
+    mcp_hash = prior.get("mcp_sha256")
+    plugin_hash = prior.get("plugins_sha256")
+    if not isinstance(mcp_hash, str) or re.fullmatch(r"[0-9a-f]{64}", mcp_hash) is None:
+        stop("APM MCP ownership receipt hash is invalid")
+    if json_hash(servers) != mcp_hash:
+        stop("V2 MCP entries changed since last APM sync; refusing overwrite")
+    if plugin_hash is None:
+        if plugins:
+            stop("unmanaged V2 plugin entries exist; refusing overwrite")
+    elif (not isinstance(plugin_hash, str)
+          or re.fullmatch(r"[0-9a-f]{64}", plugin_hash) is None
+          or json_hash(plugins) != plugin_hash):
+        stop("V2 plugins changed since last APM sync; refusing overwrite")
+
+    snapshot_text = prior.get("snapshot")
+    snapshot_root = home / ".local/share/opencode-v2/apm-host-snapshots"
+    if not isinstance(snapshot_text, str) or not snapshot_text:
+        stop("APM snapshot identity is missing")
+    snapshot = Path(snapshot_text)
+    if (not snapshot.is_absolute() or snapshot.parent != snapshot_root
+            or not snapshot.name.startswith("snapshot-")):
+        stop("APM snapshot is missing or outside the Host V2 private area")
+    relative = snapshot.relative_to(home).as_posix()
+    check_chain(home, relative)
+    if not snapshot.is_dir():
+        stop("APM snapshot is missing or outside the Host V2 private area")
+    staged = read_object(snapshot / "opencode.json")
+    staged_mcp = staged.get("mcp")
+    if (not isinstance(staged_mcp, dict)
+            or not isinstance(staged_mcp.get("servers"), dict)
+            or set(staged_mcp["servers"]) != set(servers)):
+        stop("APM snapshot MCP ownership mismatch")
+    staged_plugins = staged.get("plugins", [])
+    if not isinstance(staged_plugins, list):
+        stop("APM snapshot Plugin structure is invalid")
+
+
+def preflight(home: Path) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
+    """Run all read-only Host V2 ownership, adapter, and SSOT checks."""
+    validate_host_paths(home)
+    private = home / ".config/opencode-v2/opencode"
+    if not private.is_dir() or private.is_symlink():
+        stop("V2 private configuration directory is unsafe")
+    config = read_object(private / "opencode.json")
+    mcp = config.get("mcp", {})
+    if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
+        stop("V2 MCP configuration is not an mcp.servers mapping")
+    servers = mcp.get("servers", {})
+    plugins = config.get("plugins", [])
+    if not isinstance(plugins, list) or any(not isinstance(x, str) for x in plugins):
+        stop("V2 plugins configuration is not a list of strings")
+    state_path = private / "apm-host-sync-state.json"
+    prior = read_object(state_path) if state_path.exists() or state_path.is_symlink() else None
+    if prior is not None:
+        validate_receipt(home, prior, servers, plugins)
+    elif servers:
+        stop("unmanaged V2 MCP entries exist; refusing overwrite")
+    elif plugins:
+        stop("unmanaged V2 plugin entries exist; refusing overwrite")
+    for name, settings in servers.items():
+        if (not isinstance(name, str) or not name or not isinstance(settings, dict)
+                or settings.get("type") not in ("local", "remote")
+                or type(settings.get("disabled")) is not bool):
+            stop(f"V2 MCP server structure is invalid: {name}")
+    for name in ("skills", "commands", "AGENTS.md"):
+        destination_ok(private / name, prior, name)
+    manifest, rendered, host_plugins = prepare_apm_manifest()
+    return config, mcp, servers, plugins, manifest, rendered, host_plugins
+
+
 def refresh_codegraph_mcp(home: Path) -> None:
     """Refresh only CodeGraph's Host V2 command, retaining MCP enablement."""
+    validate_host_paths(home)
     manifest, _, _ = prepare_apm_manifest()
     matches = [item for item in manifest["dependencies"]["mcp"]
                if isinstance(item, dict) and item.get("name") == "codegraph"]
@@ -287,40 +373,14 @@ def refresh_codegraph_mcp(home: Path) -> None:
 
 
 def apply(apm: str, home: Path) -> None:
+    config, mcp, old_servers, old_plugins, _, rendered, host_plugins = preflight(home)
     private = home / ".config/opencode-v2/opencode"
     config_path = private / "opencode.json"
     state_path = private / "apm-host-sync-state.json"
-    config = read_object(config_path)
-    if not private.is_dir() or private.is_symlink():
-        stop("V2 private configuration directory is unsafe")
-    mcp = config.get("mcp", {})
-    if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
-        stop("V2 MCP configuration is not an mcp.servers mapping")
-    old_servers = mcp.get("servers", {})
-    old_plugins = config.get("plugins", [])
-    if not isinstance(old_plugins, list):
-        stop("V2 plugins configuration is not a list")
-    prior = read_object(state_path) if state_path.exists() or state_path.is_symlink() else None
-    if prior:
-        if json_hash(old_servers) != prior.get("mcp_sha256"):
-            stop("V2 MCP entries changed since last APM sync; refusing overwrite")
-        prior_plugins_hash = prior.get("plugins_sha256")
-        if prior_plugins_hash is None:
-            if old_plugins:
-                stop("unmanaged V2 plugin entries exist; refusing overwrite")
-        elif json_hash(old_plugins) != prior_plugins_hash:
-            stop("V2 plugins changed since last APM sync; refusing overwrite")
-    elif old_servers:
-        stop("unmanaged V2 MCP entries exist; refusing overwrite")
-    elif old_plugins:
-        stop("unmanaged V2 plugin entries exist; refusing overwrite")
-    for name in ("skills", "commands", "AGENTS.md"):
-        destination_ok(private / name, prior, name)
 
     # APM's --root redirects project package, MCP and lockfile outputs to stage.
     # The seed forces native V2 mcp.servers layout rather than legacy V1 mcp.
     # Validate the source before writing any stage files or invoking APM.
-    manifest, rendered, host_plugins = prepare_apm_manifest()
     snapshots = home / ".local/share/opencode-v2/apm-host-snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=snapshots))
@@ -416,6 +476,7 @@ def main() -> int:
     home = Path(os.environ.get("HOME", ""))
     if not home.is_absolute() or not home.is_dir():
         stop("HOME must be an existing absolute directory")
+    validate_host_paths(home)
     if not (REPO / "apm.yml").is_file():
         stop("run from the dotfiles-ai checkout")
     if args.refresh_codegraph:
@@ -425,7 +486,7 @@ def main() -> int:
     version = apm_version(apm)
     print(f"APM {'.'.join(map(str, version))}; source={REPO / 'apm.yml'}; target=opencode")
     if args.check:
-        manifest, rendered, host_plugins = prepare_apm_manifest()
+        manifest, rendered, host_plugins = preflight(home)[4:]
         print(f"CHECK_ONLY: APM-only manifest valid; "
               f"{len(manifest['dependencies']['apm'])} packages, "
               f"{len(manifest['dependencies']['mcp'])} MCP entries, "

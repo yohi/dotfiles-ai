@@ -5,11 +5,13 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "host/opencode2/sync_models.py"
+sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("sync_models", SCRIPT)
 assert spec and spec.loader
 models = importlib.util.module_from_spec(spec)
@@ -308,6 +310,20 @@ class HostV2ModelTests(unittest.TestCase):
         self.target.unlink()
         with self.assertRaisesRegex(RuntimeError, "missing or unsafe"):
             models.main(["--apply"])
+
+    def test_check_rejects_redirected_or_dangling_private_xdg_roots(self):
+        for relative in (
+            ".local/share/opencode-v2",
+            ".cache/opencode-v2",
+            ".local/state/opencode-v2",
+        ):
+            with self.subTest(relative=relative):
+                root = self.home / relative
+                root.parent.mkdir(parents=True, exist_ok=True)
+                root.symlink_to(self.root / "outside", target_is_directory=True)
+                with self.assertRaises(RuntimeError):
+                    models.main(["--check"])
+                root.unlink()
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ GLOBAL_RULES_DIR := $(REPO_ROOT)/global-rules
 AGENT_SKILLS_DIR := $(REPO_ROOT)/agent-skills
 META_PROMPT_SRC  := $(GLOBAL_RULES_DIR)/META_PROMPT.md
 AGENT_CMDS_DIR   := $(REPO_ROOT)/agent-commands
+AGENT_TARGETS    ?= opencode claude cursor gemini codex
 
 # --- ターゲットファイル ---
 GLOBAL_AGENTS_MD := $(GLOBAL_RULES_DIR)/AGENTS.global.md
@@ -82,6 +83,7 @@ link-agent-commands: ## agent-commands/ のコマンドを各エージェント�
 		exit 0; \
 	fi
 	@# --- OpenCode: .md シンボリックリンク ---
+ifneq ($(filter opencode,$(AGENT_TARGETS)),)
 	@mkdir -p "$(REPO_ROOT)/opencode/commands"
 	@for cmd in "$(AGENT_CMDS_DIR)"/*.md; do \
 		[ -f "$$cmd" ] || continue; \
@@ -95,7 +97,9 @@ link-agent-commands: ## agent-commands/ のコマンドを各エージェント�
 			echo "  ✅ opencode/commands/$$base"; \
 		fi; \
 	done
+endif
 	@# --- Claude Code: .md シンボリックリンク ---
+ifneq ($(filter claude,$(AGENT_TARGETS)),)
 	@mkdir -p "$(REPO_ROOT)/claude/commands"
 	@for cmd in "$(AGENT_CMDS_DIR)"/*.md; do \
 		[ -f "$$cmd" ] || continue; \
@@ -109,7 +113,9 @@ link-agent-commands: ## agent-commands/ のコマンドを各エージェント�
 			echo "  ✅ claude/commands/$$base"; \
 		fi; \
 	done
+endif
 	@# --- Cursor IDE: .md シンボリックリンク ---
+ifneq ($(filter cursor,$(AGENT_TARGETS)),)
 	@mkdir -p "$(REPO_ROOT)/ide/cursor/commands/agent"
 	@mkdir -p "$(REPO_ROOT)/.cursor/rules"
 	@for cmd in "$(AGENT_CMDS_DIR)"/*.md; do \
@@ -146,7 +152,9 @@ link-agent-commands: ## agent-commands/ のコマンドを各エージェント�
 			echo "  ✅ .cursor/rules/$$base (coderabbit)"; \
 		fi; \
 	done
+endif
 	@# --- Gemini CLI: .md → .toml 変換 ---
+ifneq ($(filter gemini,$(AGENT_TARGETS)),)
 	@mkdir -p "$(REPO_ROOT)/gemini/commands"
 	@for cmd in "$(AGENT_CMDS_DIR)"/*.md; do \
 		[ -f "$$cmd" ] || continue; \
@@ -161,7 +169,9 @@ link-agent-commands: ## agent-commands/ のコマンドを各エージェント�
 			echo "  ✅ gemini/commands/$$base.toml (generated from .md)"; \
 		fi; \
 	done
+endif
 	@# --- Codex CLI: .md → SKILL.md 変換 ---
+ifneq ($(filter codex,$(AGENT_TARGETS)),)
 	@mkdir -p "$(REPO_ROOT)/codex/skills"
 	@for cmd in "$(AGENT_CMDS_DIR)"/*.md; do \
 		[ -f "$$cmd" ] || continue; \
@@ -177,6 +187,7 @@ link-agent-commands: ## agent-commands/ のコマンドを各エージェント�
 			echo "  ✅ codex/skills/$$base.md (generated from .md)"; \
 		fi; \
 	done
+endif
 
 # ============================================================
 # inject-meta-prompt-opencode: OpenCode docs への参照リンク作成

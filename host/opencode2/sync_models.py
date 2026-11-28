@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 import yaml
+from path_safety import validate_host_paths
 
 REPO = Path(__file__).resolve().parents[2]
 # V1 enabled_providers is authoritative for Host V2 parity. Do not reuse the
@@ -283,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     home = Path(os.environ.get("HOME", ""))
     if not home.is_absolute() or not home.is_dir():
         stop("HOME must be an existing absolute directory")
+    validate_host_paths(home)
     expected = expected_config()
     current, config_path, state_path = preflight(home, expected)
     print(f"Host V2 model={expected['model']}; providers={len(expected['providers'])}; "

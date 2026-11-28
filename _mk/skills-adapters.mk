@@ -2,10 +2,7 @@
 # Skill directory adapters
 # ============================================================
 
-SKILL_ADAPTER_TARGETS := \
-	$(HOME_DIR)/.opencode/skills \
-	$(HOME_DIR)/.claude/skills \
-	$(HOME_DIR)/.skillport/skills
+SKILL_ADAPTERS ?= opencode claude skillport
 
 .PHONY: setup-skill-adapters check-skill-adapters sync-skills-to-agents
 
@@ -26,9 +23,15 @@ setup-skill-adapters: ## Link native skill directories to .agents/skills
 		echo "[i] Run 'apm install' before setting up skill adapters."; \
 		exit 1; \
 	fi
+ifneq ($(filter opencode,$(SKILL_ADAPTERS)),)
 	$(call link_skill_adapter,$(HOME_DIR)/.opencode/skills)
+endif
+ifneq ($(filter claude,$(SKILL_ADAPTERS)),)
 	$(call link_skill_adapter,$(HOME_DIR)/.claude/skills)
+endif
+ifneq ($(filter skillport,$(SKILL_ADAPTERS)),)
 	$(call link_skill_adapter,$(HOME_DIR)/.skillport/skills)
+endif
 
 sync-skills-to-agents: setup-skill-adapters ## Backward-compatible alias for native skill adapters
 

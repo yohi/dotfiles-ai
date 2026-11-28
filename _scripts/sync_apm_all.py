@@ -60,37 +60,50 @@ def source_targets() -> set[str]:
 
 def paths(home: Path) -> dict[str, Path]:
     return {
+        "opencode": home / ".config/opencode",
+        "codex": home / ".codex",
         "host_v2": home / ".config/opencode-v2/opencode/opencode.json",
         "claude": home / ".claude",
         "gemini": home / ".gemini",
         "antigravity": home / ".gemini/antigravity-cli",
+        "skillport": home / ".skillport",
     }
 
 
 def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[Step], dict[str, str]]:
-    mk = lambda target: ("make", "--no-print-directory", target)
-    py = lambda script, arg: (sys.executable, str(REPO / script), arg)
+    def mk(target: str, *variables: str) -> tuple[str, ...]:
+        return ("make", "--no-print-directory", target, *variables)
+
+    def py(script: str, arg: str) -> tuple[str, ...]:
+        return (sys.executable, str(REPO / script), arg)
+
     steps: list[Step] = []
     skipped: dict[str, str] = {}
     active_standard = targets & {"opencode", "codex"}
+    state = paths(home)
+    agent_targets: set[str] = set()
+    skill_adapters: set[str] = set()
     if active_standard:
         if "codex" in active_standard:
             steps.append(Step("codex: seed existing APM configuration", mk("sync-codex-apm-seed")))
         steps.extend((
             Step("APM: install declared standard targets", (apm, "install")),
             Step("APM: compile declared standard targets", (apm, "compile")),
-            Step("Skills: native adapters", mk("setup-skill-adapters")),
-            Step("Rules: refresh generated agent instructions", mk("sync-agents-rules")),
-            Step("Commands: update linked agent commands", mk("link-agent-commands")),
         ))
         if "opencode" in active_standard:
-            steps.extend((
-                Step("OpenCode V1: link generated settings", mk("setup-opencode")),
-                Step("OpenCode V1: refresh meta prompt", mk("inject-meta-prompt-opencode")),
-            ))
+            if state["opencode"].is_dir() or (home / ".opencode").is_dir():
+                steps.extend((
+                    Step("OpenCode V1: link generated settings", mk("setup-opencode")),
+                    Step("OpenCode V1: refresh meta prompt", mk("inject-meta-prompt-opencode")),
+                ))
+                agent_targets.add("opencode")
+                skill_adapters.add("opencode")
+            else:
+                skipped["OpenCode V1"] = "target enabled but no existing profile; not activated"
         else:
             skipped["OpenCode V1"] = "not enabled in apm.yml targets"
         if "codex" in active_standard:
+            agent_targets.add("codex")
             steps.extend((
                 Step("Codex: regenerate MCP from SSOT", mk("sync-codex-mcp")),
                 Step("Codex: link generated configuration", mk("sync-codex")),
@@ -101,17 +114,19 @@ def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[S
     else:
         skipped["OpenCode V1 / Codex"] = "neither target enabled in apm.yml"
 
-    state = paths(home)
     # Existing, configured Claude profiles are synchronized even though they
     # are managed through the separate APM user-scope target, not the root
     # targets list. Never install a new Claude profile implicitly.
     if state["claude"].is_dir() or (home / ".claude.json").is_file():
         steps.append(Step("Claude Code: APM user-scope MCP and settings", mk("setup-claude")))
+        agent_targets.add("claude")
+        skill_adapters.add("claude")
     else:
         skipped["Claude Code"] = "no existing profile; not installed or activated"
     if "gemini" in targets:
         if state["gemini"].is_dir() or shutil.which("gemini"):
             steps.append(Step("Gemini CLI: regenerate MCP configuration", py("_scripts/generate-gemini-codex-mcp.py", "--gemini-only")))
+            agent_targets.add("gemini")
         else:
             skipped["Gemini CLI"] = "target enabled but CLI/profile missing; not installed automatically"
     else:
@@ -123,6 +138,21 @@ def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[S
     else:
         skipped["Antigravity"] = "no existing profile; not installed or activated"
 
+    if active_standard or agent_targets:
+        if skill_adapters:
+            selected_adapters = " ".join(sorted(skill_adapters))
+            steps.append(Step(
+                "Skills: native adapters",
+                mk("setup-skill-adapters", f"SKILL_ADAPTERS={selected_adapters}"),
+            ))
+        steps.append(Step("Rules: refresh generated agent instructions", mk("sync-agents-rules")))
+        if agent_targets:
+            selected_targets = " ".join(sorted(agent_targets))
+            steps.append(Step(
+                "Commands: update linked agent commands",
+                mk("link-agent-commands", f"AGENT_TARGETS={selected_targets}"),
+            ))
+
     if state["host_v2"].is_file() and not state["host_v2"].is_symlink():
         steps.extend((
             Step("Host V2: sync model and providers", py("host/opencode2/sync_models.py", "--apply")),
@@ -130,6 +160,7 @@ def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[S
         ))
     else:
         skipped["Host OpenCode V2"] = "not installed (or unsafe config); never installed automatically"
+    skipped["SkillPort"] = "no dedicated APM target; not deployed by bulk sync"
     skipped["OC2 Sandbox live runtime"] = "requires separate Owner approval; live Sandboxes never modified"
     return steps, skipped
 

@@ -158,6 +158,65 @@ class HostOpenCode2Tests(unittest.TestCase):
         self.assertEqual(existing_v1.read_text(), "V1")
         self.assertFalse(self.bin.exists())
 
+    def test_install_rejects_parent_symlink_redirecting_v2_config_to_v1(self) -> None:
+        self._mock_npm()
+        v1 = self.home / ".config/opencode/opencode.json"
+        v1.parent.mkdir(parents=True)
+        v1.write_text("V1-sentinel")
+        config_root = self.home / ".config/opencode-v2"
+        config_root.symlink_to(self.home / ".config/opencode", target_is_directory=True)
+        result = self._run(INSTALLER, "--install")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(v1.read_text(), "V1-sentinel")
+        self.assertFalse(self.bin.exists())
+        self.assertFalse((self.home / ".local/bin/opencode2").exists())
+
+    def test_install_rejects_redirected_install_prefix_before_npm(self) -> None:
+        self._mock_npm()
+        outside = Path(self.dir.name) / "outside-prefix"
+        outside.mkdir()
+        prefix = self.home / ".local/opt/opencode-v2-2.3.2"
+        prefix.parent.mkdir(parents=True)
+        prefix.symlink_to(outside, target_is_directory=True)
+        result = self._run(INSTALLER, "--install")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertFalse((self.home / ".local/bin/opencode2").exists())
+
+    def test_install_rejects_redirected_launcher_parent(self) -> None:
+        self._mock_npm()
+        outside = Path(self.dir.name) / "outside-bin"
+        outside.mkdir()
+        local_bin = self.home / ".local/bin"
+        local_bin.parent.mkdir(parents=True)
+        local_bin.symlink_to(outside, target_is_directory=True)
+        result = self._run(INSTALLER, "--install")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertFalse(self.bin.exists())
+
+    def test_launcher_rejects_dangling_v2_data_root_before_cli(self) -> None:
+        self._cli()
+        data_root = self.home / ".local/share/opencode-v2"
+        data_root.parent.mkdir(parents=True)
+        data_root.symlink_to(Path(self.dir.name) / "missing-data", target_is_directory=True)
+        result = self._run(LAUNCHER, "--version")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("opencode v2.3.2", result.stdout)
+
+    def test_launcher_accepts_npm_executable_symlink_inside_private_prefix(self) -> None:
+        self._cli()
+        package_cli = self.bin.parent.parent / "@opencode/cli/bin/opencode"
+        package_cli.parent.mkdir(parents=True)
+        package_cli.write_text(FAKE_CLI)
+        package_cli.chmod(0o755)
+        self.bin.unlink()
+        self.bin.symlink_to("../@opencode/cli/bin/opencode")
+        result = self._run(LAUNCHER, "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertEqual(output["args"], ["--standalone", "--version"])
+
 
 if __name__ == "__main__":
     unittest.main()
