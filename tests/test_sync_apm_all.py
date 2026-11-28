@@ -39,6 +39,7 @@ class SyncAPMAllTests(unittest.TestCase):
 
     def test_standard_plan_is_non_destructive_and_explicit(self):
         (self.home/'.config/opencode').mkdir(parents=True)
+        (self.home/'.codex').mkdir()
         targets=mod.source_targets()
         steps, skipped=mod.build_steps(targets,self.home)
         commands=[x.command for x in steps]
@@ -55,6 +56,7 @@ class SyncAPMAllTests(unittest.TestCase):
 
     def test_codex_only_plan_does_not_deploy_to_other_agent_profiles(self):
         self.write_manifest(['codex'])
+        (self.home/'.codex').mkdir()
         skillport=self.home/'.skillport'
         skillport.mkdir()
         (skillport/'sentinel').write_text('preserve')
@@ -70,6 +72,68 @@ class SyncAPMAllTests(unittest.TestCase):
         self.assertEqual(adapters,[])
         self.assertIn('SkillPort',skipped)
         self.assertEqual((skillport/'sentinel').read_text(),'preserve')
+
+    def test_unconfigured_codex_is_skipped_without_codex_home_steps(self):
+        self.write_manifest(['codex'])
+        steps, skipped = mod.build_steps(mod.source_targets(), self.home)
+        commands = [step.command for step in steps]
+        self.assertIn('Codex', skipped)
+        self.assertNotIn(('make', '--no-print-directory', 'sync-codex-apm-seed'), commands)
+        self.assertFalse(any(
+            command[0] == 'make' and (
+                'sync-codex-mcp' in command or 'sync-codex' in command
+                or 'inject-meta-prompt-codex' in command
+            )
+            for command in commands
+        ))
+        command_steps = [command for command in commands if 'link-agent-commands' in command]
+        self.assertEqual(command_steps, [])
+
+    def test_apply_leaves_unconfigured_codex_home_absent(self):
+        self.write_manifest(['codex'])
+        executed = []
+
+        def fake_run(command, **kwargs):
+            executed.append(tuple(command))
+
+            class Result:
+                returncode = 0
+
+            return Result()
+
+        with mock.patch.object(mod, 'protect_tracked_generated'), \
+             mock.patch.object(mod.shutil, 'which', return_value='/usr/bin/mock'), \
+             mock.patch.object(mod.subprocess, 'run', side_effect=fake_run), \
+             mock.patch.dict(mod.os.environ, {'HOME': str(self.home)}), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            result = mod.main(['--apply'])
+
+        self.assertEqual(result, 0)
+        self.assertIn('SKIPPED [Codex]', out.getvalue())
+        self.assertFalse((self.home / '.codex').exists())
+        self.assertFalse(any(
+            command[0] == 'make' and any(
+                name in command for name in (
+                    'sync-codex-apm-seed', 'sync-codex-mcp', 'sync-codex',
+                    'inject-meta-prompt-codex',
+                )
+            )
+            for command in executed
+        ))
+
+    def test_codex_profile_activates_codex_seed_links_and_meta_prompt(self):
+        self.write_manifest(['codex'])
+        (self.home / '.codex').mkdir()
+        steps, skipped = mod.build_steps(mod.source_targets(), self.home)
+        commands = [step.command for step in steps]
+        self.assertNotIn('Codex', skipped)
+        self.assertIn(('make', '--no-print-directory', 'sync-codex-apm-seed'), commands)
+        self.assertIn(('make', '--no-print-directory', 'sync-codex-mcp'), commands)
+        self.assertIn(('make', '--no-print-directory', 'sync-codex'), commands)
+        self.assertIn(('make', '--no-print-directory', 'inject-meta-prompt-codex'), commands)
+        command_steps = [command for command in commands if 'link-agent-commands' in command]
+        self.assertEqual(len(command_steps), 1)
+        self.assertEqual(command_steps[0][-1], 'AGENT_TARGETS=codex')
 
     def test_skill_adapter_target_selection_preserves_unselected_home_paths(self):
         adapter_makefile=Path(__file__).resolve().parents[1]/'_mk/skills-adapters.mk'

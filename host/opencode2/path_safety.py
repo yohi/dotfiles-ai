@@ -73,8 +73,11 @@ def validate_host_paths(home: Path) -> None:
 
     private_directories = (
         ".config/opencode-v2/opencode",
+        ".local/share/opencode-v2/opencode",
         ".local/share/opencode-v2/apm-host-snapshots",
+        ".cache/opencode-v2/opencode",
         ".cache/opencode-v2/npm",
+        ".local/state/opencode-v2/opencode",
     )
     for relative in private_directories:
         directory = check_chain(root, relative)

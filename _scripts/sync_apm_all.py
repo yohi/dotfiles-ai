@@ -85,7 +85,9 @@ def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[S
     skill_adapters: set[str] = set()
     if active_standard:
         if "codex" in active_standard:
-            steps.append(Step("codex: seed existing APM configuration", mk("sync-codex-apm-seed")))
+            codex_configured = state["codex"].is_dir()
+            if codex_configured:
+                steps.append(Step("codex: seed existing APM configuration", mk("sync-codex-apm-seed")))
         steps.extend((
             Step("APM: install declared standard targets", (apm, "install")),
             Step("APM: compile declared standard targets", (apm, "compile")),
@@ -103,12 +105,15 @@ def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[S
         else:
             skipped["OpenCode V1"] = "not enabled in apm.yml targets"
         if "codex" in active_standard:
-            agent_targets.add("codex")
-            steps.extend((
-                Step("Codex: regenerate MCP from SSOT", mk("sync-codex-mcp")),
-                Step("Codex: link generated configuration", mk("sync-codex")),
-                Step("Codex: refresh meta prompt", mk("inject-meta-prompt-codex")),
-            ))
+            if codex_configured:
+                agent_targets.add("codex")
+                steps.extend((
+                    Step("Codex: regenerate MCP from SSOT", mk("sync-codex-mcp")),
+                    Step("Codex: link generated configuration", mk("sync-codex")),
+                    Step("Codex: refresh meta prompt", mk("inject-meta-prompt-codex")),
+                ))
+            else:
+                skipped["Codex"] = "target enabled but no existing profile; not installed or activated"
         else:
             skipped["Codex"] = "not enabled in apm.yml targets"
     else:

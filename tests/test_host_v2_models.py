@@ -325,6 +325,31 @@ class HostV2ModelTests(unittest.TestCase):
                     models.main(["--check"])
                 root.unlink()
 
+    def test_check_rejects_data_directory_redirected_to_v1(self):
+        directory = self.home / ".local/share/opencode-v2/opencode"
+        directory.parent.mkdir(parents=True)
+        directory.symlink_to(
+            self.home / ".local/share/opencode",
+            target_is_directory=True,
+        )
+        with self.assertRaises(RuntimeError):
+            models.main(["--check"])
+
+    def test_check_rejects_redirected_cache_and_state_directories(self):
+        for relative in (
+            ".cache/opencode-v2/opencode",
+            ".local/state/opencode-v2/opencode",
+        ):
+            with self.subTest(relative=relative):
+                directory = self.home / relative
+                directory.parent.mkdir(parents=True, exist_ok=True)
+                directory.symlink_to(
+                    self.home / relative.replace("opencode-v2", "opencode").rsplit("/", 1)[0],
+                    target_is_directory=True,
+                )
+                with self.assertRaises(RuntimeError):
+                    models.main(["--check"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -234,7 +234,7 @@ dependencies:
       command: "npx"
       args:
         - "-y"
-        - "@yohi/nexus@2.6.0"
+        - "@yohi/nexus@2.10.1"
         - "http-bridge"
       env:
         LOG_LEVEL: "ERROR"

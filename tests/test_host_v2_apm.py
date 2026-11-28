@@ -532,6 +532,21 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(self.config.read_text(),
                          json.dumps({'update':'disable','plugins':[], 'mcp':{'servers':{}}}))
 
+    def test_check_rejects_redirected_data_directory_before_writing(self):
+        data_directory = self.home / '.local/share/opencode-v2/opencode'
+        data_directory.parent.mkdir(parents=True)
+        data_directory.symlink_to(
+            self.home / '.local/share/opencode',
+            target_is_directory=True,
+        )
+        result = self.run_cli('--check')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
+        self.assertEqual(
+            self.config.read_text(),
+            json.dumps({'update': 'disable', 'plugins': [], 'mcp': {'servers': {}}}),
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

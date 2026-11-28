@@ -204,6 +204,35 @@ class HostOpenCode2Tests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("opencode v2.3.2", result.stdout)
 
+    def test_launcher_rejects_data_directory_redirected_to_v1_before_cli(self) -> None:
+        self._cli()
+        data_directory = self.home / ".local/share/opencode-v2/opencode"
+        data_directory.parent.mkdir(parents=True)
+        data_directory.symlink_to(
+            self.home / ".local/share/opencode",
+            target_is_directory=True,
+        )
+        result = self._run(LAUNCHER, "--version")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("opencode v2.3.2", result.stdout)
+
+    def test_launcher_rejects_redirected_cache_and_state_directories_before_cli(self) -> None:
+        for relative in (
+            ".cache/opencode-v2/opencode",
+            ".local/state/opencode-v2/opencode",
+        ):
+            with self.subTest(relative=relative):
+                self._cli()
+                directory = self.home / relative
+                directory.parent.mkdir(parents=True, exist_ok=True)
+                directory.symlink_to(
+                    self.home / relative.replace("opencode-v2", "opencode").rsplit("/", 1)[0],
+                    target_is_directory=True,
+                )
+                result = self._run(LAUNCHER, "--version")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("opencode v2.3.2", result.stdout)
+
     def test_launcher_accepts_npm_executable_symlink_inside_private_prefix(self) -> None:
         self._cli()
         package_cli = self.bin.parent.parent / "@opencode/cli/bin/opencode"

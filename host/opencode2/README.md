@@ -237,6 +237,18 @@ writes ~/.config/opencode or the Host opencode command. It checks the
 installed version before exposing the opencode2 command. Existing
 nonidentical files are not overwritten; running it again is idempotent.
 
+### Updating an older Host V2 launcher
+
+An older installed `opencode2` launcher or
+`opencode2-path-safety.py` helper may differ from the current files. The
+installer intentionally refuses to overwrite either file. Before upgrading,
+stop using `opencode2`, inspect both installed files and compare them with this
+checkout. Keep backups of the old files, then move the differing files aside
+from `~/.local/bin` (do not delete them) and run the explicit
+`install.sh --check` followed by `install.sh --install`. The new launcher and
+path-safety helper must be installed together; do not install only one of
+them. No automatic migration is performed.
+
 ## Safety and boundaries
 
 - The launcher sets separate XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME
