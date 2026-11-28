@@ -150,6 +150,12 @@ class APMHostV2Tests(unittest.TestCase):
             ],
         }), [])
 
+    def test_disabled_empty_host_v2_plugin_allowlist_projects_none(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        self.assertEqual(project_plugins({
+            'x-host-v2-plugins': {'enabled': False, 'allowlist': []},
+        }), [])
+
     def test_enabled_empty_host_v2_plugin_allowlist_is_rejected(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
         with self.assertRaisesRegex(RuntimeError, 'at least one plugin'):
@@ -191,6 +197,19 @@ class APMHostV2Tests(unittest.TestCase):
         for selection in invalid_selections:
             with self.subTest(selection=selection), self.assertRaises(RuntimeError):
                 project_plugins({'x-host-v2-plugins': selection})
+
+    def test_malformed_host_v2_plugin_allowlist_entries_are_rejected(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        for allowlist in ([None], [1], ['']):
+            with self.subTest(allowlist=allowlist), self.assertRaisesRegex(
+                RuntimeError, 'unique list of nonempty strings'
+            ):
+                project_plugins({
+                    'x-host-v2-plugins': {
+                        'enabled': True,
+                        'allowlist': allowlist,
+                    },
+                })
 
     def test_missing_host_v2_plugin_declaration_is_rejected(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
