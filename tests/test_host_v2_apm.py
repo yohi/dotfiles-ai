@@ -127,7 +127,14 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_missing_host_v2_plugin_selection_projects_none(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
-        self.assertEqual(project_plugins({}), [])
+        self.assertEqual(project_plugins({
+            'x-oc2-plugins': {'enabled': True, 'allowlist': ['superpowers']},
+            'plugin': [
+                'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
+                '@yohi/justice@6.0.0-rc1',
+                '@nick-vi/opencode-type-inject@latest',
+            ],
+        }), [])
 
     def test_disabled_host_v2_plugin_selection_projects_none(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
@@ -136,6 +143,11 @@ class APMHostV2Tests(unittest.TestCase):
                 'enabled': False,
                 'allowlist': ['superpowers', 'justice'],
             },
+            'plugin': [
+                'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
+                '@yohi/justice@6.0.0-rc1',
+                '@nick-vi/opencode-type-inject@latest',
+            ],
         }), [])
 
     def test_enabled_empty_host_v2_plugin_allowlist_is_rejected(self):
