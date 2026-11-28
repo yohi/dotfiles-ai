@@ -434,6 +434,17 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertIn('not on the known', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
 
+    def test_unparseable_apm_version_is_rejected_before_writing(self):
+        before = self.config.read_bytes()
+        result = self.run_cli(
+            '--apply',
+            env={**self.env, 'FAKE_APM_VERSION': 'APM version unavailable'},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot parse apm --version', result.stderr)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertFalse((self.home / '.local').exists())
+
     def test_old_apm_is_rejected(self):
         result = self.run_cli('--apply',env={**self.env,'FAKE_APM_VERSION':'apm 0.31.0'})
         self.assertNotEqual(result.returncode,0)
@@ -546,6 +557,27 @@ class APMHostV2Tests(unittest.TestCase):
             self.config.read_text(),
             json.dumps({'update': 'disable', 'plugins': [], 'mcp': {'servers': {}}}),
         )
+
+    def test_read_object_rejects_symlinked_parent_and_out_of_root_path(self):
+        reader = runpy.run_path(str(SCRIPT))['read_object']
+        root = self.home / '.local/share/opencode-v2/apm-host-snapshots'
+        root.mkdir(parents=True)
+        outside = self.home / 'outside'
+        outside.mkdir()
+        (outside / 'opencode.json').write_text('{"secret":"outside"}')
+        redirected = root / 'redirected'
+        redirected.symlink_to(outside, target_is_directory=True)
+
+        with self.assertRaises(RuntimeError):
+            reader(redirected / 'opencode.json', root=root)
+        with self.assertRaises(RuntimeError):
+            reader(outside / 'opencode.json', root=root)
+
+        invalid = root / 'invalid.json'
+        invalid.write_text('{"credential":"DO_NOT_ECHO')
+        with self.assertRaises(RuntimeError) as raised:
+            reader(invalid, root=root)
+        self.assertNotIn('DO_NOT_ECHO', str(raised.exception))
 
 
 if __name__ == '__main__':

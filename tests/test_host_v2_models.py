@@ -138,6 +138,22 @@ class HostV2ModelTests(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), before)
         self.assertFalse((self.dir / "model-host-sync-state.json").exists())
 
+    def test_api_key_configuration_fields_are_placeholders_not_credentials(self):
+        config = models.expected_config()
+        self.assertEqual(
+            config["providers"][models.UNIFIED]["settings"]["apiKey"],
+            "cloudflare-custom-provider",
+        )
+        self.assertEqual(
+            config["providers"][models.CUSTOM]["settings"]["apiKey"],
+            "cloudflare-custom-provider",
+        )
+        self.assertEqual(
+            config["providers"][models.OCTG]["settings"]["apiKey"],
+            "cloudflare-custom-provider",
+        )
+        self.assertNotIn("must-never-be-copied", json.dumps(config))
+
     def test_apply_preserves_mcp_v1_and_uses_native_v2(self):
         original = self.apm.read_bytes()
         self.assertEqual(models.main(["--apply"]), 0)
@@ -349,6 +365,24 @@ class HostV2ModelTests(unittest.TestCase):
                 )
                 with self.assertRaises(RuntimeError):
                     models.main(["--check"])
+
+    def test_json_file_rejects_symlinked_parent_and_out_of_root_path(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "opencode.json").write_text('{"secret":"outside"}')
+        redirected = self.dir / "redirected"
+        redirected.symlink_to(outside, target_is_directory=True)
+
+        with self.assertRaises(RuntimeError):
+            models.json_file(redirected / "opencode.json", root=self.dir)
+        with self.assertRaises(RuntimeError):
+            models.json_file(outside / "opencode.json", root=self.dir)
+
+        invalid = self.dir / "invalid.json"
+        invalid.write_text('{"credential":"DO_NOT_ECHO')
+        with self.assertRaises(RuntimeError) as raised:
+            models.json_file(invalid, root=self.dir)
+        self.assertNotIn("DO_NOT_ECHO", str(raised.exception))
 
 
 if __name__ == "__main__":

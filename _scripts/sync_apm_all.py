@@ -22,6 +22,7 @@ GENERATED_FILES = (
     "opencode/opencode.jsonc", "opencode.json", "codex/config.toml",
     "gemini/settings.json", "apm.lock.yaml",
 )
+TARGET_NOT_ENABLED = "not enabled in apm.yml targets"
 
 
 class SyncStopped(RuntimeError):
@@ -70,6 +71,88 @@ def paths(home: Path) -> dict[str, Path]:
     }
 
 
+def _add_standard_steps(
+    targets: set[str],
+    state: dict[str, Path],
+    home: Path,
+    apm: str,
+    steps: list[Step],
+    skipped: dict[str, str],
+    agent_targets: set[str],
+    skill_adapters: set[str],
+) -> None:
+    def mk(target: str, *variables: str) -> tuple[str, ...]:
+        return ("make", "--no-print-directory", target, *variables)
+
+    active = targets & {"opencode", "codex"}
+    if "codex" in active and state["codex"].is_dir():
+        steps.append(Step("codex: seed existing APM configuration", mk("sync-codex-apm-seed")))
+    steps.extend((
+        Step("APM: install declared standard targets", (apm, "install")),
+        Step("APM: compile declared standard targets", (apm, "compile")),
+    ))
+    if "opencode" in active:
+        if state["opencode"].is_dir() or (home / ".opencode").is_dir():
+            steps.extend((
+                Step("OpenCode V1: link generated settings", mk("setup-opencode")),
+                Step("OpenCode V1: refresh meta prompt", mk("inject-meta-prompt-opencode")),
+            ))
+            agent_targets.add("opencode")
+            skill_adapters.add("opencode")
+        else:
+            skipped["OpenCode V1"] = "target enabled but no existing profile; not activated"
+    else:
+        skipped["OpenCode V1"] = TARGET_NOT_ENABLED
+
+    if "codex" in active:
+        if state["codex"].is_dir():
+            agent_targets.add("codex")
+            steps.extend((
+                Step("Codex: regenerate MCP from SSOT", mk("sync-codex-mcp")),
+                Step("Codex: link generated configuration", mk("sync-codex")),
+                Step("Codex: refresh meta prompt", mk("inject-meta-prompt-codex")),
+            ))
+        else:
+            skipped["Codex"] = "target enabled but no existing profile; not installed or activated"
+    else:
+        skipped["Codex"] = TARGET_NOT_ENABLED
+
+
+def _add_optional_profile_steps(
+    targets: set[str],
+    state: dict[str, Path],
+    home: Path,
+    steps: list[Step],
+    skipped: dict[str, str],
+    agent_targets: set[str],
+    skill_adapters: set[str],
+) -> None:
+    def mk(target: str, *variables: str) -> tuple[str, ...]:
+        return ("make", "--no-print-directory", target, *variables)
+
+    def py(script: str, arg: str) -> tuple[str, ...]:
+        return (sys.executable, str(REPO / script), arg)
+
+    if state["claude"].is_dir() or (home / ".claude.json").is_file():
+        steps.append(Step("Claude Code: APM user-scope MCP and settings", mk("setup-claude")))
+        agent_targets.add("claude")
+        skill_adapters.add("claude")
+    else:
+        skipped["Claude Code"] = "no existing profile; not installed or activated"
+    if "gemini" in targets:
+        if state["gemini"].is_dir() or shutil.which("gemini"):
+            steps.append(Step("Gemini CLI: regenerate MCP configuration", py("_scripts/generate-gemini-codex-mcp.py", "--gemini-only")))
+            agent_targets.add("gemini")
+        else:
+            skipped["Gemini CLI"] = "target enabled but CLI/profile missing; not installed automatically"
+    else:
+        skipped["Gemini CLI"] = TARGET_NOT_ENABLED
+    if state["antigravity"].is_dir():
+        steps.append(Step("Antigravity: APM target sync", mk("sync-antigravity")))
+    else:
+        skipped["Antigravity"] = "no existing profile; not installed or activated"
+
+
 def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[Step], dict[str, str]]:
     def mk(target: str, *variables: str) -> tuple[str, ...]:
         return ("make", "--no-print-directory", target, *variables)
@@ -84,64 +167,20 @@ def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[S
     agent_targets: set[str] = set()
     skill_adapters: set[str] = set()
     if active_standard:
-        if "codex" in active_standard:
-            codex_configured = state["codex"].is_dir()
-            if codex_configured:
-                steps.append(Step("codex: seed existing APM configuration", mk("sync-codex-apm-seed")))
-        steps.extend((
-            Step("APM: install declared standard targets", (apm, "install")),
-            Step("APM: compile declared standard targets", (apm, "compile")),
-        ))
-        if "opencode" in active_standard:
-            if state["opencode"].is_dir() or (home / ".opencode").is_dir():
-                steps.extend((
-                    Step("OpenCode V1: link generated settings", mk("setup-opencode")),
-                    Step("OpenCode V1: refresh meta prompt", mk("inject-meta-prompt-opencode")),
-                ))
-                agent_targets.add("opencode")
-                skill_adapters.add("opencode")
-            else:
-                skipped["OpenCode V1"] = "target enabled but no existing profile; not activated"
-        else:
-            skipped["OpenCode V1"] = "not enabled in apm.yml targets"
-        if "codex" in active_standard:
-            if codex_configured:
-                agent_targets.add("codex")
-                steps.extend((
-                    Step("Codex: regenerate MCP from SSOT", mk("sync-codex-mcp")),
-                    Step("Codex: link generated configuration", mk("sync-codex")),
-                    Step("Codex: refresh meta prompt", mk("inject-meta-prompt-codex")),
-                ))
-            else:
-                skipped["Codex"] = "target enabled but no existing profile; not installed or activated"
-        else:
-            skipped["Codex"] = "not enabled in apm.yml targets"
+        _add_standard_steps(
+            targets, state, home, apm, steps, skipped, agent_targets, skill_adapters,
+        )
     else:
         skipped["OpenCode V1 / Codex"] = "neither target enabled in apm.yml"
 
     # Existing, configured Claude profiles are synchronized even though they
     # are managed through the separate APM user-scope target, not the root
     # targets list. Never install a new Claude profile implicitly.
-    if state["claude"].is_dir() or (home / ".claude.json").is_file():
-        steps.append(Step("Claude Code: APM user-scope MCP and settings", mk("setup-claude")))
-        agent_targets.add("claude")
-        skill_adapters.add("claude")
-    else:
-        skipped["Claude Code"] = "no existing profile; not installed or activated"
-    if "gemini" in targets:
-        if state["gemini"].is_dir() or shutil.which("gemini"):
-            steps.append(Step("Gemini CLI: regenerate MCP configuration", py("_scripts/generate-gemini-codex-mcp.py", "--gemini-only")))
-            agent_targets.add("gemini")
-        else:
-            skipped["Gemini CLI"] = "target enabled but CLI/profile missing; not installed automatically"
-    else:
-        skipped["Gemini CLI"] = "not enabled in apm.yml targets"
     # An already-configured Antigravity profile is a distinct opt-in from
     # adding the root APM default target; respect its existing installation.
-    if state["antigravity"].is_dir():
-        steps.append(Step("Antigravity: APM target sync", mk("sync-antigravity")))
-    else:
-        skipped["Antigravity"] = "no existing profile; not installed or activated"
+    _add_optional_profile_steps(
+        targets, state, home, steps, skipped, agent_targets, skill_adapters,
+    )
 
     if active_standard or agent_targets:
         if skill_adapters:
@@ -189,28 +228,40 @@ def protect_tracked_generated() -> None:
         raise SyncStopped("generated files have staged edits, or staged-state check failed")
 
 
+def _require_sync_tools(steps: list[Step], apm: str) -> None:
+    if any(step.command[0] == "make" for step in steps) and not shutil.which("make"):
+        raise SyncStopped("make is required")
+    needs_apm = (
+        any(step.command[0] == apm for step in steps)
+        or any(step.name.startswith("Host V2: sync APM") for step in steps)
+    )
+    if needs_apm and not shutil.which(apm) and not Path(apm).is_file():
+        raise SyncStopped(f"APM executable missing: {apm}; no installation attempted")
+
+
+def _check_host_v2_steps(steps: list[Step]) -> None:
+    if not any(step.name.startswith("Host V2:") for step in steps):
+        return
+    for item in ("host/opencode2/sync_models.py", "host/opencode2/sync_apm.py"):
+        if not (REPO / item).is_file():
+            raise SyncStopped(f"Host V2 sync component missing: {item}")
+    for item in ("sync_models.py", "sync_apm.py"):
+        result = subprocess.run(
+            [sys.executable, str(REPO / "host/opencode2" / item), "--check"],
+            cwd=REPO, text=True, capture_output=True, check=False,
+        )
+        if result.returncode != 0:
+            raise SyncStopped(f"Host V2 {item} --check rejected: {result.stderr.strip()}")
+
+
 def preflight(targets: set[str], steps: list[Step], home: Path, apm: str) -> None:
     if not home.is_absolute() or not home.is_dir() or home.is_symlink():
         raise SyncStopped("HOME must be an existing, non-symlink absolute directory")
-    if any(s.command[0] == "make" for s in steps) and not shutil.which("make"):
-        raise SyncStopped("make is required")
-    if any(s.command[0] == apm for s in steps) or any(s.name.startswith("Host V2: sync APM") for s in steps):
-        if not shutil.which(apm) and not Path(apm).is_file():
-            raise SyncStopped(f"APM executable missing: {apm}; no installation attempted")
+    _require_sync_tools(steps, apm)
     if ("opencode" in targets or "codex" in targets) and not (REPO / "Makefile").is_file():
         raise SyncStopped("repository Makefile missing")
     protect_tracked_generated()
-    if any(s.name.startswith("Host V2:") for s in steps):
-        for item in ("host/opencode2/sync_models.py", "host/opencode2/sync_apm.py"):
-            if not (REPO / item).is_file():
-                raise SyncStopped(f"Host V2 sync component missing: {item}")
-        for item in ("sync_models.py", "sync_apm.py"):
-            result = subprocess.run(
-                [sys.executable, str(REPO / "host/opencode2" / item), "--check"],
-                cwd=REPO, text=True, capture_output=True, check=False,
-            )
-            if result.returncode != 0:
-                raise SyncStopped(f"Host V2 {item} --check rejected: {result.stderr.strip()}")
+    _check_host_v2_steps(steps)
 
 
 def main(argv: list[str] | None = None) -> int:

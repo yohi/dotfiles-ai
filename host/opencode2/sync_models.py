@@ -9,9 +9,10 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from typing import NoReturn, cast
 
 import yaml
-from path_safety import validate_host_paths
+from path_safety import check_chain, validate_host_paths
 
 REPO = Path(__file__).resolve().parents[2]
 # V1 enabled_providers is authoritative for Host V2 parity. Do not reuse the
@@ -33,10 +34,13 @@ SOURCE_URL = "https://gateway.ai.cloudflare.com/v1/${env:OC_CF_ACCOUNT_ID}/${env
 SOURCE_TOKEN = "Bearer ${env:OC_CF_API_TOKEN}"
 OCTG_URL = "https://gateway.ai.cloudflare.com/v1/${env:OCTG_CF_ACCOUNT_ID}/${env:OCTG_CF_GATEWAY_ID}/custom-octg/v1"
 OCTG_TOKEN = "Bearer ${env:OCTG_CF_API_TOKEN}"
+SOURCE_ENV_PREFIX = "${env:"
+TARGET_ENV_PREFIX = "{env:"
+API_KEY_FIELD = "apiKey"
 MANAGED_KEYS = ("model", "providers", "policies")
 
 
-def stop(message: str) -> None:
+def stop(message: str) -> NoReturn:
     raise RuntimeError(message)
 
 
@@ -44,13 +48,23 @@ def fingerprint(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def json_file(path: Path) -> dict:
-    if path.is_symlink() or not path.is_file():
-        stop(f"missing or unsafe JSON file: {path}")
-    result = json.loads(path.read_text(encoding="utf-8"))
+def json_file(path: Path, *, root: Path) -> dict:
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        stop("JSON file is outside its approved Host V2 root")
+    if (not relative.parts or any(part in (".", "..") for part in relative.parts)):
+        stop("JSON file path is not a safe child of its Host V2 root")
+    checked = check_chain(root, relative.as_posix())
+    if checked.is_symlink() or not checked.is_file():
+        stop("missing or unsafe JSON file")
+    try:
+        result = json.loads(checked.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        stop("cannot read a valid JSON object from the approved Host V2 root")
     if not isinstance(result, dict):
-        stop(f"JSON root must be an object: {path}")
-    return result
+        stop("JSON root must be an object")
+    return cast(dict, result)
 
 
 def _str_list(value: object, label: str) -> list[str]:
@@ -122,64 +136,94 @@ def _gateway_headers(options: dict, token: str, label: str) -> dict:
     }
     if headers != required:
         stop(f"{label} endpoint/authentication contract changed; manual review required")
-    return {key: value.replace("${env:", "{env:") for key, value in headers.items()}
+    return {
+        key: value.replace(SOURCE_ENV_PREFIX, TARGET_ENV_PREFIX)
+        for key, value in headers.items()
+    }
+
+
+def _unified_provider(source: dict) -> dict:
+    expected = {
+        "accountId": "${env:OC_CF_ACCOUNT_ID}",
+        "gatewayId": "${env:OC_CF_GATEWAY_ID}",
+        API_KEY_FIELD: "${env:OC_CF_API_TOKEN}",
+    }
+    if source.get("npm") != "ai-gateway-provider" or source.get("options") != expected:
+        stop("Unified Cloudflare gateway contract changed; manual review required")
+    return {
+        "name": "Cloudflare AI Gateway",
+        "package": "@opencode/ai/providers/openai-compatible",
+        "env": ["OC_CF_API_TOKEN"],
+        "settings": {
+            "baseURL": SOURCE_URL.replace(SOURCE_ENV_PREFIX, TARGET_ENV_PREFIX),
+            API_KEY_FIELD: "cloudflare-custom-provider",
+        },
+        "headers": {
+            "Authorization": "",
+            "cf-aig-authorization": SOURCE_TOKEN.replace(
+                SOURCE_ENV_PREFIX, TARGET_ENV_PREFIX,
+            ),
+        },
+        "models": _catalog_models(source, UNIFIED),
+    }
+
+
+def _custom_provider(source: dict) -> dict:
+    options = source["options"]
+    if (source.get("npm") != "@ai-sdk/openai-compatible"
+            or options.get("baseURL") != SOURCE_URL
+            or options.get(API_KEY_FIELD) != ""
+            or set(options) != {"baseURL", API_KEY_FIELD, "headers"}):
+        stop("Cloudflare Custom endpoint/authentication contract changed; manual review required")
+    return {
+        "name": source.get("name", "Cloudflare AI Gateway (Custom)"),
+        "package": "@opencode/ai/providers/openai-compatible",
+        "env": ["OC_CF_API_TOKEN"],
+        "settings": {
+            "baseURL": SOURCE_URL.replace(SOURCE_ENV_PREFIX, TARGET_ENV_PREFIX),
+            API_KEY_FIELD: "cloudflare-custom-provider",
+        },
+        "headers": _gateway_headers(options, SOURCE_TOKEN, CUSTOM),
+        "models": _catalog_models(source, CUSTOM),
+    }
+
+
+def _octg_provider(source: dict) -> dict:
+    options = source["options"]
+    if (source.get("npm") != "@ai-sdk/openai"
+            or options.get("baseURL") != OCTG_URL
+            or options.get(API_KEY_FIELD) != "cloudflare-custom-provider"
+            or set(options) != {API_KEY_FIELD, "baseURL", "headers"}):
+        stop("Cloudflare OCTG endpoint/authentication contract changed; manual review required")
+    return {
+        "name": source.get("name", "Cloudflare AI Gateway (OCTG)"),
+        "package": "@opencode/ai/providers/openai/responses",
+        "env": ["OCTG_CF_API_TOKEN"],
+        "settings": {
+            "baseURL": OCTG_URL.replace(SOURCE_ENV_PREFIX, TARGET_ENV_PREFIX),
+            API_KEY_FIELD: "cloudflare-custom-provider",
+        },
+        "headers": _gateway_headers(options, OCTG_TOKEN, OCTG),
+        "models": _catalog_models(source, OCTG),
+    }
 
 
 def _cloudflare_provider(catalog: dict, provider: str) -> dict:
     source = catalog.get(provider)
     if not isinstance(source, dict) or not isinstance(source.get("options"), dict):
         stop(f"missing {provider} catalog/options")
-    options = source["options"]
-    if provider == UNIFIED:
-        expected = {"accountId": "${env:OC_CF_ACCOUNT_ID}",
-                    "gatewayId": "${env:OC_CF_GATEWAY_ID}",
-                    "apiKey": "${env:OC_CF_API_TOKEN}"}
-        if source.get("npm") != "ai-gateway-provider" or options != expected:
-            stop("Unified Cloudflare gateway contract changed; manual review required")
-        # The V1 ai-gateway-provider package has no verified V2-native adapter;
-        # use the documented generic /compat endpoint for the same model IDs.
-        return {
-            "name": "Cloudflare AI Gateway",
-            "package": "@opencode/ai/providers/openai-compatible",
-            "env": ["OC_CF_API_TOKEN"],
-            "settings": {"baseURL": SOURCE_URL.replace("${env:", "{env:"),
-                         "apiKey": "cloudflare-custom-provider"},
-            "headers": {"Authorization": "", "cf-aig-authorization": SOURCE_TOKEN.replace("${env:", "{env:")},
-            "models": _catalog_models(source, provider),
-        }
-    if provider == CUSTOM:
-        if (source.get("npm") != "@ai-sdk/openai-compatible"
-                or options.get("baseURL") != SOURCE_URL or options.get("apiKey") != ""
-                or set(options) != {"baseURL", "apiKey", "headers"}):
-            stop("Cloudflare Custom endpoint/authentication contract changed; manual review required")
-        return {
-            "name": source.get("name", "Cloudflare AI Gateway (Custom)"),
-            "package": "@opencode/ai/providers/openai-compatible",
-            "env": ["OC_CF_API_TOKEN"],
-            "settings": {"baseURL": SOURCE_URL.replace("${env:", "{env:"),
-                         "apiKey": "cloudflare-custom-provider"},
-            "headers": _gateway_headers(options, SOURCE_TOKEN, provider),
-            "models": _catalog_models(source, provider),
-        }
-    if provider == OCTG:
-        if (source.get("npm") != "@ai-sdk/openai"
-                or options.get("baseURL") != OCTG_URL
-                or options.get("apiKey") != "cloudflare-custom-provider"
-                or set(options) != {"apiKey", "baseURL", "headers"}):
-            stop("Cloudflare OCTG endpoint/authentication contract changed; manual review required")
-        return {
-            "name": source.get("name", "Cloudflare AI Gateway (OCTG)"),
-            "package": "@opencode/ai/providers/openai/responses",
-            "env": ["OCTG_CF_API_TOKEN"],
-            "settings": {"baseURL": OCTG_URL.replace("${env:", "{env:"),
-                         "apiKey": "cloudflare-custom-provider"},
-            "headers": _gateway_headers(options, OCTG_TOKEN, provider),
-            "models": _catalog_models(source, provider),
-        }
-    stop(f"unknown Cloudflare provider: {provider}")
+    builders = {
+        UNIFIED: _unified_provider,
+        CUSTOM: _custom_provider,
+        OCTG: _octg_provider,
+    }
+    builder = builders.get(provider)
+    if builder is None:
+        stop(f"unknown Cloudflare provider: {provider}")
+    return builder(source)
 
 
-def expected_config() -> dict:
+def _load_source_config() -> tuple[dict, dict, dict]:
     source = REPO / "apm.yml"
     if source.is_symlink() or not source.is_file() or source.stat().st_size > 2 * 1024 * 1024:
         stop("source apm.yml must be a regular file <= 2 MiB")
@@ -193,13 +237,20 @@ def expected_config() -> dict:
     catalog = root.get("provider")
     if not isinstance(selected, dict) or not isinstance(catalog, dict):
         stop("APM V2 model selection or catalog missing")
+    return root, selected, catalog
+
+
+def _validate_model_selection(selected: dict) -> tuple[list[str], str]:
     ids = _str_list(selected.get("allowed_models"), "opencode_v2.allowed_models")
     default = selected.get("default_model")
     if not isinstance(default, str) or default not in ids:
         stop("V2 default_model is absent from allowed_models")
     if selected.get("deny_provider_fallback") is not True or selected.get("deny_guest_auth") is not True:
         stop("V2 SSOT model safety requirements changed")
-    # Sandbox selection remains independent and explicitly unchanged.
+    return ids, default
+
+
+def _validate_sandbox_provider_selection(selected: dict) -> None:
     declarations = selected.get("providers")
     if not isinstance(declarations, dict) or set(declarations) != {"openai", CUSTOM}:
         stop("unexpected Sandbox V2 provider selection")
@@ -207,9 +258,9 @@ def expected_config() -> dict:
         item = declarations[provider]
         if not isinstance(item, dict) or item.get("enabled") is not True or item.get("auth_method") != auth:
             stop(f"unexpected Sandbox SSOT provider setting: {provider}")
-    enabled = _str_list(root.get("enabled_providers"), "enabled_providers")
-    if set(enabled) != set(PROVIDERS) or len(enabled) != len(PROVIDERS):
-        stop("Host V2 provider parity scope changed; explicit owner decision required")
+
+
+def _builtin_providers(catalog: dict) -> dict:
     builtins = {}
     for provider in BUILTIN_WHITELIST:
         item = catalog.get(provider)
@@ -217,6 +268,10 @@ def expected_config() -> dict:
             stop(f"missing built-in provider catalog: {provider}")
         ids_for_provider = _str_list(item.get("whitelist"), f"provider.{provider}.whitelist")
         builtins[provider] = {"models": {key: {"modelID": key} for key in ids_for_provider}}
+    return builtins
+
+
+def _validate_selected_models(ids: list[str], catalog: dict, builtins: dict) -> None:
     for model in ids:
         provider, sep, name = model.partition("/")
         if not sep or provider not in ("openai", CUSTOM):
@@ -227,6 +282,17 @@ def expected_config() -> dict:
             custom_catalog = catalog.get(CUSTOM)
             if not isinstance(custom_catalog, dict) or name not in custom_catalog.get("models", {}):
                 stop(f"V2 model missing from Custom provider catalog: {model}")
+
+
+def expected_config() -> dict:
+    root, selected, catalog = _load_source_config()
+    ids, default = _validate_model_selection(selected)
+    _validate_sandbox_provider_selection(selected)
+    enabled = _str_list(root.get("enabled_providers"), "enabled_providers")
+    if set(enabled) != set(PROVIDERS) or len(enabled) != len(PROVIDERS):
+        stop("Host V2 provider parity scope changed; explicit owner decision required")
+    builtins = _builtin_providers(catalog)
+    _validate_selected_models(ids, catalog, builtins)
     providers = dict(builtins)
     providers["ollama-cloud"] = {}  # Native V2 catalog; V1 does not define a whitelist.
     for provider in (UNIFIED, CUSTOM, OCTG):
@@ -251,8 +317,12 @@ def target(home: Path) -> tuple[Path, Path]:
 
 def preflight(home: Path, expected: dict) -> tuple[dict, Path, Path]:
     config_path, state_path = target(home)
-    current = json_file(config_path)
-    prior = json_file(state_path) if state_path.exists() or state_path.is_symlink() else None
+    current = json_file(config_path, root=config_path.parent)
+    prior = (
+        json_file(state_path, root=state_path.parent)
+        if state_path.exists() or state_path.is_symlink()
+        else None
+    )
     existing = {key: current.get(key) for key in MANAGED_KEYS if key in current}
     if prior is None:
         if existing and existing != expected:

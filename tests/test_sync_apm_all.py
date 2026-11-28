@@ -12,6 +12,8 @@ import io
 
 SCRIPT = Path(__file__).resolve().parents[1] / '_scripts/sync_apm_all.py'
 spec = importlib.util.spec_from_file_location('sync_apm_all', SCRIPT)
+assert spec is not None
+assert spec.loader is not None
 mod = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = mod
 spec.loader.exec_module(mod)
@@ -25,8 +27,8 @@ class SyncAPMAllTests(unittest.TestCase):
         self.repo.mkdir()
         self.home = Path(self.tmp.name) / 'home'
         self.home.mkdir()
-        self.original_repo = mod.REPO
-        mod.REPO = self.repo
+        self.original_repo = getattr(mod, 'REPO')
+        setattr(mod, 'REPO', self.repo)
         self.addCleanup(setattr, mod, 'REPO', self.original_repo)
         (self.repo / 'Makefile').write_text('all:\n\t@true\n')
         self.write_manifest(['opencode','codex'])

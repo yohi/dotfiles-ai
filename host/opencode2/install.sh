@@ -71,17 +71,19 @@ if [[ -e "$prefix" || -L "$prefix" ]]; then
     exit 73
   fi
 fi
-if [[ -e "$launcher_target" || -L "$launcher_target" ]]; then
-  if [[ -L "$launcher_target" || ! -f "$launcher_target" ]] || ! cmp -s "$launcher_source" "$launcher_target"; then
-    printf 'install: opencode2 already exists and differs; refusing to overwrite\n' >&2
-    exit 73
-  fi
+if [[ -e "$launcher_target" || -L "$launcher_target" ]] && {
+  [[ -L "$launcher_target" || ! -f "$launcher_target" ]] ||
+    ! cmp -s "$launcher_source" "$launcher_target"
+}; then
+  printf 'install: opencode2 already exists and differs; refusing to overwrite\n' >&2
+  exit 73
 fi
-if [[ -e "$helper_target" || -L "$helper_target" ]]; then
-  if [[ -L "$helper_target" || ! -f "$helper_target" ]] || ! cmp -s "$helper_source" "$helper_target"; then
-    printf 'install: opencode2 path helper already exists and differs; refusing to overwrite\n' >&2
-    exit 73
-  fi
+if [[ -e "$helper_target" || -L "$helper_target" ]] && {
+  [[ -L "$helper_target" || ! -f "$helper_target" ]] ||
+    ! cmp -s "$helper_source" "$helper_target"
+}; then
+  printf 'install: opencode2 path helper already exists and differs; refusing to overwrite\n' >&2
+  exit 73
 fi
 if [[ -L "$config" ]]; then
   printf 'install: V2 config must not be a symlink\n' >&2
