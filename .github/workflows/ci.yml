@@ -25,20 +25,34 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y gettext-base
 
-    - name: Set up uv
-      uses: astral-sh/setup-uv@v5
-
-    - name: Install dependencies
+    # Read the SSOT-pinned tool versions before installing anything. The
+    # bootstrap reader needs only the standard library, so it runs before the
+    # project venv exists. Never pin literal versions here: apm.yml is the
+    # single source of truth (v3 design §6).
+    - name: Resolve pinned versions from apm.yml
+      id: versions
       run: |
-        uv sync
+        uv_version=$(python3 _scripts/generate-config.py --bootstrap-version uv)
+        echo "uv=${uv_version}" >> "$GITHUB_OUTPUT"
 
-    - name: Install APM and Synchronize Configs
+    - name: Set up uv (SSOT-pinned)
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: ${{ steps.versions.outputs.uv }}
+
+    - name: Install dependencies (locked)
+      run: |
+        uv sync --locked
+
+    - name: Install APM (SSOT-pinned) and replay the frozen stage
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GITHUB_APM_PAT: ${{ secrets.GITHUB_APM_PAT }}
       run: |
-        uv tool install "apm-cli==0.31.0" --force
-        apm install --force
+        APM_VERSION=$(uv run python _scripts/generate-config.py --versions | uv run python -c 'import json, sys; print(json.load(sys.stdin)["apm"])')
+        echo "Installing apm-cli==${APM_VERSION} (SSOT-pinned)"
+        uv tool install "apm-cli==${APM_VERSION}"
+        apm install --frozen
         apm compile
         apm compile --target antigravity
         make setup-skill-adapters
