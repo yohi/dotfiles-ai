@@ -116,8 +116,6 @@ def test_setup_codex_backs_up_a_conflicting_config_symlink(tmp_path: Path) -> No
     "target",
     [
         "sync-mcp",
-        "sync-agents-run",
-        "apm-install",
         "sync-antigravity",
         "sync-antigravity-mcp",
         "sync-codex-apm-mcp",
@@ -152,3 +150,37 @@ def test_apm_install_targets_seed_codex_config_first(
     seed_command = f'cp -p "{global_config}" "{apm_config}"'
     assert seed_command in result.stdout
     assert result.stdout.index(seed_command) < result.stdout.index("apm install")
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "apm-install",
+        "sync-agents-run",
+    ],
+)
+def test_v3_sync_delegation_aliases_dry_run_without_install(
+    tmp_path: Path,
+    target: str,
+) -> None:
+    """v3: legacy entries thin-delegate to the locked canonical sync. A
+    dry-run must execute nothing: no seed copy, no implicit apm install."""
+    result = subprocess.run(
+        [
+            "make",
+            "--no-print-directory",
+            "-n",
+            target,
+            f"HOME_DIR={tmp_path / 'home'}",
+            f"CODEX_APM_ROOT={tmp_path / 'project'}",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "apm install" not in result.stdout
+    assert "cp -p" not in result.stdout
+    assert "sync-impl" in result.stdout

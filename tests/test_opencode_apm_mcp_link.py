@@ -7,9 +7,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_setup_opencode_links_apm_mcp_config_without_replacing_global_config(
+def test_setup_opencode_leaves_apm_managed_config_to_host_owner(
     tmp_path: Path,
 ) -> None:
+    """v3: opencode.json / AGENTS.md / skills / commands in the V2 private
+    config dir are owned by host/opencode2/sync_apm.py (APM stage adapter,
+    design §119 single writer). setup-opencode must not replace them."""
     config_dir = tmp_path / "config" / "opencode"
     opencode_home = tmp_path / ".opencode"
     omo_dir = tmp_path / ".omo"
@@ -50,18 +53,14 @@ def test_setup_opencode_links_apm_mcp_config_without_replacing_global_config(
     )
 
     assert result.returncode == 0, result.stderr
+    # The existing user symlink is preserved verbatim: APM output ownership
+    # moved to sync_apm.py, and setup-opencode never rewrites opencode.json.
     global_mcp_config = config_dir / "opencode.json"
     assert global_mcp_config.is_symlink()
-    assert global_mcp_config.resolve() == apm_mcp_config.resolve()
-    backups = list(config_dir.glob("opencode.json.bak.*"))
-    assert len(backups) == 1
-    assert backups[0].is_symlink()
-    assert backups[0].resolve() == previous_mcp_config.resolve()
-    normalized_config = json.loads(apm_mcp_config.read_text(encoding="utf-8"))
-    assert normalized_config["mcp"]["filesystem"]["command"] == [
-        "npx",
-        "${env:PWD}",
-    ]
+    assert global_mcp_config.resolve() == previous_mcp_config.resolve()
+    assert list(config_dir.glob("opencode.json.bak.*")) == []
+    assert not (config_dir / "AGENTS.md").exists()
+    # The dotfiles-owned user config is still deployed as usual.
     assert (config_dir / "opencode.jsonc").resolve() == (
         REPO_ROOT / "opencode" / "opencode.jsonc"
     ).resolve()

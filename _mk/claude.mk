@@ -9,7 +9,7 @@ CLAUDE_CONFIG_DIR ?= $(HOME_DIR)
 CLAUDE_APM_CONFIG_PATH ?= $(CLAUDE_CONFIG_DIR)/.claude.json
 CLAUDE_APM_MANIFEST_PATH ?= $(HOME_DIR)/.apm/apm.yml
 CLAUDE_APM_MANIFEST_SOURCE ?= $(REPO_ROOT)/apm.yml
-APM_COMMAND ?= uv run apm
+APM_COMMAND ?= apm
 
 define create_desktop_entry
 	echo "📝 デスクトップエントリーを作成中..."; \

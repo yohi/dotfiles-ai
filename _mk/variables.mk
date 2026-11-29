@@ -23,10 +23,28 @@ OS_NAME := $(shell uname -s)
 APM_INSTALL_URL := https://aka.ms/apm-unix
 APM_INSTALLER_HASH := 0e813353630c02a9eb961fbad82cf916967e855aa84a533940975c5d699c9caa
 
-# Opcode (Claude Code GUI) Version Detection
-# Uses GitHub API to get the latest tag name (vX.Y.Z) and strips the 'v'
-OPCODE_LATEST_TAG = $(shell curl -fS --max-time 10 --retry 3 https://api.github.com/repos/winfunc/opcode/releases/latest 2>/dev/null | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/' || echo "$${ENV_OPC_TAG:-v0.2.0}")
-OPCODE_VERSION = $(shell echo $(OPCODE_LATEST_TAG) | sed 's/^v//')
+# Pinned versions — the single source of truth is apm.yml (x-versions).
+# Resolved lazily at recipe-expansion time through the project venv that
+# bootstrap creates, so parse-time behavior never spawns installs/network.
+define v3_versions_cmd
+.venv/bin/python -B _scripts/generate-config.py --versions
+endef
+APM_VERSION ?= $(shell $(v3_versions_cmd) 2>/dev/null | sed -n 's/.*"apm": "\([^"]*\)".*/\1/p')
+OPENCODE_CLI_VERSION ?= $(shell $(v3_versions_cmd) 2>/dev/null | sed -n 's/.*"opencode": "\([^"]*\)".*/\1/p')
+UV_VERSION ?= $(shell $(v3_versions_cmd) 2>/dev/null | sed -n 's/.*"uv": "\([^"]*\)".*/\1/p')
+
+# Opcode (Claude Code GUI) — legacy standalone entry kept out of the v3
+# setup/update chains; the version stays a static default (no network probe).
+OPCODE_VERSION ?= 0.2.0
+
+# --- Exclusive apply lock (setup / update / sync / update-lock / install) ---
+V3_LOCK_DIR := $(if $(XDG_RUNTIME_DIR),$(XDG_RUNTIME_DIR),$(if $(TMPDIR),$(TMPDIR),/tmp))
+V3_LOCK := $(V3_LOCK_DIR)/dotfiles-ai-v3-apply.$(shell id -u).lock
+
+# Run one internal impl target while holding the per-user apply lock.
+define v3_locked
+bash -c 'set -e -o pipefail; mkdir -p "$(V3_LOCK_DIR)" || { echo "❌ 排他ロック用ディレクトリを作成できません: $(V3_LOCK_DIR)" >&2; exit 1; }; exec 9>>"$(V3_LOCK)"; if ! flock -n 9; then echo "❌ 排他ロックを拒否しました: 別の dotfiles-ai 適用処理 (setup/update/sync/update-lock) が実行中です ($(V3_LOCK))" >&2; exit 1; fi; $(MAKE) --no-print-directory $(1);'
+endef
 
 # Helper for conditional echo
 ifeq ($(QUIET),1)

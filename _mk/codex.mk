@@ -11,7 +11,7 @@ CODEX_APM_ROOT ?= $(REPO_ROOT)
 CODEX_APM_CONFIG ?= $(CODEX_APM_ROOT)/.codex/config.toml
 CODEX_GLOBAL_CONFIG ?= $(CODEX_DOT_DIR)/config.toml
 CODEX_SEED_CONFIG ?= $(CODEX_REPO_DIR)/config.toml
-APM_COMMAND ?= uv run apm
+APM_COMMAND ?= apm
 
 .PHONY: setup-codex sync-codex sync-codex-apm-seed sync-codex-apm-mcp uninstall-codex check-codex install-packages-codex
 
@@ -46,10 +46,12 @@ install-packages-codex: ## Codex CLI のインストール / アップデート
 # Codex CLI のセットアップ
 setup-codex: ## ~/.codex を実体化し、APM生成設定をグローバルにリンクする
 	@echo "🚀 Codex CLI のセットアップを開始..."
+	@# プロジェクト出力が未生成のときだけ APM を実行する (既存配備契約の維持)。
+	@# v3 では codex リプレイも frozen (--frozen) のため sync 連鎖内でも
+	@# lockfile は書き換わらない。既存 config がある場合は起動しない。
 	@if [ ! -f "$(CODEX_APM_CONFIG)" ]; then \
 		$(MAKE) --no-print-directory sync-codex-apm-mcp; \
 	fi
-	
 	@# 1. ~/.codex がシンボリックリンクなら、内容を待避して実体ディレクトリに置き換える
 	@if [ -L "$(CODEX_DOT_DIR)" ]; then \
 		echo "🔗 現在の ~/.codex はシンボリックリンクです。実体化を試みます..."; \
@@ -145,12 +147,12 @@ sync-codex-apm-seed: ## APM install 前に既存Codex設定をプロジェクト
 		fi; \
 	fi
 
-sync-codex-apm-mcp: sync-codex-apm-seed ## APMからCodexプロジェクト設定を生成
+sync-codex-apm-mcp: sync-codex-apm-seed ## APMからCodexプロジェクト設定を生成 (frozen: lockfile を書き換えない)
 	@if [ -f ".env" ]; then \
 		set -a; . ./.env; set +a; \
-		$(APM_COMMAND) install --only mcp --root "$(CODEX_APM_ROOT)"; \
+		$(APM_COMMAND) install --frozen --only mcp --root "$(CODEX_APM_ROOT)"; \
 	else \
-		$(APM_COMMAND) install --only mcp --root "$(CODEX_APM_ROOT)"; \
+		$(APM_COMMAND) install --frozen --only mcp --root "$(CODEX_APM_ROOT)"; \
 	fi
 
 # アンインストール
@@ -177,5 +179,9 @@ run-codex: ## Codex CLI を起動
 # 状態確認
 check-codex: ## Codex の設定状態を確認
 	@echo "🔍 Codex 設定状態の確認..."
-	@ls -ld "$(CODEX_DOT_DIR)"
+	@if [ -d "$(CODEX_DOT_DIR)" ]; then \
+		ls -ld "$(CODEX_DOT_DIR)"; \
+	else \
+		echo "⚠️  Codex 設定ディレクトリが見つかりません: $(CODEX_DOT_DIR) ('make setup-codex' で作成)"; \
+	fi
 	@ls -l "$(CODEX_DOT_DIR)/config.toml" "$(CODEX_DOT_DIR)/AGENTS.md" "$(CODEX_DOT_DIR)/rules" "$(CODEX_DOT_DIR)/.personality_migration" 2>/dev/null || true

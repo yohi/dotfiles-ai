@@ -451,7 +451,7 @@ def apply(apm: str, home: Path) -> None:
         stage_apm_source(stage, rendered)
         (stage / ".opencode").mkdir()
         (stage / OPENCODE_JSON_FILE).write_text('{"mcp":{"servers":{}}}\n', encoding="utf-8")
-        for args in (["install", "--root", str(stage), "--target", "opencode"],
+        for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
                      ["compile", "--root", str(stage), "--target", "opencode"]):
             # --root redirects writes only; it cannot redirect manifest input.
             subprocess.run([apm, *args], cwd=stage, check=True)

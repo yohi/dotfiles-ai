@@ -18,7 +18,51 @@ CODEX_CONFIG     := $(REPO_ROOT)/codex/config.toml
 .PHONY: sync-agents-core clean-sync-artifacts ai-setup \
         inject-meta-prompt-opencode inject-meta-prompt-codex \
         sync-skillport-doc sync-agents-rules link-user-agents link-agent-commands \
-        clean-legacy clean-legacy-skills
+        clean-legacy clean-legacy-skills \
+        sync-preflight sync-apm-stage sync-profiles
+
+# ============================================================
+# V3 sync 内部ステップ (main.mk の sync-impl から直列実行される)
+# ============================================================
+
+sync-preflight: ## (sync 内部) SSOT と作業木の整合を確認する (書込みなし)
+	@echo "🔎 sync preflight: SSOT と作業木を検証中..."
+	@if [ ! -f "$(REPO_ROOT)/apm.yml" ]; then \
+		echo "❌ apm.yml が見つかりません"; \
+		exit 1; \
+	fi
+	@if [ ! -f "$(REPO_ROOT)/apm.lock.yaml" ]; then \
+		echo "❌ apm.lock.yaml が見つかりません。'make update-lock' で lockfile を更新してください"; \
+		exit 1; \
+	fi
+	@echo "✅ sync preflight 完了"
+
+sync-apm-stage: ## (sync 内部) frozen APM stage install/compile → V2 live config への取り込み
+	@echo "🔁 APM frozen stage replay を実行中..."
+	@if [ -z "$(APM_VERSION)" ]; then \
+		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。先に 'make setup' (bootstrap) を実行してください"; \
+		exit 1; \
+	fi
+	@if ! command -v apm >/dev/null 2>&1; then \
+		echo "❌ APM が見つかりません。先に 'make install-apm' を実行してください"; \
+		exit 1; \
+	fi
+	@if [ "$$(apm --version 2>/dev/null)" != "$(APM_VERSION)" ]; then \
+		echo "❌ APM 版が固定版 ($(APM_VERSION)) と一致しません ($$(apm --version 2>/dev/null))。sync は暗黙更新しません。'make update-apm' を実行してください"; \
+		exit 1; \
+	fi
+	@mkdir -p "$(OPENCODE_CONFIG_DIR)"
+	@if [ ! -e "$(OPENCODE_MCP_CONFIG_PATH)" ] && [ ! -L "$(OPENCODE_MCP_CONFIG_PATH)" ]; then \
+		printf '{\n  "mcp": { "servers": {} }\n}\n' > "$(OPENCODE_MCP_CONFIG_PATH)" \
+		&& echo "🌱 V2 config seed を作成しました: $(OPENCODE_MCP_CONFIG_PATH)"; \
+	fi
+	@.venv/bin/python -B host/opencode2/sync_apm.py --apply
+
+sync-profiles: ## (sync 内部) 承認済み Host profile (OpenCode V2 / Codex) への配備
+	@echo "🚚 sync profiles: 承認済み profile を配備中..."
+	@$(MAKE) --no-print-directory setup-opencode
+	@$(MAKE) --no-print-directory setup-codex
+	@echo "✅ sync profiles 完了"
 
 # ============================================================
 # sync-agents-core: メインの同期ターゲット (SPEC Feature #1, #2, #3)
