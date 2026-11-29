@@ -1,0 +1,572 @@
+#!/usr/bin/env python3
+"""Stage Microsoft APM output for Host OpenCode V2 without touching V1."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from typing import NoReturn, cast
+
+import yaml
+from path_safety import check_chain, validate_host_paths
+
+REPO = Path(__file__).resolve().parents[2]
+REQUIRED_APM = (0, 37, 0)
+
+# APM 0.37 reads virtual subfolders relative to the repository root.
+# Keep source apm.yml immutable; adjust only the Host V2 stage manifest.
+HOST_V2_APM_PATH_REWRITES = {
+    "greptileai/skills//check-pr": "greptileai/skills/skills/check-pr",
+    "greptileai/skills//greploop": "greptileai/skills/skills/greploop",
+}
+HOST_V2_APM_EXCLUDED = {
+    "anthropics/claude-code//plugins/code-review":
+        "Claude Code plugin path is absent upstream; not a Host V2 skill",
+}
+HOST_V2_PLUGIN_PACKAGE_NAMES = {
+    "superpowers": "superpowers",
+    "justice": "@yohi/justice",
+}
+HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
+APM_SOURCE_FILE = "apm.yml"
+OPENCODE_JSON_FILE = "opencode.json"
+PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
+APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
+APM_STATE_FILE = "apm-host-sync-state.json"
+APM_SNAPSHOT_ERROR = "APM snapshot is missing or outside the Host V2 private area"
+SKILLS_ADAPTER_PATH = ".agents/skills"
+COMMANDS_ADAPTER_PATH = ".opencode/commands"
+AGENTS_FILE = "AGENTS.md"
+
+
+
+def stop(message: str) -> NoReturn:
+    raise RuntimeError(message)
+
+
+def json_hash(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
+    if "x-host-v2-plugins" not in source:
+        return None
+    selection = source["x-host-v2-plugins"]
+    if not isinstance(selection, dict) or set(selection) != {"enabled", "allowlist"}:
+        stop("x-host-v2-plugins fields are invalid")
+    enabled = selection["enabled"]
+    allowlist = selection["allowlist"]
+    if type(enabled) is not bool:
+        stop("x-host-v2-plugins.enabled must be a boolean")
+    if (not isinstance(allowlist, list)
+            or any(not isinstance(item, str) or not item for item in allowlist)
+            or len(allowlist) != len(set(allowlist))):
+        stop("x-host-v2-plugins.allowlist must be a unique list of nonempty strings")
+    unsupported = set(allowlist) - HOST_V2_PLUGIN_IDS
+    if unsupported:
+        stop(f"unsupported Host V2 plugin candidate(s): {sorted(unsupported)}")
+    if enabled and not allowlist:
+        stop("enabled Host V2 plugin selection must include at least one plugin")
+    return enabled, allowlist
+
+
+def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[str]:
+    declarations = source.get("plugin")
+    if (not isinstance(declarations, list)
+            or any(not isinstance(item, str) or not item for item in declarations)):
+        stop("APM plugin declarations must be a list of nonempty strings")
+    projected = []
+    for plugin_id in allowlist:
+        package_name = HOST_V2_PLUGIN_PACKAGE_NAMES[plugin_id]
+        matches = [
+            item for item in declarations
+            if item == package_name or item.startswith(f"{package_name}@")
+        ]
+        if len(matches) != 1:
+            stop(f"enabled {plugin_id} plugin must have exactly one APM plugin declaration")
+        projected.append(matches[0])
+    return projected
+
+
+def project_host_plugins(source: dict) -> list[str]:
+    """Project only explicitly enabled, allowlisted Host V2 plugins."""
+    selection = _plugin_selection(source)
+    if selection is None:
+        return []
+    enabled, allowlist = selection
+    if not enabled:
+        return []
+    return _project_plugin_declarations(source, allowlist)
+
+
+def read_object(path: Path, *, root: Path) -> dict:
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        stop("JSON file is outside its approved Host V2 root")
+    if (not relative.parts or any(part in (".", "..") for part in relative.parts)):
+        stop("JSON file path is not a safe child of its Host V2 root")
+    checked = check_chain(root, relative.as_posix())
+    if checked.is_symlink() or not checked.is_file():
+        stop("missing or unsafe regular JSON file")
+    try:
+        value = json.loads(checked.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        stop("cannot read a valid JSON object from the approved Host V2 root")
+    if not isinstance(value, dict):
+        stop("JSON root must be an object")
+    return cast(dict, value)
+
+
+def apm_version(command: str) -> tuple[int, int, int]:
+    proc = subprocess.run([command, "--version"], text=True, capture_output=True, timeout=15, check=True)
+    match = re.search(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?!\d)", proc.stdout + proc.stderr)
+    if not match:
+        stop("cannot parse apm --version")
+    version = (
+        int(match.group(1)),
+        int(match.group(2)),
+        int(match.group(3)),
+    )
+    if version < REQUIRED_APM:
+        stop("APM 0.37.0 or newer is required; upgrade it separately, not via this script")
+    return version
+
+
+def _load_apm_source() -> dict:
+    source = REPO / APM_SOURCE_FILE
+    if source.is_symlink() or not source.is_file() or source.stat().st_size > 2 * 1024 * 1024:
+        stop("APM SSOT must be a regular file no larger than 2 MiB")
+    try:
+        parsed = yaml.safe_load(source.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        stop(f"cannot parse source APM SSOT: {exc}")
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("dependencies"), dict):
+        stop("APM SSOT lacks dependencies mapping")
+    return parsed
+
+
+def _remap_apm_packages(packages: list) -> list:
+    remapped = []
+    for dependency in packages:
+        if isinstance(dependency, str) and dependency in HOST_V2_APM_EXCLUDED:
+            print(f"APM_HOST_V2_EXCLUDE: {dependency} "
+                  f"({HOST_V2_APM_EXCLUDED[dependency]})", file=sys.stderr)
+            continue
+        if isinstance(dependency, str) and dependency in HOST_V2_APM_PATH_REWRITES:
+            corrected = HOST_V2_APM_PATH_REWRITES[dependency]
+            if corrected in packages or corrected in remapped:
+                stop(f"ambiguous duplicate Host V2 dependency: {corrected}")
+            print(f"APM_HOST_V2_REWRITE: {dependency} -> {corrected}",
+                  file=sys.stderr)
+            remapped.append(corrected)
+        else:
+            remapped.append(dependency)
+    return remapped
+
+
+def _render_apm_manifest(manifest: dict) -> str:
+    class NoAliasDumper(yaml.SafeDumper):
+        def ignore_aliases(self, data: object) -> bool:
+            return True
+
+    return yaml.dump(
+        manifest, Dumper=NoAliasDumper, sort_keys=False, allow_unicode=True,
+    )
+
+
+def prepare_apm_manifest() -> tuple[dict, str, list[str]]:
+    """Project only APM-owned fields out of the anchor-bearing source SSOT."""
+    parsed = _load_apm_source()
+    host_plugins = project_host_plugins(parsed)
+    dependencies = parsed["dependencies"]
+    packages, servers = dependencies.get("apm"), dependencies.get("mcp")
+    if not isinstance(packages, list) or not isinstance(servers, list):
+        stop("APM SSOT must contain dependencies.apm and dependencies.mcp lists")
+    if not packages and not servers:
+        stop("APM SSOT has no dependencies to synchronize")
+    if any(not isinstance(item, (str, dict)) for item in [*packages, *servers]):
+        stop("APM SSOT dependencies contain an unsupported entry")
+    if not isinstance(parsed.get("name"), str) or not parsed["name"]:
+        stop("APM SSOT name is missing")
+    # Repair the two confirmed Greptile monorepo paths for APM 0.37. Exclude
+    # the confirmed non-existent Claude Code-only plugin reference. Do not
+    # silently filter any other dependency; preserve remaining entries exactly.
+    remapped_packages = _remap_apm_packages(packages)
+    if not remapped_packages and not servers:
+        stop("Host V2 manifest would have no dependencies")
+    manifest = {
+        "name": parsed["name"],
+        "version": str(parsed.get("version", "1.0.0")),
+        "targets": ["opencode"],
+        "dependencies": {"apm": remapped_packages, "mcp": servers},
+    }
+    rendered = _render_apm_manifest(manifest)
+    return manifest, rendered, host_plugins
+
+
+def stage_apm_source(stage: Path, rendered: str) -> None:
+    (stage / APM_SOURCE_FILE).write_text(rendered, encoding="utf-8")
+    # APM compiles local primitives from cwd/.apm, not from --root. Copy only
+    # approved instruction sources; never follow symlinks or copy credentials.
+    source = REPO / ".apm/instructions"
+    if source.exists() or source.is_symlink():
+        if not source.is_dir() or source.is_symlink():
+            stop("unsafe source .apm/instructions")
+        target = stage / ".apm/instructions"
+        target.mkdir(parents=True)
+        instructions = list(source.iterdir())
+        if len(instructions) > 64:
+            stop("too many local APM instruction files")
+        for item in instructions:
+            if (item.is_symlink() or not item.is_file()
+                    or not item.name.endswith(".instructions.md")
+                    or item.stat().st_size > 256 * 1024):
+                stop("unsafe local APM instruction primitive")
+            shutil.copyfile(item, target / item.name)
+
+
+def destination_ok(dest: Path, prior: dict | None, name: str) -> None:
+    if not dest.exists() and not dest.is_symlink():
+        return
+    if prior is None or not dest.is_symlink():
+        stop(f"unmanaged destination; refusing replacement: {dest}")
+    old = Path(prior.get("snapshot", "")) / {
+        "skills": SKILLS_ADAPTER_PATH, "commands": COMMANDS_ADAPTER_PATH,
+        AGENTS_FILE: AGENTS_FILE,
+    }[name]
+    if os.readlink(dest) != str(old):
+        stop(f"changed adapter; refusing replacement: {dest}")
+
+
+def _validate_receipt_fields(
+    prior: dict, servers: dict, plugins: list[str],
+) -> None:
+    allowed_fields = {
+        "snapshot", "mcp_sha256", "plugins_sha256", "apm_version", "source",
+    }
+    if set(prior) - allowed_fields:
+        stop("APM ownership receipt contains unsupported fields")
+    if prior.get("source") != APM_SOURCE_FILE:
+        stop("APM ownership receipt source is invalid")
+    version = prior.get("apm_version")
+    if (not isinstance(version, list) or len(version) != 3
+            or any(type(part) is not int or part < 0 for part in version)):
+        stop("APM ownership receipt version is invalid")
+    mcp_hash = prior.get("mcp_sha256")
+    plugin_hash = prior.get("plugins_sha256")
+    if not isinstance(mcp_hash, str) or re.fullmatch(r"[0-9a-f]{64}", mcp_hash) is None:
+        stop("APM MCP ownership receipt hash is invalid")
+    if json_hash(servers) != mcp_hash:
+        stop("V2 MCP entries changed since last APM sync; refusing overwrite")
+    if plugin_hash is None:
+        if plugins:
+            stop("unmanaged V2 plugin entries exist; refusing overwrite")
+    elif (not isinstance(plugin_hash, str)
+          or re.fullmatch(r"[0-9a-f]{64}", plugin_hash) is None
+          or json_hash(plugins) != plugin_hash):
+        stop("V2 plugins changed since last APM sync; refusing overwrite")
+
+def _validate_receipt_snapshot(home: Path, prior: dict, servers: dict) -> None:
+    snapshot_text = prior.get("snapshot")
+    snapshot_root = home / APM_SNAPSHOT_DIR
+    if not isinstance(snapshot_text, str) or not snapshot_text:
+        stop("APM snapshot identity is missing")
+    snapshot = Path(snapshot_text)
+    if (not snapshot.is_absolute() or snapshot.parent != snapshot_root
+            or not snapshot.name.startswith("snapshot-")):
+        stop(APM_SNAPSHOT_ERROR)
+    relative = snapshot.relative_to(home).as_posix()
+    check_chain(home, relative)
+    if not snapshot.is_dir():
+        stop(APM_SNAPSHOT_ERROR)
+    staged = read_object(snapshot / OPENCODE_JSON_FILE, root=snapshot_root)
+    staged_mcp = staged.get("mcp")
+    if (not isinstance(staged_mcp, dict)
+            or not isinstance(staged_mcp.get("servers"), dict)
+            or set(staged_mcp["servers"]) != set(servers)):
+        stop("APM snapshot MCP ownership mismatch")
+    staged_plugins = staged.get("plugins", [])
+    if not isinstance(staged_plugins, list):
+        stop("APM snapshot Plugin structure is invalid")
+
+
+def validate_receipt(
+    home: Path, prior: dict, servers: dict, plugins: list[str],
+) -> None:
+    _validate_receipt_fields(prior, servers, plugins)
+    _validate_receipt_snapshot(home, prior, servers)
+
+
+def preflight(home: Path) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
+    """Run all read-only Host V2 ownership, adapter, and SSOT checks."""
+    validate_host_paths(home)
+    private = home / PRIVATE_CONFIG_DIR
+    if not private.is_dir() or private.is_symlink():
+        stop("V2 private configuration directory is unsafe")
+    config = read_object(private / OPENCODE_JSON_FILE, root=private)
+    mcp = config.get("mcp", {})
+    if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
+        stop("V2 MCP configuration is not an mcp.servers mapping")
+    servers = mcp.get("servers", {})
+    plugins = config.get("plugins", [])
+    if not isinstance(plugins, list) or any(not isinstance(x, str) for x in plugins):
+        stop("V2 plugins configuration is not a list of strings")
+    state_path = private / APM_STATE_FILE
+    prior = (
+        read_object(state_path, root=private)
+        if state_path.exists() or state_path.is_symlink()
+        else None
+    )
+    if prior is not None:
+        validate_receipt(home, prior, servers, plugins)
+    elif servers:
+        stop("unmanaged V2 MCP entries exist; refusing overwrite")
+    elif plugins:
+        stop("unmanaged V2 plugin entries exist; refusing overwrite")
+    for name, settings in servers.items():
+        if (not isinstance(name, str) or not name or not isinstance(settings, dict)
+                or settings.get("type") not in ("local", "remote")
+                or type(settings.get("disabled")) is not bool):
+            stop(f"V2 MCP server structure is invalid: {name}")
+    for name in ("skills", "commands", AGENTS_FILE):
+        destination_ok(private / name, prior, name)
+    manifest, rendered, host_plugins = prepare_apm_manifest()
+    return config, mcp, servers, plugins, manifest, rendered, host_plugins
+
+
+def refresh_codegraph_mcp(home: Path) -> None:
+    """Refresh only CodeGraph's Host V2 command, retaining MCP enablement."""
+    validate_host_paths(home)
+    manifest, _, _ = prepare_apm_manifest()
+    matches = [item for item in manifest["dependencies"]["mcp"]
+               if isinstance(item, dict) and item.get("name") == "codegraph"]
+    if (len(matches) != 1 or matches[0].get("command") != "codegraph"
+            or matches[0].get("args") != ["serve", "--mcp"]
+            or "cwd" in matches[0]):
+        stop("CodeGraph SSOT must use the official direct 'codegraph serve --mcp' entrypoint")
+    private = home / PRIVATE_CONFIG_DIR
+    if not private.is_dir() or private.is_symlink():
+        stop("Host V2 private configuration directory is unsafe")
+    config_path = private / OPENCODE_JSON_FILE
+    state_path = private / APM_STATE_FILE
+    config = read_object(config_path, root=private)
+    state = read_object(state_path, root=private)
+    mcp = config.get("mcp")
+    if not isinstance(mcp, dict) or not isinstance(mcp.get("servers"), dict):
+        stop("Host V2 has no mcp.servers")
+    servers = mcp["servers"]
+    if state.get("source") != APM_SOURCE_FILE or json_hash(servers) != state.get("mcp_sha256"):
+        stop("APM-managed MCP state changed; refusing overwrite")
+    snapshot_text = state.get("snapshot")
+    root = home / APM_SNAPSHOT_DIR
+    if not isinstance(snapshot_text, str) or not snapshot_text:
+        stop("APM snapshot identity is missing")
+    snapshot = Path(snapshot_text)
+    if (not snapshot.is_absolute() or snapshot.is_symlink()
+            or snapshot.parent != root or not snapshot.name.startswith("snapshot-")
+            or not snapshot.is_dir()):
+        stop(APM_SNAPSHOT_ERROR)
+    staged = read_object(snapshot / OPENCODE_JSON_FILE, root=root)
+    staged_mcp = staged.get("mcp")
+    if (not isinstance(staged_mcp, dict)
+            or not isinstance(staged_mcp.get("servers"), dict)
+            or set(staged_mcp["servers"]) != set(servers)):
+        stop("APM snapshot MCP ownership mismatch")
+    existing = servers.get("codegraph")
+    if not isinstance(existing, dict) or existing.get("type") != "local":
+        stop("CodeGraph is not an APM-managed local MCP")
+    command = existing.get("command")
+    args = existing.get("args")
+    if isinstance(command, list):
+        if (len(command) != 3 or command[1:] != ["serve", "--mcp"]
+                or not isinstance(command[0], str)):
+            stop("CodeGraph MCP command has unexpected structure")
+        executable = command[0]
+    elif isinstance(command, str) and args == ["serve", "--mcp"]:
+        executable = command
+    else:
+        stop("CodeGraph MCP command has unexpected structure")
+    legacy = (executable in ("_scripts/codegraph-bootstrap.sh",
+                             "./_scripts/codegraph-bootstrap.sh")
+              or executable.endswith("/_scripts/codegraph-bootstrap.sh"))
+    if not legacy and executable != "codegraph":
+        stop("CodeGraph MCP is not on the known bootstrap or official entrypoint")
+    # Keep every other CodeGraph attribute (including disabled/codemode/env)
+    # and every other MCP entry intact. Convert into native V2 command list.
+    updated = {k: v for k, v in existing.items() if k not in ("command", "args", "cwd")}
+    updated["command"] = ["codegraph", "serve", "--mcp"]
+    if updated == existing:
+        print("NO_CHANGE: CodeGraph already uses codegraph serve --mcp")
+        return
+    newer = dict(servers)
+    newer["codegraph"] = updated
+    # Check for concurrent edits before replacing either owned state file.
+    if (read_object(config_path, root=private) != config
+            or read_object(state_path, root=private) != state):
+        stop("Host V2 configuration changed during CodeGraph update")
+    config["mcp"] = {**mcp, "servers": newer}
+    new_state = {**state, "mcp_sha256": json_hash(newer)}
+    # The files are individually atomic; a failure between the two writes
+    # leaves a mismatched receipt and blocks later APM-managed changes.
+    for target, data in ((config_path, config), (state_path, new_state)):
+        fd, tmp = tempfile.mkstemp(prefix=".codegraph-sync-", dir=private)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(data, stream, indent=2, ensure_ascii=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, target)
+        finally:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+    print("UPDATED: Host V2 CodeGraph now uses codegraph serve --mcp")
+    print("All MCP enablement flags preserved; no index initialization or network calls.")
+
+
+def apply(apm: str, home: Path) -> None:
+    config, mcp, old_servers, _, _, rendered, host_plugins = preflight(home)
+    private = home / PRIVATE_CONFIG_DIR
+    config_path = private / OPENCODE_JSON_FILE
+    state_path = private / APM_STATE_FILE
+
+    # APM's --root redirects project package, MCP and lockfile outputs to stage.
+    # The seed forces native V2 mcp.servers layout rather than legacy V1 mcp.
+    # Validate the source before writing any stage files or invoking APM.
+    snapshots = home / APM_SNAPSHOT_DIR
+    snapshots.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=snapshots))
+    promoted = False
+    try:
+        stage_apm_source(stage, rendered)
+        (stage / ".opencode").mkdir()
+        (stage / OPENCODE_JSON_FILE).write_text('{"mcp":{"servers":{}}}\n', encoding="utf-8")
+        for args in (["install", "--root", str(stage), "--target", "opencode"],
+                     ["compile", "--root", str(stage), "--target", "opencode"]):
+            # --root redirects writes only; it cannot redirect manifest input.
+            subprocess.run([apm, *args], cwd=stage, check=True)
+        generated = read_object(stage / OPENCODE_JSON_FILE, root=stage)
+        source_mcp = generated.get("mcp")
+        if not isinstance(source_mcp, dict) or not isinstance(source_mcp.get("servers"), dict):
+            stop("APM did not produce native V2 mcp.servers")
+        raw_servers = source_mcp["servers"]
+        servers = {}
+        for name, settings in raw_servers.items():
+            if not isinstance(name, str) or not name or not isinstance(settings, dict):
+                stop("invalid APM MCP server declaration")
+            if settings.get("type") not in ("local", "remote"):
+                stop(f"unsupported MCP type in APM output: {name}")
+            # Preserve the Owner-selected state of previously deployed MCPs.
+            # APM owns executable/transport/args; resync never resets choices.
+            previous = old_servers.get(name)
+            if previous is not None and not isinstance(previous, dict):
+                stop(f"invalid previously deployed MCP server: {name}")
+            disabled = previous.get("disabled", True) if previous is not None else True
+            if not isinstance(disabled, bool):
+                stop(f"invalid MCP disabled state: {name}")
+            # Source documents a strict hold on the shared Cloudflare Portal.
+            if name == "cf-mcp-portal":
+                disabled = True
+            servers[name] = {**settings, "disabled": disabled}
+        # Existing user-defined V2 settings are retained; imported tools are
+        # disabled until the human owner explicitly chooses which to activate.
+        config["mcp"] = {**mcp, "servers": servers}
+        config["plugins"] = host_plugins
+        asset_paths = {
+            "skills": stage / SKILLS_ADAPTER_PATH,
+            "commands": stage / COMMANDS_ADAPTER_PATH,
+            AGENTS_FILE: stage / AGENTS_FILE,
+        }
+        present = {name: path for name, path in asset_paths.items()
+                   if path.is_dir() and not path.is_symlink()
+                   or path.is_file() and not path.is_symlink()}
+        if not present and not servers:
+            stop("APM produced no applicable Host V2 assets")
+        for name in ("skills", "commands", AGENTS_FILE):
+            if name not in present and (private / name).is_symlink():
+                stop(f"previous APM adapter is missing from new output: {name}")
+        snapshot = snapshots / f"snapshot-{uuid.uuid4().hex}"
+        stage.rename(snapshot)
+        promoted = True
+        state = {"snapshot": str(snapshot), "mcp_sha256": json_hash(servers),
+                 "plugins_sha256": json_hash(host_plugins),
+                 "apm_version": apm_version(apm), "source": APM_SOURCE_FILE}
+        # No partial generated files are exposed until the APM pipeline and
+        # validation have succeeded. Adapter swaps and config are per-file atomic.
+        for name in present:
+            src_rel = {
+                "skills": SKILLS_ADAPTER_PATH,
+                "commands": COMMANDS_ADAPTER_PATH,
+                AGENTS_FILE: AGENTS_FILE,
+            }[name]
+            dest = private / name
+            link = private / f".apm-{name}-{uuid.uuid4().hex}"
+            os.symlink(snapshot / src_rel, link)
+            os.replace(link, dest)
+        for target, data in ((config_path, config), (state_path, state)):
+            fd, tmp = tempfile.mkstemp(prefix=".apm-sync-", dir=private)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    json.dump(data, stream, indent=2, ensure_ascii=False)
+                    stream.write("\n")
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, target)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+        print(f"APM Host V2 applied: {len(present)} adapters, {len(servers)} disabled MCP servers")
+        print("Restart opencode2. Review MCP entries before enabling any server.")
+    finally:
+        if not promoted:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--check", action="store_true", help="read-only compatibility check")
+    group.add_argument("--apply", action="store_true", help="explicit APM staging and V2-only sync")
+    group.add_argument("--refresh-codegraph", action="store_true",
+                       help="repair only CodeGraph MCP entry from SSOT without reinstalling APM")
+    args = parser.parse_args()
+    home = Path(os.environ.get("HOME", ""))
+    if not home.is_absolute() or not home.is_dir():
+        stop("HOME must be an existing absolute directory")
+    validate_host_paths(home)
+    if not (REPO / APM_SOURCE_FILE).is_file():
+        stop("run from the dotfiles-ai checkout")
+    if args.refresh_codegraph:
+        refresh_codegraph_mcp(home)
+        return 0
+    apm = os.environ.get("HOST_V2_APM_BIN", "apm")
+    version = apm_version(apm)
+    print(f"APM {'.'.join(map(str, version))}; source={REPO / 'apm.yml'}; target=opencode")
+    if args.check:
+        manifest, rendered, host_plugins = preflight(home)[4:]
+        print(f"CHECK_ONLY: APM-only manifest valid; "
+              f"{len(manifest['dependencies']['apm'])} packages, "
+              f"{len(manifest['dependencies']['mcp'])} MCP entries, "
+              f"selected plugins={len(host_plugins)}; "
+              f"normalized SHA-256={hashlib.sha256(rendered.encode()).hexdigest()}")
+        print("No files changed; this does not resolve or execute dependencies.")
+        return 0
+    apply(apm, home)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (RuntimeError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as exc:
+        print(f"APM_HOST_V2_STOP: {exc}", file=sys.stderr)
+        sys.exit(1)
