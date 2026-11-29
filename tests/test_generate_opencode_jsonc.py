@@ -80,24 +80,23 @@ def test_build_config_uses_python_313_for_semgrep() -> None:
     ]
 
 
-def test_build_config_resolves_codegraph_cwd_to_repository_root() -> None:
+def test_build_config_preserves_codegraph_command_without_cwd() -> None:
     apm = yaml.safe_load(
         (Path(__file__).resolve().parents[1] / "apm.yml").read_text(encoding="utf-8")
     )
     config = generate_opencode_jsonc.build_config(apm)
 
-    assert config["mcp"]["codegraph"]["cwd"] == str(
-        Path(__file__).resolve().parents[1]
-    )
+    assert config["mcp"]["codegraph"]["command"] == ["codegraph", "serve", "--mcp"]
+    assert "cwd" not in config["mcp"]["codegraph"]
 
 
-def test_build_config_uses_native_superpowers_plugin() -> None:
+def test_build_config_preserves_plugin_list_from_apm_source() -> None:
     apm = yaml.safe_load(
         (Path(__file__).resolve().parents[1] / "apm.yml").read_text(encoding="utf-8")
     )
     config = generate_opencode_jsonc.build_config(apm)
 
-    assert "superpowers@git+https://github.com/obra/superpowers.git#v6.4.2" in config["plugin"]
+    assert config["plugin"] == apm["plugin"]
     assert config["instructions"] == ["global-rules/AGENTS.global.md"]
 
 
