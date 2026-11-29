@@ -290,3 +290,550 @@ def test_apm_approval_not_bypassed() -> None:
     joined = "\n".join(_ci_run_commands())
     for flag in _FORBIDDEN_FLAGS:
         assert flag not in joined, f"{flag} bypasses APM approval/security gates"
+
+
+# ---------------------------------------------------------------------------
+# Task 3: V2 native config generation (design §4.1-§4.4)
+#
+# The single renderer entry (_scripts/generate-config.py) must produce the
+# Host and Sandbox OpenCode V2 configuration purely from the aliased-free
+# SSOT, merge it into the live private config under the §4.1 ownership
+# rules, and validate the result. All tests stay offline: they read the
+# repository manifest and use temporary HOME/stage fixtures only.
+# ---------------------------------------------------------------------------
+
+import copy
+import hashlib
+from urllib.parse import urlparse
+
+SECRET_SENTINEL = "sentinel-secret-token-4b91-do-not-materialize"
+
+_SYNC_APM = REPO_ROOT / "host" / "opencode2" / "sync_apm.py"
+
+# The Host provider set is pinned by design §4.1 (do not add/remove silently).
+HOST_PROVIDER_ORDER = (
+    "openai", "cloudflare-ai-gateway", "cloudflare-ai-gateway-custom",
+    "cloudflare-ai-gateway-octg", "opencode", "ollama-cloud",
+    "opencode-go", "amazon-bedrock", "google",
+)
+
+# APM staged servers (the mcp.servers mapping of the APM-generated
+# stage/opencode.json): no `disabled` flags, native V2 types only.
+_STAGE_EXAMPLE = {"type": "remote", "url": "https://mcp.example.invalid/sse"}
+_STAGE_CODEGRAPH = {"type": "local", "command": ["codegraph", "serve", "--mcp"]}
+_STAGE_FILESYSTEM = {"type": "local", "command": ["filesystem-mcp-helper"]}
+_STAGE_PORTAL = {"type": "remote", "url": "https://portal.example.invalid/mcp"}
+STAGED_SERVERS = {
+    "example": dict(_STAGE_EXAMPLE),
+    "codegraph": dict(_STAGE_CODEGRAPH),
+    "filesystem": dict(_STAGE_FILESYSTEM),
+    "cf-mcp-portal": dict(_STAGE_PORTAL),
+}
+# The live private config after a previous APM sync + owner enablement.
+LIVE_SERVERS = {
+    "example": {**_STAGE_EXAMPLE, "disabled": False},
+    "codegraph": {**_STAGE_CODEGRAPH, "disabled": True},
+}
+# A staged cf-mcp-portal that the owner had (invalidly) enabled live.
+LIVE_SERVERS_WITH_PORTAL_ENABLED = {
+    **LIVE_SERVERS,
+    "cf-mcp-portal": {**_STAGE_PORTAL, "disabled": False},
+}
+
+_SANDBOX_EXPECTED_POLICIES = [
+    {"action": "provider.use", "resource": "*", "effect": "deny"},
+    {"action": "provider.use", "resource": "openai", "effect": "allow"},
+    {"action": "provider.use", "resource": "cloudflare-ai-gateway-custom",
+     "effect": "allow"},
+    {"action": "integration.connect", "resource": "*", "effect": "deny"},
+    {"action": "plugin.use", "resource": "*", "effect": "deny"},
+    {"action": "mcp.use", "resource": "*", "effect": "deny"},
+]
+
+
+def _canonical(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _sync_apm():
+    sys.path.insert(0, str(_SYNC_APM.parent))
+    spec = importlib.util.spec_from_file_location("_contract_sync_apm", _SYNC_APM)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _rendered(mod, target: str) -> dict:
+    return mod.render_opencode_config(mod.load_manifest(MANIFEST), target)
+
+
+def _host_plugins(mod, sync_apm_mod) -> list:
+    return sync_apm_mod.project_host_plugins(mod.load_manifest(MANIFEST))
+
+
+def _apm_state(servers: dict, plugins: list, snapshot: str = "/nowhere/snapshot-abc") -> dict:
+    return {
+        "snapshot": snapshot,
+        "mcp_sha256": _canonical(servers),
+        "plugins_sha256": _canonical(plugins),
+        "apm_version": [0, 39, 1],
+        "source": "apm.yml",
+    }
+
+
+def _merge_case(mod, rendered: dict):
+    """A receipt-consistent base context shared by the merge tests."""
+    plugins = list(rendered["plugins"])
+    current = {
+        "$schema": "https://opencode.ai/config.json",
+        "update": "disable",
+        "model": rendered["model"],
+        "providers": copy.deepcopy(rendered["providers"]),
+        "policies": copy.deepcopy(rendered["policies"]),
+        "mcp": {"servers": copy.deepcopy(LIVE_SERVERS)},
+        "plugins": plugins,
+    }
+    prior_model = {"source": "apm.yml:opencode_v2",
+                   "managed_sha256": _canonical({
+                       key: current[key] for key in ("model", "providers", "policies")
+                   })}
+    prior_apm = _apm_state(LIVE_SERVERS, plugins)
+    return current, prior_model, prior_apm
+
+
+class TestHostNativeRender:
+    """render_opencode_config(manifest, "host") keeps the approved selection."""
+
+    def test_host_preserves_existing_provider_set(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        providers = rendered["providers"]
+        assert set(providers) == set(HOST_PROVIDER_ORDER)
+        # Native V2 catalog provider stays empty (no V1 whitelist on purpose).
+        assert providers["ollama-cloud"] == {}
+        assert providers["openai"]["models"]["gpt-6-luna"] == {"modelID": "gpt-6-luna"}
+        policies = rendered["policies"]
+        assert policies[0] == {"action": "provider.use", "resource": "*",
+                               "effect": "deny"}
+        assert [p["resource"] for p in policies[1:-1]] == list(HOST_PROVIDER_ORDER)
+        assert policies[-1] == {"action": "provider.use",
+                                "resource": "claude-agent", "effect": "allow"}
+
+    def test_default_model_is_preserved(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        assert rendered["model"] == "openai/gpt-6-luna"
+        assert set(rendered["providers"]["openai"]["models"]) >= {"gpt-6-luna"}
+
+    def test_render_plugins_match_approved_ssot_resolution(self) -> None:
+        mod = _module()
+        sync_apm_mod = _sync_apm()
+        plugins = _rendered(mod, "host")["plugins"]
+        assert plugins == _host_plugins(mod, sync_apm_mod)
+        # The real SSOT currently approves superpowers + justice explicitly,
+        # resolved as <package-name>@<pin> declarations (scoped names included).
+        assert {p.rsplit("@", 1)[0] for p in plugins} == {"superpowers", "@yohi/justice"}
+
+    def test_forced_disabled_mcp_selected_from_common(self) -> None:
+        mod = _module()
+        assert _rendered(mod, "host")["forced_disabled_mcp"] == ["cf-mcp-portal"]
+
+    def test_render_rejects_missing_or_parked_sections(self) -> None:
+        mod = _module()
+        base = mod.load_manifest(MANIFEST)
+
+        missing_host = copy.deepcopy(base)
+        del missing_host["x-opencode"]["host"]
+        with pytest.raises(mod.ConfigContractError):
+            mod.render_opencode_config(missing_host, "host")
+
+        unknown_inside = copy.deepcopy(base)
+        unknown_inside["x-opencode"]["host"]["surprise_key"] = 1
+        with pytest.raises(mod.ConfigContractError):
+            mod.render_opencode_config(unknown_inside, "host")
+
+        non_native = copy.deepcopy(base)
+        non_native["x-opencode"]["host"]["native_providers"] = ["something-else"]
+        with pytest.raises(mod.ConfigContractError):
+            mod.render_opencode_config(non_native, "host")
+
+
+class TestSandboxNativeRender:
+    """render_opencode_config(manifest, "sandbox") is fail-closed and isolated."""
+
+    def test_sandbox_config_matches_verified_fail_closed_contract(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "sandbox")
+        assert set(rendered) == {"model", "providers", "policies"}
+        assert set(rendered["providers"]) == {"openai", "cloudflare-ai-gateway-custom"}
+        assert rendered["model"] == "openai/gpt-6-luna"
+        assert set(rendered["providers"]["openai"]["models"]) == {"gpt-6-luna"}
+
+        custom = rendered["providers"]["cloudflare-ai-gateway-custom"]
+        assert custom["package"] == "aisdk:@ai-sdk/openai-compatible"
+        # URL assertions parse components (tests/AGENTS.md rule).
+        parsed = urlparse(custom["settings"]["baseURL"])
+        assert (parsed.scheme, parsed.hostname) == ("https", "gateway.ai.cloudflare.com")
+        assert parsed.path == "/v1/{env:OC_CF_ACCOUNT_ID}/{env:OC_CF_GATEWAY_ID}/compat"
+        assert custom["headers"] == {
+            "Authorization": "",
+            "cf-aig-authorization": "Bearer {env:OC_CF_API_TOKEN}",
+            "cf-aig-collect-log-payload": "true",
+            "cf-aig-max-attempts": "1",
+            "cf-aig-skip-cache": "true",
+        }
+        assert set(custom["models"]) == {"custom-ollama-cloud/kimi-k2.7-code"}
+        assert rendered["policies"] == _SANDBOX_EXPECTED_POLICIES
+
+    def test_sandbox_cannot_inherit_unapproved_provider(self) -> None:
+        mod = _module()
+        baseline = _rendered(mod, "sandbox")
+        mutated = copy.deepcopy(mod.load_manifest(MANIFEST))
+        mutated["x-opencode"]["host"]["enabled_providers"].append(
+            "totally-unapproved-provider"
+        )
+        # Common/Host additions never leak into the Sandbox selection.
+        assert mod.render_opencode_config(mutated, "sandbox") == baseline
+        # ...and the Host render itself fails closed on the unapproved provider.
+        with pytest.raises(mod.ConfigContractError):
+            mod.render_opencode_config(mutated, "host")
+
+    def test_sandbox_cannot_inherit_unapproved_plugin(self) -> None:
+        mod = _module()
+        baseline = _rendered(mod, "sandbox")
+        mutated = copy.deepcopy(mod.load_manifest(MANIFEST))
+        mutated["x-opencode"]["host"]["plugins_allowlist"].append("other-plugin")
+        assert "plugins" not in mod.render_opencode_config(mutated, "sandbox")
+        assert mod.render_opencode_config(mutated, "sandbox") == baseline
+        with pytest.raises(mod.ConfigContractError):
+            mod.render_opencode_config(mutated, "host")
+
+    def test_sandbox_cannot_inherit_unapproved_mcp(self) -> None:
+        mod = _module()
+        baseline = _rendered(mod, "sandbox")
+        mutated = copy.deepcopy(mod.load_manifest(MANIFEST))
+        mutated["x-opencode"]["common"]["forced_disabled_mcp"].append("evil-mcp")
+        assert "mcp" not in mod.render_opencode_config(mutated, "sandbox")
+        assert mod.render_opencode_config(mutated, "sandbox") == baseline
+
+
+class TestMergeHostOwnership:
+    """merge_host_config applies the §4.1 ownership and disabled rules."""
+
+    def test_existing_mcp_enablement_is_preserved(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        current, prior_model, prior_apm = _merge_case(mod, rendered)
+        merged = mod.merge_host_config(
+            copy.deepcopy(current), copy.deepcopy(rendered),
+            copy.deepcopy(STAGED_SERVERS), prior_model, prior_apm,
+        )
+        servers = merged["mcp"]["servers"]
+        assert servers["example"]["disabled"] is False   # owner-confirmed
+        assert servers["codegraph"]["disabled"] is True
+        # Unmanaged keys and SSOT-managed keys both stay coherent.
+        assert merged["update"] == "disable"
+        assert merged["$schema"] == "https://opencode.ai/config.json"
+        assert merged["plugins"] == rendered["plugins"]
+        assert merged["model"] == rendered["model"]
+        # Staged definitions are imported verbatim; only the flag is chosen.
+        assert merged["mcp"]["servers"]["example"]["url"] == _STAGE_EXAMPLE["url"]
+
+    def test_new_mcp_is_disabled_by_default(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        current = {"$schema": "https://opencode.ai/config.json",
+                   "plugins": []}
+        merged = mod.merge_host_config(
+            copy.deepcopy(current), copy.deepcopy(rendered),
+            copy.deepcopy(STAGED_SERVERS), None, None,
+        )
+        servers = merged["mcp"]["servers"]
+        assert set(servers) == set(STAGED_SERVERS)
+        assert all(settings["disabled"] is True for settings in servers.values())
+
+    def test_cf_portal_forced_disabled(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        plugins = list(rendered["plugins"])
+        current = {"mcp": {"servers": copy.deepcopy(LIVE_SERVERS_WITH_PORTAL_ENABLED)},
+                   "plugins": plugins}
+        prior_apm = _apm_state(LIVE_SERVERS_WITH_PORTAL_ENABLED, plugins)
+        merged = mod.merge_host_config(
+            copy.deepcopy(current), copy.deepcopy(rendered),
+            copy.deepcopy(STAGED_SERVERS), None, prior_apm,
+        )
+        # Preserve-than-force order: the SSOT hold beats the owner flag.
+        assert merged["mcp"]["servers"]["cf-mcp-portal"]["disabled"] is True
+        assert merged["mcp"]["servers"]["example"]["disabled"] is False
+
+    def test_external_managed_edit_stops(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        plugins = list(rendered["plugins"])
+        prior_apm = _apm_state(LIVE_SERVERS, plugins)  # receipt: example was on
+        edited = copy.deepcopy(LIVE_SERVERS)
+        edited["example"]["disabled"] = True           # flag flipped after sync
+        current = {"mcp": {"servers": edited}, "plugins": plugins}
+        with pytest.raises(mod.ConfigContractError, match="changed"):
+            mod.merge_host_config(current, copy.deepcopy(rendered),
+                                  copy.deepcopy(STAGED_SERVERS), None, prior_apm)
+
+    def test_unmanaged_config_preserved_or_conflict_stops(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        # (a) Non-managed keys survive untouched.
+        current = {"update": "disable"}
+        merged = mod.merge_host_config(
+            copy.deepcopy(current), copy.deepcopy(rendered),
+            copy.deepcopy(STAGED_SERVERS), None, None,
+        )
+        assert merged["update"] == "disable"
+        # (b) Managed content without a receipt is refused, never overwritten.
+        conflict = {"model": "other/not-approved", "providers": {}, "policies": []}
+        with pytest.raises(mod.ConfigContractError, match="unmanaged"):
+            mod.merge_host_config(conflict, copy.deepcopy(rendered),
+                                  copy.deepcopy(STAGED_SERVERS), None, None)
+
+    def test_managed_receipt_hash_mismatch_stops(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        current = {"model": rendered["model"],
+                   "providers": copy.deepcopy(rendered["providers"]),
+                   "policies": copy.deepcopy(rendered["policies"])}
+        prior_model = {"source": "apm.yml:opencode_v2", "managed_sha256": "0" * 64}
+        with pytest.raises(mod.ConfigContractError, match="changed after last sync"):
+            mod.merge_host_config(current, copy.deepcopy(rendered),
+                                  {}, prior_model, None)
+
+    def test_partial_promotion_blocks_retry(self) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        plugins = list(rendered["plugins"])
+        # Crash between the config write and the receipt write: live already
+        # has the new entry, the old receipt does not cover it.
+        rewritten = {**LIVE_SERVERS, "filesystem": {**_STAGE_FILESYSTEM,
+                                                   "disabled": True}}
+        current = {"mcp": {"servers": rewritten}, "plugins": plugins}
+        stale_apm = _apm_state(LIVE_SERVERS, plugins)
+        with pytest.raises(mod.ConfigContractError, match="changed"):
+            mod.merge_host_config(current, copy.deepcopy(rendered),
+                                  copy.deepcopy(STAGED_SERVERS), None, stale_apm)
+        # A half-written model receipt blocks managed retries the same way.
+        current_managed = {"model": rendered["model"],
+                           "providers": copy.deepcopy(rendered["providers"]),
+                           "policies": copy.deepcopy(rendered["policies"])}
+        stale_model = {"source": "apm.yml:opencode_v2", "managed_sha256": "0" * 64}
+        with pytest.raises(mod.ConfigContractError, match="changed after last sync"):
+            mod.merge_host_config(current_managed, copy.deepcopy(rendered),
+                                  {}, stale_model, None)
+
+    def test_no_secret_materialized(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OC_CF_API_TOKEN", SECRET_SENTINEL)
+        monkeypatch.setenv("OCTG_CF_API_TOKEN", SECRET_SENTINEL)
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        current, prior_model, prior_apm = _merge_case(mod, rendered)
+        merged = mod.merge_host_config(current, rendered, {}, prior_model, prior_apm)
+        blob = json.dumps(merged)
+        assert SECRET_SENTINEL not in blob
+        # APM's raw ${env:} syntax never reaches V2 output; only {env:} refs.
+        assert "${env:" not in blob
+        # Credential fields stay non-secret placeholders.
+        for provider in merged["providers"].values():
+            settings = provider.get("settings", {})
+            if "apiKey" in settings:
+                assert settings["apiKey"] == "cloudflare-custom-provider"
+
+
+def _run_gc(*args: str, home: Path | None = None,
+            extra_env: dict | None = None) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    if home is not None:
+        env["HOME"] = str(home)
+    if extra_env:
+        env.update(extra_env)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False,
+    )
+
+
+def _tree(root: Path) -> list:
+    entries = []
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            entries.append((rel, "link", os.readlink(path)))
+        elif path.is_dir():
+            entries.append((rel, "dir",))
+        else:
+            stat = path.stat()
+            entries.append((rel, "file", stat.st_size, stat.st_mode & 0o777))
+    return entries
+
+
+def _seed_home(home: Path, *, config: dict) -> Path:
+    private = home / ".config/opencode-v2/opencode"
+    private.mkdir(parents=True)
+    (private / "opencode.json").write_text(
+        json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return private
+
+
+def _seed_apm_state(private: Path, state: dict) -> None:
+    (private / "apm-host-sync-state.json").write_text(
+        json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+
+def _seed_stage(root: Path, servers: dict, *, agents: str | None = "agents-seed") -> Path:
+    stage = root / "stage"
+    stage.mkdir()
+    (stage / "opencode.json").write_text(
+        json.dumps({"mcp": {"servers": servers}}) + "\n", encoding="utf-8")
+    if agents is not None:
+        (stage / "AGENTS.md").write_text(agents, encoding="utf-8")
+    return stage
+
+
+class TestGenerateConfigCliTask3:
+    def test_check_does_not_modify_files(self, tmp_path: Path) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        home = tmp_path / "home"
+        private = _seed_home(home, config={
+            "$schema": "https://opencode.ai/config.json", "update": "disable",
+            "model": rendered["model"],
+            "providers": rendered["providers"],
+            "policies": rendered["policies"],
+            "mcp": {"servers": {}}, "plugins": [],
+        })
+        before = _tree(home)
+        host_check = _run_gc("--target", "host", "--check", home=home)
+        assert host_check.returncode == 0, host_check.stderr
+        assert _tree(home) == before, "--check must not create or touch files"
+        assert not (home / ".local").exists(), "--check must not mkdir"
+
+        sandbox_check = _run_gc("--target", "sandbox", "--check")
+        assert sandbox_check.returncode == 0, sandbox_check.stderr
+        assert _tree(home) == before
+
+    def test_host_check_rejects_tampered_receipt(self, tmp_path: Path) -> None:
+        home = tmp_path / "home"
+        private = _seed_home(home, config={
+            "$schema": "https://opencode.ai/config.json",
+            "mcp": {"servers": copy.deepcopy(LIVE_SERVERS)}, "plugins": []})
+        # The receipt recorded the pre-confirmation state (example disabled);
+        # the live config flipped it without a receipt update -> tampered.
+        receipt_servers = {
+            "example": {**_STAGE_EXAMPLE, "disabled": True},
+            "codegraph": {**_STAGE_CODEGRAPH, "disabled": True},
+        }
+        _seed_apm_state(private, _apm_state(receipt_servers, []))
+        result = _run_gc("--target", "host", "--check", home=home)
+        assert result.returncode == 1, result.stdout
+        assert "changed" in result.stderr
+
+    def test_host_apply_with_prevalidated_stage(self, tmp_path: Path) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        plugins = list(rendered["plugins"])
+        home = tmp_path / "home"
+        private = _seed_home(home, config={
+            "$schema": "https://opencode.ai/config.json", "update": "disable",
+            "mcp": {"servers": copy.deepcopy(LIVE_SERVERS)}, "plugins": plugins,
+        })
+        v1_sentinel = home / ".config/opencode/opencode.json"
+        v1_sentinel.parent.mkdir(parents=True)
+        v1_sentinel.write_text("sentinel-v1\n", encoding="utf-8")
+
+        snapshots = home / ".local/share/opencode-v2/apm-host-snapshots"
+        seeded_snapshot = snapshots / "snapshot-seed"
+        seeded_snapshot.mkdir(parents=True)
+        (seeded_snapshot / "opencode.json").write_text(
+            json.dumps({"mcp": {"servers": copy.deepcopy(LIVE_SERVERS)}}) + "\n",
+            encoding="utf-8")
+        _seed_apm_state(private, _apm_state(
+            LIVE_SERVERS, plugins, snapshot=str(seeded_snapshot)))
+
+        stage = _seed_stage(tmp_path, STAGED_SERVERS)
+        result = _run_gc("--target", "host", "--apply", "--stage", str(stage),
+                         home=home)
+        assert result.returncode == 0, result.stderr
+
+        config = json.loads((private / "opencode.json").read_text())
+        servers = config["mcp"]["servers"]
+        assert servers["example"]["disabled"] is False
+        assert servers["codegraph"]["disabled"] is True
+        assert servers["filesystem"]["disabled"] is True
+        assert config["update"] == "disable"
+        assert config["$schema"] == "https://opencode.ai/config.json"
+        assert config["plugins"] == plugins
+        assert config["model"] == rendered["model"]
+        assert set(config["providers"]) == set(HOST_PROVIDER_ORDER)
+        assert v1_sentinel.read_text() == "sentinel-v1\n"
+
+        state = json.loads((private / "apm-host-sync-state.json").read_text())
+        assert state["mcp_sha256"] == _canonical(servers)
+        assert state["plugins_sha256"] == _canonical(plugins)
+        assert state["source"] == "apm.yml"
+        promoted = Path(state["snapshot"])
+        assert promoted.parent == snapshots and promoted.is_dir()
+        model_state = json.loads(
+            (private / "model-host-sync-state.json").read_text())
+        assert model_state["managed_sha256"] == _canonical({
+            key: config[key] for key in ("model", "providers", "policies")})
+        adapter = (private / "AGENTS.md")
+        assert adapter.is_symlink() and adapter.readlink() == promoted / "AGENTS.md"
+
+        # Idempotent resync: byte-identical config plus a fresh transaction.
+        first_config = (private / "opencode.json").read_bytes()
+        repeat = _run_gc("--target", "host", "--apply", "--stage", str(stage),
+                         home=home)
+        assert repeat.returncode == 0, repeat.stderr
+        assert (private / "opencode.json").read_bytes() == first_config
+
+    def test_sandbox_render_writes_isolated_deterministic_output(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("OC_CF_API_TOKEN", SECRET_SENTINEL)
+        monkeypatch.setenv("OCTG_CF_API_TOKEN", SECRET_SENTINEL)
+        mod = _module()
+        rendered = _rendered(mod, "sandbox")
+        expected = json.dumps(rendered, sort_keys=True, indent=2,
+                              ensure_ascii=False) + "\n"
+
+        out1 = tmp_path / "render-a.json"
+        first = _run_gc("--target", "sandbox", "--render", "--output", str(out1))
+        assert first.returncode == 0, first.stderr
+        assert out1.read_text(encoding="utf-8") == expected
+        assert (out1.stat().st_mode & 0o777) == 0o600
+        assert SECRET_SENTINEL not in out1.read_text(encoding="utf-8")
+        assert "Bearer {env:OC_CF_API_TOKEN}" in out1.read_text(encoding="utf-8")
+
+        out2 = tmp_path / "render-b.json"
+        second = _run_gc("--target", "sandbox", "--render", "--output", str(out2))
+        assert second.returncode == 0, second.stderr
+        assert out2.read_bytes() == out1.read_bytes()
+
+    def test_config_generation_is_deterministic(self, tmp_path: Path) -> None:
+        mod = _module()
+        first = mod.load_manifest(MANIFEST)
+        identical = mod.load_manifest(MANIFEST)
+        for target in ("host", "sandbox"):
+            assert mod.render_opencode_config(first, target) \
+                == mod.render_opencode_config(identical, target)
+            assert _canonical(mod.render_opencode_config(first, target)) \
+                == _canonical(mod.render_opencode_config(identical, target))
+
+    def test_cli_usage_errors_exit_two(self, tmp_path: Path) -> None:
+        incomplete = _run_gc("--target", "host")
+        assert incomplete.returncode == 2
+        wrong_action = _run_gc("--target", "sandbox", "--apply", "--stage",
+                               str(tmp_path), home=tmp_path)
+        assert wrong_action.returncode == 2
+        missing_stage_arg = _run_gc("--target", "host", "--apply", home=tmp_path)
+        assert missing_stage_arg.returncode == 2

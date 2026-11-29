@@ -19,9 +19,6 @@ spec.loader.exec_module(models)
 
 MANIFEST = '''
 name: dotfiles-ai
-x-variants:
-  gpt_variants: &gpt_variants
-    default: {reasoningEffort: max}
 enabled_providers:
   - openai
   - cloudflare-ai-gateway
@@ -32,6 +29,36 @@ enabled_providers:
   - opencode-go
   - amazon-bedrock
   - google
+# OpenCode V2 native selection (v3 SSOT). Must stay consistent with the
+# legacy enabled_providers/opencode_v2 mirror above until Task 5 deletes it.
+x-opencode:
+  common:
+    forced_disabled_mcp:
+      - cf-mcp-portal
+  host:
+    enabled_providers:
+      - openai
+      - cloudflare-ai-gateway
+      - cloudflare-ai-gateway-custom
+      - cloudflare-ai-gateway-octg
+      - opencode
+      - ollama-cloud
+      - opencode-go
+      - amazon-bedrock
+      - google
+    native_providers:
+      - claude-agent
+    default_model: openai/gpt-6-luna
+    allowed_models:
+      - openai/gpt-6-luna
+      - cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code
+  sandbox:
+    enabled_providers:
+      - openai
+      - cloudflare-ai-gateway-custom
+    default_model: openai/gpt-6-luna
+    deny_provider_fallback: true
+    deny_guest_auth: true
 provider:
   openai:
     whitelist: [gpt-6-luna, gpt-6-sol]
@@ -52,7 +79,7 @@ provider:
     models:
       openai/gpt-6-luna:
         name: GPT-6 Luna (Cloudflare)
-        variants: *gpt_variants
+        variants: {default: {reasoningEffort: max}}
       google-ai-studio/gemini-3.1-pro:
         name: Gemini 3.1 Pro (Cloudflare)
   cloudflare-ai-gateway-octg:
@@ -70,7 +97,7 @@ provider:
     models:
       gpt-6-luna:
         name: GPT-6 Luna (OCTG)
-        variants: *gpt_variants
+        variants: {default: {reasoningEffort: max}}
 
   cloudflare-ai-gateway-custom:
     npm: '@ai-sdk/openai-compatible'
@@ -89,7 +116,7 @@ provider:
         name: Kimi K2.7 Code (Ollama Cloud)
       custom-ollama-cloud/glm-5.3-flash:
         name: GLM 5.3 Flash (Ollama Cloud)
-        variants: *gpt_variants
+        variants: {default: {reasoningEffort: max}}
 opencode_v2:
   default_model: openai/gpt-6-luna
   allowed_models:
@@ -280,7 +307,10 @@ class HostV2ModelTests(unittest.TestCase):
             models.main(["--apply"])
 
     def test_additional_paid_provider_requires_explicit_owner(self):
-        self.apm.write_text(MANIFEST.replace("enabled_providers:\n", "enabled_providers:\n  - strange-paid-service\n"))
+        # "enabled_providers:\n  - openai" (2-space dash) only matches the
+        # legacy top-level list; the x-opencode.host mirror uses 6-space items.
+        self.apm.write_text(MANIFEST.replace("enabled_providers:\n  - openai",
+            "enabled_providers:\n  - strange-paid-service\n  - openai"))
         with self.assertRaisesRegex(RuntimeError, "parity scope changed"):
             models.main(["--check"])
 
@@ -307,8 +337,10 @@ class HostV2ModelTests(unittest.TestCase):
         self.assertEqual(self.v1.read_text(), "v1-sentinel")
 
     def test_extra_model_variant_is_native_array(self):
-        self.apm.write_text(MANIFEST.replace("default: {reasoningEffort: max}",
-                                            "default: {reasoningEffort: max}\n    low: {reasoningEffort: low}"))
+        self.apm.write_text(MANIFEST.replace(
+            "name: GPT-6 Luna (Cloudflare)\n        variants: {default: {reasoningEffort: max}}",
+            "name: GPT-6 Luna (Cloudflare)\n        variants: "
+            "{default: {reasoningEffort: max}, low: {reasoningEffort: low}}"))
         expected = models.expected_config()
         entry = expected["providers"][models.UNIFIED]["models"]["openai/gpt-6-luna"]
         self.assertEqual(entry["settings"], {"reasoningEffort": "max"})
