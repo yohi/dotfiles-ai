@@ -35,6 +35,15 @@ source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 launcher_source="$source_dir/opencode2"
 helper_source="$source_dir/path_safety.py"
 
+# Managed identity of the previous generation (2.3.2): the byte-exact sha256
+# of the blobs installed by bfd3d74 (host/opencode2/opencode2 and
+# host/opencode2/path_safety.py). These fingerprints migrate a machine still
+# carrying that generation: its compatibility-name commands stay preserved
+# until their retirement is approved separately, while the pinned generation
+# deploys beside them under the standard names.
+legacy_launcher_digest='b2237c699d39dc55b126c29112d3809061062e652903a487ea69cca9945316ef'
+legacy_helper_digest='4d0f07a5f88b596ff574627828e1ca50e6505347927d62793eabf437e3493701'
+
 python3 "$source_dir/path_safety.py" --home "$HOME" || exit 73
 printf 'OpenCode V2 package: %s\nV2 prefix: %s\nV2 launchers: %s, %s\nV2 config: %s\n' \
   "$package" "$prefix" "$launcher_target" "$launcher_compat_target" "$config"
@@ -58,18 +67,45 @@ matches_pinned_version() {
   esac
 }
 
-# Validate all existing targets BEFORE any installation writes. Never replace a
-# different executable, unexpected prefix, a symlinked config file, a foreign
-# standard-name command (V1), or a partially written launcher from an
-# interrupted migration.
-check_destination() {
-  local dest="$1" source="$2" label="$3"
-  if [[ -e "$dest" || -L "$dest" ]]; then
-    if [[ -L "$dest" || ! -f "$dest" ]] || ! cmp -s "$source" "$dest"; then
-      printf 'install: %s already exists and differs; refusing to overwrite\n' "$label" >&2
-      exit 73
-    fi
+# Classify every existing destination BEFORE any installation writes. Never
+# replace a different executable, unexpected prefix, a symlinked config file,
+# a foreign standard-name command (V1), or a partially written launcher from
+# an interrupted migration. The previous managed generation (2.3.2) migrates
+# instead: its compatibility-name files are preserved, while previous-
+# generation content at the standard names never came from a managed install
+# and is refused like any other foreign content.
+file_digest() {
+  python3 - "$1" <<'PY'
+import hashlib, sys
+with open(sys.argv[1], "rb") as handle:
+    print(hashlib.sha256(handle.read()).hexdigest())
+PY
+}
+
+classify_destination() {
+  local dest="$1" source="$2" digest="$3" label="$4" mode="$5"
+  if [[ ! -e "$dest" && ! -L "$dest" ]]; then
+    printf 'absent\n'
+    return
   fi
+  if [[ -L "$dest" || ! -f "$dest" ]]; then
+    printf 'install: %s already exists and is not a regular file; refusing to overwrite\n' "$label" >&2
+    exit 73
+  fi
+  if cmp -s "$source" "$dest"; then
+    printf 'current\n'
+    return
+  fi
+  if [[ "$(file_digest "$dest")" == "$digest" ]]; then
+    if [[ "$mode" == preserve ]]; then
+      printf 'legacy\n'
+      return
+    fi
+    printf 'install: %s holds previous-generation content; refusing to overwrite\n' "$label" >&2
+    exit 73
+  fi
+  printf 'install: %s already exists with unrecognized content; refusing to overwrite\n' "$label" >&2
+  exit 73
 }
 if [[ -e "$prefix" || -L "$prefix" ]]; then
   python3 "$source_dir/path_safety.py" --home "$HOME" --check-cli || exit 73
@@ -86,10 +122,10 @@ if [[ -e "$prefix" || -L "$prefix" ]]; then
     exit 73
   fi
 fi
-check_destination "$launcher_target" "$launcher_source" "opencode launcher"
-check_destination "$launcher_compat_target" "$launcher_source" "opencode2 launcher"
-check_destination "$helper_target" "$helper_source" "opencode2 path helper"
-check_destination "$helper_compat_target" "$helper_source" "path helper"
+launcher_state="$(classify_destination "$launcher_target" "$launcher_source" "$legacy_launcher_digest" "opencode launcher" refuse)"
+launcher_compat_state="$(classify_destination "$launcher_compat_target" "$launcher_source" "$legacy_launcher_digest" "opencode2 launcher" preserve)"
+helper_state="$(classify_destination "$helper_target" "$helper_source" "$legacy_helper_digest" "opencode2 path helper" preserve)"
+helper_compat_state="$(classify_destination "$helper_compat_target" "$helper_source" "$legacy_helper_digest" "path helper" refuse)"
 if [[ -L "$config" ]]; then
   printf 'install: V2 config must not be a symlink\n' >&2
   exit 73
@@ -160,6 +196,9 @@ CONFIG
   )
   chmod 600 -- "$config"
 fi
+# deploy_file writes absent destinations only: current ones are already
+# byte-identical, and legacy compatibility names intentionally keep the
+# preserved previous-generation content (see classify_destination).
 deploy_file() {
   local source="$1" target="$2" mode="$3"
   if [[ ! -e "$target" ]]; then
@@ -172,5 +211,11 @@ deploy_file "$launcher_source" "$launcher_target" 0755
 deploy_file "$launcher_source" "$launcher_compat_target" 0755
 deploy_file "$helper_source" "$helper_target" 0644
 deploy_file "$helper_source" "$helper_compat_target" 0644
+if [[ "$launcher_compat_state" == legacy ]]; then
+  printf 'install: preserved previous-generation launcher: %s (2.3.2)\n' "$launcher_compat_target"
+fi
+if [[ "$helper_state" == legacy ]]; then
+  printf 'install: preserved previous-generation helper: %s (2.3.2)\n' "$helper_target"
+fi
 printf 'Host V2 ready: %s (compat: %s)\nRun: %s --version\n' \
   "$launcher_target" "$launcher_compat_target" "$launcher_target"
