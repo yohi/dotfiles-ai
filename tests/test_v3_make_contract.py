@@ -591,6 +591,70 @@ def test_sync_refuses_when_tracked_generated_file_is_dirty(tmp_path: Path) -> No
         "no profile deployment may run after the protection failed")
 
 
+# -- 3e. F-005: legacy sync entries thin-delegate to the canonical sync -----
+@pytest.mark.parametrize(
+    "entry",
+    ["sync-mcp", "sync-apm-all", "apm-install", "sync-agents-run"],
+)
+def test_retired_sync_entries_dry_run_delegates_to_canonical_sync(
+    tmp_path: Path,
+    entry: str,
+) -> None:
+    """F-005: every retired synchronization entry must expand to the locked
+    canonical sync only: neither the retired --force projection, the
+    sync_apm_all.py --apply planner, nor the legacy MCP generator may remain
+    reachable from a make entry (dry-run executes nothing, so the retired
+    destructive paths are never invoked by this contract)."""
+    fixture = Fixture.create(tmp_path)
+
+    dry = fixture.make("-n", entry)
+
+    assert dry.returncode == 0, (entry, dry.stdout + dry.stderr)
+    assert "sync-impl" in dry.stdout, (
+        f"make {entry} must thin-delegate to the locked canonical sync")
+    assert "apm install --force" not in dry.stdout, (
+        f"make {entry} must not reach the retired --force install")
+    assert "sync_apm_all.py --apply" not in dry.stdout, (
+        f"make {entry} must not run the retired non-frozen apply planner")
+    assert "generate-gemini-codex-mcp.py" not in dry.stdout, (
+        f"make {entry} must not run the retired MCP generator projection")
+
+
+@pytest.mark.parametrize("entry", ["sync-mcp", "sync-apm-all"])
+def test_legacy_sync_entries_run_like_canonical_sync(
+    tmp_path: Path,
+    entry: str,
+) -> None:
+    """F-005: the retired entries behave exactly like the canonical sync on a
+    live run: frozen stage replay, Codex SSOT refresh, no --force, no
+    non-frozen install, no implicit tool install, lockfile untouched."""
+    fixture = _sync_fixture(tmp_path, ".codex")
+    _seed_root(
+        fixture.repo / ".codex/config.toml", 'name = "sync-e2e"\n')
+    lock = fixture.repo / "apm.lock.yaml"
+    lock_before = lock.read_bytes()
+
+    result = fixture.make(entry)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = fixture.trace_lines()
+    assert _has(lines, "apm", "install", "--frozen", "--root"), (
+        f"make {entry} must delegate to the canonical frozen stage replay")
+    assert _has(lines, "apm", "install", "--frozen", "--only", "mcp", "--target codex"), (
+        f"make {entry} must refresh the Codex SSOT projection like make sync")
+    assert not _has(lines, "apm", "install", "--force"), (
+        f"make {entry} must not reach the retired --force install")
+    assert not _has(lines, "apm", "install", "--no-frozen"), (
+        f"make {entry} must never run apm without --frozen "
+        "(only the explicit update-lock entry may)")
+    assert not _has(lines, "uv", "tool"), (
+        f"make {entry} must not install tools implicitly (e.g. semgrep)")
+    assert not _has(lines, "generate-gemini-codex-mcp.py"), (
+        f"make {entry} must not regenerate MCP through the retired generator")
+    assert lock.read_bytes() == lock_before, (
+        f"make {entry} must never rewrite the lockfile")
+
+
 # -- 4. update pins versions and skips latest dances ----------------------
 def test_update_respects_pinned_versions(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)

@@ -190,7 +190,6 @@ def test_setup_codex_backs_up_a_conflicting_config_symlink(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     "target",
     [
-        "sync-mcp",
         "sync-antigravity",
         "sync-antigravity-mcp",
         "sync-codex-apm-mcp",
@@ -232,6 +231,8 @@ def test_apm_install_targets_seed_codex_config_first(
     [
         "apm-install",
         "sync-agents-run",
+        "sync-mcp",
+        "sync-apm-all",
     ],
 )
 def test_v3_sync_delegation_aliases_dry_run_without_install(

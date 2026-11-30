@@ -73,8 +73,10 @@ sync-agents-run: sync ## [互換] 旧 sync-agents 内部入口 → v3 sync へ�
 check-apm-all: ## apm.yml -> 全環境の同期計画と安全チェック（書込みなし）
 	@uv run --no-project --with PyYAML python _scripts/sync_apm_all.py --check
 
-sync-apm-all: ## apm.yml -> 有効・設定済み全Host環境へ明示同期
-	@uv run --no-project --with PyYAML python _scripts/sync_apm_all.py --apply
+# v3 (F-005): 明示同期入口は canonical sync に一本化する。旧 --apply による
+# 非 frozen install は make 入口から到達不能 (スクリプト自体は残置し、plan
+# 契約テストの対象。読取専用の --check は check-apm-all で存続)。
+sync-apm-all: sync ## [互換] 旧 sync_apm_all --apply 入口 → v3 canonical sync への薄い委譲
 
 # 7. Fallback help and default goal for isolated checkouts where the injected
 #    common-mk help is unavailable.

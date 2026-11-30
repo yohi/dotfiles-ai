@@ -16,16 +16,26 @@ generate_mcp = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(generate_mcp)
 
 
-def test_sync_mcp_runs_codex_mcp_generator() -> None:
+def test_sync_mcp_thin_delegates_to_canonical_sync() -> None:
+    """F-005: the legacy sync-mcp entry must not run its retired recipe
+    (implicit semgrep install + apm install --force + legacy generator). A
+    dry-run must expand to the locked canonical sync only."""
     result = subprocess.run(
         ["make", "-n", "sync-mcp"],
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
 
-    assert "generate-gemini-codex-mcp.py --codex-only" in result.stdout
+    assert result.returncode == 0, result.stderr
+    assert "generate-gemini-codex-mcp.py" not in result.stdout, (
+        "the legacy MCP generator must not run on the canonical-sync entry; "
+        "MCP deployment follows the apm.yml SSOT frozen replay")
+    assert "--force" not in result.stdout, (
+        "the apm install --force projection must not be reachable")
+    assert "sync-impl" in result.stdout, (
+        "sync-mcp must thin-delegate to the locked canonical sync")
 
 
 def test_setup_agents_applies_codex_configuration() -> None:
