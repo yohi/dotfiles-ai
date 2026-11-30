@@ -19,10 +19,6 @@ QUIET ?= 0
 # OS detection
 OS_NAME := $(shell uname -s)
 
-# APM Installation
-APM_INSTALL_URL := https://aka.ms/apm-unix
-APM_INSTALLER_HASH := 0e813353630c02a9eb961fbad82cf916967e855aa84a533940975c5d699c9caa
-
 # Pinned versions — the single source of truth is apm.yml (x-versions).
 # Resolved lazily at recipe-expansion time through the project venv that
 # bootstrap creates, so parse-time behavior never spawns installs/network.

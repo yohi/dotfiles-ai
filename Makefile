@@ -68,7 +68,7 @@ sync-agents: ## [互換] 旧 SSOT 同期入口 (Atlassian 認証生成 + v3 sync
 
 sync-agents-run: sync ## [互換] 旧 sync-agents 内部入口 → v3 sync への薄い委譲
 
-# apm.yml -> 全環境の同期計画 / 実施 (sync_apm_all.py は Task 5 で整理予定)
+# apm.yml -> 全環境の同期計画 / 実施
 .PHONY: check-apm-all sync-apm-all
 check-apm-all: ## apm.yml -> 全環境の同期計画と安全チェック（書込みなし）
 	@uv run --no-project --with PyYAML python _scripts/sync_apm_all.py --check

@@ -314,7 +314,7 @@ snapshot: true
 plugin:
   - "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2"
   # - "@yohi/sibyl/server@1.0.0"
-  - "file:///home/y_ohi/program/private/sibyl/dist/server.js"
+  - "file://{env:HOME}/program/private/sibyl/dist/server.js"
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"

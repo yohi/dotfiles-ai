@@ -16,7 +16,6 @@ sync-mcp: sync-codex-apm-seed ## APMを使用してMCP設定を同期
 	else \
 		apm install --force; \
 	fi
-	@$(MAKE) sync-opencode
 	@$(MAKE) sync-codex-mcp
 	@echo "[+] MCP synchronization complete."
 

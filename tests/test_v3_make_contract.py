@@ -757,5 +757,82 @@ def test_launcher_rejects_unmanaged_symlink(tmp_path: Path) -> None:
                 / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode").exists()
 
 
+# -- 16. no V1 managed execution route remains -----------------------------
+V1_RETIRED_ROUTES = (
+    "sync-opencode",
+    "check-sync-opencode",
+    "opencode-personal",
+    "opencode-work",
+    "opencode-update",
+)
+
+
+def test_no_v1_managed_execution_path(tmp_path: Path) -> None:
+    """Task 5: the V1 OpenCode routes are retired, not merely renamed.
+
+    Reachable-route contract: the retired Make routes no longer resolve, the
+    surviving V2 profile deploy no longer regenerates the user config, and
+    the user config is deployed from the tracked dotfiles-owned asset.
+    """
+    fixture = Fixture.create(tmp_path)
+    managed = fixture.make("install-apm")
+    assert managed.returncode == 0, managed.stdout + managed.stderr
+    sync = fixture.make("sync")
+    assert sync.returncode == 0, sync.stdout + sync.stderr
+
+    for target in V1_RETIRED_ROUTES:
+        dry = fixture.make("-n", target)
+        assert dry.returncode != 0, (
+            f"V1 route `{target}` must be retired, not still reachable")
+
+    dry = fixture.make("-n", "setup-opencode")
+    assert dry.returncode == 0, dry.stdout + dry.stderr
+    assert "generate-opencode-jsonc" not in dry.stdout, (
+        "setup-opencode must deploy the tracked user config, not run the "
+        "retired V1 generator")
+
+    link = fixture.home / ".config/opencode-v2/opencode/opencode.jsonc"
+    assert link.is_symlink(), "the V2 user config link must be deployed by sync"
+    assert link.resolve() == (
+        fixture.repo / "opencode/opencode.jsonc").resolve()
+
+    # Transferred V1-generator protection: sync never writes the project-root
+    # opencode.json (the APM-managed file lives only behind the stage flow).
+    assert not (fixture.repo / "opencode.json").exists()
+
+
+# -- 17. retained safety implementations and external aliases --------------
+def test_retained_safety_and_external_aliases(tmp_path: Path) -> None:
+    """Task 5 keeps guard, backup and private-root mechanisms plus the
+    external entry points; only the V1 execution routes are removed."""
+    fixture = Fixture.create(tmp_path)
+    fixture.write_fake_cli()
+    setup = fixture.make("setup")
+    assert setup.returncode == 0, setup.stdout + setup.stderr
+
+    for relative in (
+        "host/opencode2/opencode2",
+        "host/opencode2/path_safety.py",
+        "host/opencode2/install.sh",
+        "_scripts/backup-config-path.sh",
+    ):
+        assert (fixture.repo / relative).is_file(), relative
+
+    # The legacy uninstall keeps its destructive-path guard.
+    sentinel = fixture.home / "sentinel.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    refused = fixture.make("uninstall-opencode", "OPENCODE_HOME=$(HOME)")
+    assert refused.returncode != 0, "the uninstall guard must refuse HOME"
+    assert sentinel.read_text() == "keep"
+
+    # External entry points stay reachable for dotfiles-core and humans.
+    for target in (
+        "all", "setup", "status", "test", "clean", "install", "check",
+        "install-packages-opencode", "install-agents", "check-opencode",
+    ):
+        dry = fixture.make("-n", target)
+        assert dry.returncode == 0, (target, dry.stdout + dry.stderr)
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__]))

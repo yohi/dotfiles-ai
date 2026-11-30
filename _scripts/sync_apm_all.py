@@ -61,7 +61,7 @@ def source_targets() -> set[str]:
 
 def paths(home: Path) -> dict[str, Path]:
     return {
-        "opencode": home / ".config/opencode",
+        "opencode": home / ".config/opencode-v2/opencode",
         "codex": home / ".codex",
         "host_v2": home / ".config/opencode-v2/opencode/opencode.json",
         "claude": home / ".claude",
@@ -92,17 +92,17 @@ def _add_standard_steps(
         Step("APM: compile declared standard targets", (apm, "compile")),
     ))
     if "opencode" in active:
-        if state["opencode"].is_dir() or (home / ".opencode").is_dir():
+        if state["opencode"].is_dir():
             steps.extend((
-                Step("OpenCode V1: link generated settings", mk("setup-opencode")),
-                Step("OpenCode V1: refresh meta prompt", mk("inject-meta-prompt-opencode")),
+                Step("OpenCode V2: link user config", mk("setup-opencode")),
+                Step("OpenCode V2: refresh meta prompt", mk("inject-meta-prompt-opencode")),
             ))
             agent_targets.add("opencode")
             skill_adapters.add("opencode")
         else:
-            skipped["OpenCode V1"] = "target enabled but no existing profile; not activated"
+            skipped["OpenCode V2"] = "target enabled but no existing profile; not activated"
     else:
-        skipped["OpenCode V1"] = TARGET_NOT_ENABLED
+        skipped["OpenCode V2"] = TARGET_NOT_ENABLED
 
     if "codex" in active:
         if state["codex"].is_dir():
@@ -171,7 +171,7 @@ def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[S
             targets, state, home, apm, steps, skipped, agent_targets, skill_adapters,
         )
     else:
-        skipped["OpenCode V1 / Codex"] = "neither target enabled in apm.yml"
+        skipped["OpenCode V2 / Codex"] = "neither target enabled in apm.yml"
 
     # Existing, configured Claude profiles are synchronized even though they
     # are managed through the separate APM user-scope target, not the root
