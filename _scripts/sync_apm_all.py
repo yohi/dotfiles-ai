@@ -10,6 +10,7 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -264,16 +265,61 @@ def preflight(targets: set[str], steps: list[Step], home: Path, apm: str) -> Non
     _check_host_v2_steps(steps)
 
 
+def print_profiles(targets: set[str], home: Path) -> int:
+    """Read-only configured-profile judgment for the canonical Make flow.
+
+    It reuses the same SSOT, ownership, and tracked-edit protection checks as
+    the bulk-sync planner with zero side effects and prints shell assignments
+    that the ``make sync`` chain consumes to deploy approved and configured
+    host profiles. Installs nothing, writes nothing, activates nothing that
+    is absent.
+    """
+    if not (REPO / "Makefile").is_file():
+        raise SyncStopped("repository Makefile missing")
+    protect_tracked_generated()
+    state = paths(home)
+    agent_targets: set[str] = set()
+    deploy_claude = state["claude"].is_dir() or (home / ".claude.json").is_file()
+    # Existing, configured Claude profiles are synchronized even though they
+    # are managed through the separate APM user-scope target; Antigravity is a
+    # distinct opt-in with its existing installation. Nothing is installed
+    # implicitly for absent profiles.
+    agent_targets.update(
+        target for target in ("opencode", "codex", "gemini")
+        if target in targets and state[target].is_dir()
+    )
+    if deploy_claude:
+        agent_targets.add("claude")
+    else:
+        print("SKIPPED [Claude]: no existing profile; not activated", file=sys.stderr, flush=True)
+    deploy_antigravity = state["antigravity"].is_dir()
+    if not deploy_antigravity:
+        print("SKIPPED [Antigravity]: no existing profile; not activated", file=sys.stderr, flush=True)
+    targets_line = " ".join(sorted(agent_targets))
+    print(f"V3_SYNC_AGENT_TARGETS={shlex.quote(targets_line)}", flush=True)
+    print(f"V3_SYNC_CLAUDE={int(deploy_claude)}", flush=True)
+    print(f"V3_SYNC_ANTIGRAVITY={int(deploy_antigravity)}", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--check", action="store_true", help="read-only plan and compatibility checks")
     actions.add_argument("--apply", action="store_true", help="explicitly apply to enabled installed environments")
+    actions.add_argument("--print-profiles", action="store_true",
+                         help="read-only configured-profile judgment for make sync (prints shell assignments)")
     args = parser.parse_args(argv)
     home = Path(os.environ.get("HOME", ""))
     apm = os.environ.get("HOST_V2_APM_BIN", "apm")
     try:
         targets = source_targets()
+        if args.print_profiles:
+            if not home.is_absolute() or not home.is_dir() or home.is_symlink():
+                raise SyncStopped("HOME must be an existing, non-symlink absolute directory")
+            print(f"SSOT: apm.yml; enabled targets: {', '.join(sorted(targets))}",
+                  file=sys.stderr, flush=True)
+            return print_profiles(targets, home)
         steps, skipped = build_steps(targets, home, apm)
         print("SSOT: apm.yml; enabled targets:", ", ".join(sorted(targets)), flush=True)
         for name, why in skipped.items():

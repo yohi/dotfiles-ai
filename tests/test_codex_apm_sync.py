@@ -63,10 +63,77 @@ def test_setup_codex_preserves_existing_config_and_links_apm_output(
     assert "registry-server" in installed_config["mcp_servers"]
     apm_args = apm_call_log.read_text(encoding="utf-8")
     assert "--only mcp" in apm_args
-    assert "--target" not in apm_args
+    # F-003: the frozen replay is scoped to the Codex target so APM stops
+    # regenerating retired repository-root artifacts (V1 opencode.json).
+    assert "--target codex" in apm_args
+    assert "--frozen" in apm_args
     backups = list(global_config.parent.glob("config.toml.bak.*"))
     assert len(backups) == 1
     assert backups[0].read_text(encoding="utf-8") == original_config
+
+
+def test_setup_codex_replays_frozen_mcp_on_existing_project_config(
+    tmp_path: Path,
+) -> None:
+    """F-003: an already-generated .codex/config.toml no longer disables the
+    APM sync. setup-codex replays the frozen MCP projection (--target codex:
+    no lockfile rewrite, no retired root artifacts) so SSOT MCP changes reach
+    the deployed project output."""
+    home = tmp_path / "home"
+    global_config = home / ".codex" / "config.toml"
+    global_config.parent.mkdir(parents=True)
+    global_config.write_text('model = "user-model"\n', encoding="utf-8")
+    apm_root = tmp_path / "project"
+    apm_config = apm_root / ".codex" / "config.toml"
+    apm_config.parent.mkdir(parents=True)
+    apm_config.write_text(
+        'model = "user-model"\n', encoding="utf-8")
+
+    apm_call_log = tmp_path / "apm-call.txt"
+    fake_apm = tmp_path / "fake-apm"
+    fake_apm.write_text(
+        "#!/bin/sh\n"
+        'printf \'%s\\n\' "$*" > "$APM_CALL_LOG"\n'
+        'root="$PWD"\n'
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = "--root" ]; then shift; root="$1"; fi\n'
+        "  shift\n"
+        "done\n"
+        'printf \'\\n[mcp_servers.registry-server]\\ncommand = "mock"\\nargs = []\\n\' >> "$root/.codex/config.toml"\n',
+        encoding="utf-8",
+    )
+    fake_apm.chmod(0o755)
+
+    result = subprocess.run(
+        [
+            "make",
+            "--no-print-directory",
+            "setup-codex",
+            f"HOME_DIR={home}",
+            f"CODEX_APM_ROOT={apm_root}",
+            f"APM_COMMAND={fake_apm}",
+        ],
+        cwd=REPO_ROOT,
+        env={**os.environ, "APM_CALL_LOG": str(apm_call_log)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    apm_args = apm_call_log.read_text(encoding="utf-8") if apm_call_log.exists() else ""
+    assert "--frozen" in apm_args, ("the existing project output must be "
+                                    "refreshed through the frozen replay")
+    assert "--only mcp" in apm_args
+    assert "--target codex" in apm_args
+    assert global_config.is_symlink()
+    assert global_config.resolve() == apm_config.resolve()
+    installed_config = tomllib.loads(apm_config.read_text(encoding="utf-8"))
+    assert installed_config["model"] == "user-model", (
+        "the existing Codex settings must be preserved by the replay")
+    assert "registry-server" in installed_config["mcp_servers"]
+    backups = list(global_config.parent.glob("config.toml.bak.*"))
+    assert len(backups) == 1
 
 
 def test_apm_manifest_targets_cover_linked_mcp_clients() -> None:
@@ -89,6 +156,13 @@ def test_setup_codex_backs_up_a_conflicting_config_symlink(tmp_path: Path) -> No
     apm_config.parent.mkdir(parents=True)
     apm_config.write_text('model = "apm-model"\n', encoding="utf-8")
 
+    # F-003: setup-codex always replays the APM MCP projection, so this
+    # backup-contract test stubs APM instead of running the real CLI
+    # (an empty CODEX_APM_ROOT carries no lockfile for --frozen).
+    fake_apm = tmp_path / "fake-apm"
+    fake_apm.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_apm.chmod(0o755)
+
     result = subprocess.run(
         [
             "make",
@@ -96,6 +170,7 @@ def test_setup_codex_backs_up_a_conflicting_config_symlink(tmp_path: Path) -> No
             "setup-codex",
             f"HOME_DIR={home}",
             f"CODEX_APM_ROOT={apm_root}",
+            f"APM_COMMAND={fake_apm}",
         ],
         cwd=REPO_ROOT,
         capture_output=True,

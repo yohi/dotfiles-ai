@@ -20,8 +20,16 @@ init: setup ## [初回] 依存構築と初期設定
 setup: ## [初回構築] bootstrap → 固定版 install → sync を排他実行する
 	@$(call v3_locked,setup-impl)
 
+# --- Internal steps: F-003 (profile judgment) and F-005 (sync delegation) --
+# The sync chain is one serial recipe line: the read-only configured-profile
+# judgment (sync_apm_all.py --print-profiles) validates the SSOT and the
+# tracked generated files BEFORE the stage install, then the deployment gets
+# its judgment as command-line variables. A judgment failure stops all
+# follow-up steps.
+
 setup-impl:
 	@$(MAKE) --no-print-directory bootstrap
+	@$(MAKE) --no-print-directory setup-apm-env
 	@$(MAKE) --no-print-directory install-apm-impl
 	@$(MAKE) --no-print-directory install-opencode-impl
 	@$(MAKE) --no-print-directory sync-impl
@@ -41,9 +49,14 @@ sync: ## [同期] frozen lockfile リプレイと設定配備 (ツールの暗�
 	@$(call v3_locked,sync-impl)
 
 sync-impl: sync-preflight
-	@$(MAKE) --no-print-directory sync-apm-stage
-	@$(MAKE) --no-print-directory sync-profiles
-	$(Q_ECHO) "✅ sync: SSOT からの同期が完了しました"
+	@v3_profiles=$$(.venv/bin/python -B _scripts/sync_apm_all.py --print-profiles) || exit 1; \
+	eval "$$v3_profiles"; \
+	{ $(MAKE) --no-print-directory sync-apm-stage && \
+	$(MAKE) --no-print-directory sync-profiles \
+		AGENT_TARGETS="$${V3_SYNC_AGENT_TARGETS:-}" \
+		V3_SYNC_CLAUDE="$${V3_SYNC_CLAUDE:-0}" \
+		V3_SYNC_ANTIGRAVITY="$${V3_SYNC_ANTIGRAVITY:-0}"; } && \
+	echo "✅ sync: SSOT からの同期が完了しました"
 
 update-lock: ## [lock 更新] isolated checkout (クリーンな作業木) でのみ apm.lock.yaml を明示更新する
 	@$(call v3_locked,update-lock-impl)

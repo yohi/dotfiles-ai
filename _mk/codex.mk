@@ -46,12 +46,10 @@ install-packages-codex: ## Codex CLI のインストール / アップデート
 # Codex CLI のセットアップ
 setup-codex: ## ~/.codex を実体化し、APM生成設定をグローバルにリンクする
 	@echo "🚀 Codex CLI のセットアップを開始..."
-	@# プロジェクト出力が未生成のときだけ APM を実行する (既存配備契約の維持)。
-	@# v3 では codex リプレイも frozen (--frozen) のため sync 連鎖内でも
-	@# lockfile は書き換わらない。既存 config がある場合は起動しない。
-	@if [ ! -f "$(CODEX_APM_CONFIG)" ]; then \
-		$(MAKE) --no-print-directory sync-codex-apm-mcp; \
-	fi
+	@# F-003: 既存の生成済み project config があっても APM frozen replay を
+	@# 実行し、SSOT の MCP 定義変更を反映する (--target codex は lockfile と
+	@# 廃止済みの root opencode.json を書き換えない; 冪等, drift は fail-closed)。
+	@$(MAKE) --no-print-directory sync-codex-apm-mcp
 	@# 1. ~/.codex がシンボリックリンクなら、内容を待避して実体ディレクトリに置き換える
 	@if [ -L "$(CODEX_DOT_DIR)" ]; then \
 		echo "🔗 現在の ~/.codex はシンボリックリンクです。実体化を試みます..."; \
@@ -147,12 +145,14 @@ sync-codex-apm-seed: ## APM install 前に既存Codex設定をプロジェクト
 		fi; \
 	fi
 
+# v3 (F-003): frozen 経路で Codex のみを再生成する。--target codex により
+# APM は廃止済みの root opencode.json を書き換えず、lockfile も更新しない。
 sync-codex-apm-mcp: sync-codex-apm-seed ## APMからCodexプロジェクト設定を生成 (frozen: lockfile を書き換えない)
 	@if [ -f ".env" ]; then \
 		set -a; . ./.env; set +a; \
-		$(APM_COMMAND) install --frozen --only mcp --root "$(CODEX_APM_ROOT)"; \
+		$(APM_COMMAND) install --frozen --only mcp --target codex --root "$(CODEX_APM_ROOT)"; \
 	else \
-		$(APM_COMMAND) install --frozen --only mcp --root "$(CODEX_APM_ROOT)"; \
+		$(APM_COMMAND) install --frozen --only mcp --target codex --root "$(CODEX_APM_ROOT)"; \
 	fi
 
 # アンインストール
