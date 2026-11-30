@@ -848,20 +848,41 @@ def _resolve_apm_version(args: argparse.Namespace, prior_apm: dict | None) -> li
         "no prior APM ownership receipt exists; pass --apm-version X.Y.Z to record one")
 
 
-def _host_preflight(home: Path, *, require_receipt_pair: bool) -> dict:
-    """Read-only ownership checks shared by host --check and --apply."""
+def _host_preflight(
+    home: Path, *, require_receipt_pair: bool, allow_missing_config: bool = False,
+) -> dict:
+    """Read-only ownership checks shared by host --check and --apply.
+
+    With ``allow_missing_config`` (only ``--target host --apply``) a validated
+    fresh machine is bootstrapped: the missing private area is created after
+    the read-only path validation and the missing live config starts from an
+    empty base, so the atomic --apply writer deploys the first managed config.
+    The read-only --check keeps requiring an installed, non-symlinked area.
+    """
     models = _load_sync_models()
     apm = _load_sync_apm()
     models.validate_host_paths(home)
+    # path_safety validated every existing ancestor; a missing private leaf
+    # may be bootstrapped before the receipts and paths are read (same leaf
+    # rule as sync_apm.preflight, so both entry points keep one contract).
+    private = home / apm.PRIVATE_CONFIG_DIR
+    if allow_missing_config and (not private.is_dir() or private.is_symlink()):
+        private.mkdir(parents=True)
     config_path, model_state_path = models.target(home)
-    private = config_path.parent
     state_path = private / apm.APM_STATE_FILE
 
-    current = apm.read_object(config_path, root=private)
+    if config_path.exists() or config_path.is_symlink():
+        current = apm.read_object(config_path, root=private)
+    elif allow_missing_config:
+        # The apply writer owns first deployment; the atomic writer deploys
+        # the first managed config only after rendering and validation.
+        current = {}
+    else:
+        raise ConfigContractError("missing or unsafe regular JSON file")
     mcp = current.get("mcp", {})
     if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
         raise ConfigContractError("V2 MCP configuration is not an mcp.servers mapping")
-    servers = mcp["servers"]
+    servers = mcp.get("servers", {})
     plugins = current.get("plugins", [])
     if not isinstance(plugins, list) or any(not isinstance(item, str) for item in plugins):
         raise ConfigContractError("V2 plugins configuration is not a list of strings")
@@ -947,7 +968,8 @@ def _host_apply(args: argparse.Namespace) -> None:
     models = _load_sync_models()
     apm = _load_sync_apm()
     home = _resolve_home(args)
-    state = _host_preflight(home, require_receipt_pair=False)
+    state = _host_preflight(home, require_receipt_pair=False,
+                            allow_missing_config=True)
     stage = args.stage
     staged_servers = _read_stage(stage)
     rendered = render_opencode_config(load_manifest(args.manifest), "host")
@@ -983,13 +1005,20 @@ def _host_apply(args: argparse.Namespace) -> None:
             raise ConfigContractError(str(exc)) from exc
 
     # Detect concurrent edits between the preflight reads and the writes.
-    if (apm.read_object(state["config_path"], root=private) != state["current"]
-            or (state["prior_apm"] is not None and apm.read_object(
-                state["state_path"], root=private) != state["prior_apm"])
-            or (state["prior_model"] is not None and apm.read_object(
-                state["model_state_path"], root=private) != state["prior_model"])):
-        raise ConfigContractError(
-            "Host V2 configuration changed during the apply; rerun after review")
+    # A missing live config at preflight (fresh adoption, current == {}) is
+    # consistent while it stays absent; any file present now must match the
+    # preflight state exactly (also covering mid-apply deletions).
+    for path, prior in ((state["config_path"], state["current"] or None),
+                        (state["state_path"], state["prior_apm"]),
+                        (state["model_state_path"], state["prior_model"])):
+        if prior is None:
+            continue
+        now = (apm.read_object(path, root=private)
+               if path.exists() or path.is_symlink() else None)
+        if now != prior:
+            raise ConfigContractError(
+                "Host V2 configuration changed during the apply; rerun "
+                "after review")
 
     snapshots = home / apm.APM_SNAPSHOT_DIR
     snapshots.mkdir(parents=True, exist_ok=True)

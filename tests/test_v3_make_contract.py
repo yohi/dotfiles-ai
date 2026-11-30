@@ -417,6 +417,13 @@ def test_sync_bootstraps_fresh_private_area(tmp_path: Path) -> None:
         config.read_text(encoding="utf-8"))["mcp"]["servers"]["codegraph"]["disabled"] is True
     assert (fixture.home / ".config/opencode-v2/opencode"
             / "apm-host-sync-state.json").is_file()
+    # F-002: the single managed writer also deploys the rendered model
+    # selection and its ownership receipt.
+    assert (fixture.home / ".config/opencode-v2/opencode"
+            / "model-host-sync-state.json").is_file()
+    assert json.loads(
+        config.read_text(encoding="utf-8")).get("model"), (
+        "sync must deploy the SSOT-managed model selection")
 
 
 # -- 3c. sync never writes through a redirected private area ---------------

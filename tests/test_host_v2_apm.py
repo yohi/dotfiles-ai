@@ -547,10 +547,35 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
         self.assertTrue(
             (self.config.parent/'apm-host-sync-state.json').is_file())
+        # The managed writer deploys the model slice on a fresh machine too.
+        self.assertTrue(obj['model'])
+        self.assertTrue(
+            (self.config.parent/'model-host-sync-state.json').is_file())
         for name in ['AGENTS.md', 'skills', 'commands']:
             self.assertTrue((self.config.parent/name).is_symlink())
         self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
         # The bootstrapped area keeps the normal repeat-apply contract.
+        self.assertEqual(self.run_cli('--apply').returncode, 0)
+
+    def test_apply_deploys_dual_receipts_and_managed_model_slice(self):
+        # F-002: the single managed writer deploys the rendered model slice
+        # and BOTH ownership receipts; sync_apm only builds the APM stage.
+        result = self.run_cli('--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        obj = json.loads(self.config.read_text())
+        self.assertTrue(obj['model'])
+        self.assertIsInstance(obj['providers'], dict)
+        self.assertIsInstance(obj['policies'], list)
+        fingerprint = hashlib.sha256(json.dumps(
+            {k: obj[k] for k in ('model', 'providers', 'policies')},
+            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        model_state = json.loads(
+            (self.config.parent / 'model-host-sync-state.json').read_text())
+        self.assertEqual(
+            model_state,
+            {'source': 'apm.yml:opencode_v2', 'managed_sha256': fingerprint},
+        )
+        # A repeat apply keeps both receipts valid and stays idempotent.
         self.assertEqual(self.run_cli('--apply').returncode, 0)
 
     def test_apply_rejects_symlinked_private_area_without_writes(self):

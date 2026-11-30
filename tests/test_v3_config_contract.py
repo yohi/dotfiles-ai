@@ -796,6 +796,50 @@ class TestGenerateConfigCliTask3:
         assert repeat.returncode == 0, repeat.stderr
         assert (private / "opencode.json").read_bytes() == first_config
 
+    def test_host_apply_bootstraps_a_fresh_machine(self, tmp_path: Path) -> None:
+        """--apply owns first deployment (design §119): it validates the
+        paths, then atomically deploys the first managed config on a machine
+        with no private V2 area at all -- mirroring sync_apm's --apply
+        fresh-machine rule so both entry points keep one contract."""
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        home = tmp_path / "home"
+        v1 = home / ".config/opencode/opencode.json"
+        v1.parent.mkdir(parents=True)
+        v1.write_text("sentinel-v1\n", encoding="utf-8")
+        stage = _seed_stage(tmp_path, STAGED_SERVERS)
+
+        # The read-only check still refuses a machine with no private area.
+        check = _run_gc("--target", "host", "--check", home=home)
+        assert check.returncode != 0
+        assert not (home / ".config/opencode-v2").exists()
+
+        result = _run_gc("--target", "host", "--apply", "--stage", str(stage),
+                         "--apm-version", EXPECTED_VERSIONS["apm"], home=home)
+        assert result.returncode == 0, result.stderr
+
+        private = home / ".config/opencode-v2/opencode"
+        config = json.loads((private / "opencode.json").read_text())
+        assert config["model"] == rendered["model"]
+        assert set(config["providers"]) == set(HOST_PROVIDER_ORDER)
+        assert (private / "opencode.json").stat().st_mode & 0o777 == 0o600
+        state = json.loads((private / "apm-host-sync-state.json").read_text())
+        snapshot_root = home / ".local/share/opencode-v2/apm-host-snapshots"
+        assert state["snapshot"].startswith(str(snapshot_root / "snapshot-"))
+        adapter = private / "AGENTS.md"
+        assert adapter.is_symlink()
+        assert adapter.readlink() == Path(state["snapshot"]) / "AGENTS.md"
+        model_state = json.loads(
+            (private / "model-host-sync-state.json").read_text())
+        assert model_state["managed_sha256"] == _canonical(
+            {key: config[key] for key in ("model", "providers", "policies")})
+        assert v1.read_text() == "sentinel-v1\n"
+
+        # The bootstrapped machine keeps the normal repeat-apply contract.
+        repeat = _run_gc("--target", "host", "--apply", "--stage", str(stage),
+                         home=home)
+        assert repeat.returncode == 0, repeat.stderr
+
     def test_sandbox_render_writes_isolated_deterministic_output(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
