@@ -23,8 +23,8 @@ Claude CodeはAPMユーザースコープを使うため、グローバル同期
 | クライアント | APM出力 / 設定先 | グローバル同期 |
 | :--- | :--- | :--- |
 | Claude Code | `~/.claude.json` または `$CLAUDE_CONFIG_DIR/.claude.json` | APMがユーザースコープで更新。既存の他設定を保持 |
-| OpenCode MCP | プロジェクト `opencode.json` | `setup-opencode` が `~/.config/opencode/opencode.json` からリンク |
-| OpenCode profile | `opencode/opencode.jsonc` | `make sync-opencode` が `apm.yml` から生成 |
+| OpenCode V2 MCP | `~/.config/opencode-v2/opencode/opencode.json` (APM stage → snapshot 経由) | `sync_apm.py` が単一 writer で配備 (import は全 `disabled: true`) |
+| OpenCode profile | `opencode/opencode.jsonc` (tracked 資産) | 所有者が直接編集 (生成 target は廃止) |
 | Codex CLI | プロジェクト `.codex/config.toml` | `setup-codex` が `~/.codex/config.toml` からリンク |
 | Antigravity CLI | プロジェクト `.agents/mcp_config.json` | `setup-antigravity` が `~/.gemini/antigravity-cli/mcp_config.json` からリンク |
 | Gemini CLI | `~/.gemini/settings.json` | 専用同期 |
@@ -32,15 +32,16 @@ Claude CodeはAPMユーザースコープを使うため、グローバル同期
 | VSCode | `ide/vscode/settings.json` | 専用同期 |
 
 CodexのAPM出力が初回生成の場合は、既存のグローバル設定を種として使い、
-APMがMCP部分を更新して他のCodex設定を保持します。OpenCodeのAPM出力に含まれる
-`${env:NAME}` は、リンク前に `setup-opencode` がOpenCode記法へ正規化します。
+APMがMCP部分を更新して他のCodex設定を保持します。OpenCode設定の
+`${env:NAME}` は APM 0.39.1 が OpenCode 記法の `{env:NAME}` へ変換します
+（既定値付きの `${env:VAR:-default}` は未変換。既知の残余リスク）。
 
 ## サーバー一覧
 
 `make sync-mcp` 実行時、`apm.yml` に記載したサーバーがクライアント形式に合わせて登録されます。APMはサーバー単位の `enabled` フラグを扱わないため、無効サーバーは `dependencies.mcp` に入れず、任意カタログに置きます。
 
 - `cf-mcp-portal` (共通・移行完了まで保留), `cf-mcp-portal-personal` (個人), `cf-mcp-portal-work` (業務) — Streamable HTTP
-- OpenCodeの起動時プロファイル切替は `_scripts/opencode-wrapper.sh` が実施します。Cloudflare側のPortal/権限設定は別途必要です。
+- `cf-mcp-portal` (Default) は V2 SSOT (`x-opencode.common.forced_disabled_mcp`) で強制無効。有効化は Cloudflare側の curate 完了後、V2 ユーザー設定でのみ実施。Cloudflare側のPortal/権限設定は別途必要です。
 - `com.atlassian/atlassian-mcp-server` — MCP Registry
 - `codegraph` — ローカルコード解析
 - `filesystem` — `npx @modelcontextprotocol/server-filesystem`

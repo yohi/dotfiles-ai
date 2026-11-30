@@ -74,18 +74,30 @@ fi
 printf '%s\n' "apm $*" >> "$V3_TRACE"
 if [[ "${1:-}" == "install" ]]; then
     prev=""
+    root=""
     for a in "$@"; do
         if [[ "$prev" == "--root" ]]; then
-            mkdir -p "$a"
+            root="$a"
+            mkdir -p "$root"
             if [[ " $* " == *" --target opencode"* ]]; then
                 # A real APM produces stage output matching the SSOT; the
                 # fixture mirrors that with one local MCP entry so the sync's
                 # "no applicable assets" guard behaves as it would for real.
-                printf '%s\n' '{"mcp": {"servers": {"codegraph": {"type": "local", "command": ["codegraph", "serve", "--mcp"]}}}}' > "$a/opencode.json"
+                printf '%s\n' '{"mcp": {"servers": {"codegraph": {"type": "local", "command": ["codegraph", "serve", "--mcp"]}}}}' > "$root/opencode.json"
             fi
         fi
         prev="$a"
     done
+    if [[ " $* " == *" --frozen"* ]]; then
+        # Real APM reads the lock beside the manifest (--root redirects the
+        # writes only) and verifies locked deployed files with `git
+        # check-ignore` against that root: the frozen stage must hold the
+        # lock and the staged gitignore worktree.
+        [[ -f "$root/apm.lock.yaml" && -f "$root/.gitignore" && -d "$root/.git" ]] || {
+            echo "fake apm: --frozen requires the staged apm.lock.yaml, .gitignore and git worktree" >&2
+            exit 1
+        }
+    fi
 fi
 exit 0
 EOS
@@ -515,10 +527,13 @@ def test_doctor_is_read_only(tmp_path: Path) -> None:
     doctor = fixture.make("doctor")
     assert doctor.returncode == 0, doctor.stdout + doctor.stderr
     lines = fixture.trace_lines()
-    for tool, needles in (
-        ("uv", ()), ("npm", ()), ("apm", ()),
-        ("git", ("pull",)), ("curl", ()),
-    ):
+    forbidden: tuple[tuple[str, list[str]], ...] = (
+        ("uv", []), ("npm", []), ("apm", []),
+        ("git", ["pull"]),
+        ("curl", []),
+    )
+    for entry in forbidden:
+        tool, needles = entry[0], entry[1]
         assert not _has(lines, tool, *needles), (
             f"doctor must not invoke {tool} {needles}"
         )
@@ -529,10 +544,12 @@ def test_doctor_is_read_only(tmp_path: Path) -> None:
     updates = fixture.make("check-updates")
     assert updates.returncode == 0, updates.stdout + updates.stderr
     lines = fixture.trace_lines()
-    for tool, needles in (
-        ("uv", ("sync",)), ("uv", ("tool", "install")), ("npm", ("install",)),
-        ("apm", ("install",)), ("git", ("pull",)),
-    ):
+    update_forbidden: tuple[tuple[str, list[str]], ...] = (
+        ("uv", ["sync"]), ("uv", ["tool", "install"]), ("npm", ["install"]),
+        ("apm", ["install"]), ("git", ["pull"]),
+    )
+    for entry in update_forbidden:
+        tool, needles = entry[0], entry[1]
         assert not _has(lines, tool, *needles), (
             f"check-updates must not invoke {tool} {needles}"
         )
@@ -832,6 +849,108 @@ def test_retained_safety_and_external_aliases(tmp_path: Path) -> None:
     ):
         dry = fixture.make("-n", target)
         assert dry.returncode == 0, (target, dry.stdout + dry.stderr)
+
+
+# -- 18. integrated end-to-end: one setup on an existing-V2 home ------------
+def test_v3_end_to_end_fake_setup(tmp_path: Path) -> None:
+    """Task 6 integration evidence.
+
+    One `make setup` on a coexisting (already-V2) machine must run the whole
+    locked chain in order, preserve the existing private roots and the
+    correctly deployed user config, deploy the Codex harness, keep the repo
+    sandbox/ byte-identical, and stay idempotent on the second run.
+    """
+    fixture = Fixture.create(tmp_path)
+    fixture.write_fake_cli()
+
+    # Existing V2 machine state: private data sentinel, an APM-managed
+    # opencode.json and a user config already linked to the tracked asset.
+    auth_sentinel = _seed_root(
+        fixture.home / ".local/share/opencode-v2/opencode/auth.json",
+        "E2E-SENTINEL",
+    )
+    _seed_root(
+        fixture.home / ".config/opencode-v2/opencode/opencode.json",
+        json.dumps({"mcp": {"servers": {}}}),
+    )
+    user_link = _seed_root(
+        fixture.home / ".config/opencode-v2/opencode/opencode.jsonc", "")
+    user_link.unlink()
+    user_link.symlink_to(fixture.repo / "opencode/opencode.jsonc")
+    (fixture.home / ".codex").mkdir()
+    # The Codex project output already exists on this machine (deployed
+    # state): setup-codex must reuse it instead of regenerating via APM.
+    codex_project = _seed_root(
+        fixture.repo / ".codex/config.toml", "name = \"e2e-codex\"\n")
+
+    sandbox_probe = fixture.repo / "sandbox" / "scripts" / "prepare_opencode_v2.py"
+    sandbox_before = sandbox_probe.read_bytes()
+
+    first = fixture.make("setup")
+    assert first.returncode == 0, first.stdout + first.stderr
+
+    lines = fixture.trace_lines()
+    uv_sync = _index(lines, "uv", "sync", "--locked")
+    apm_install = _index(lines, "uv", "tool", "install", f"apm-cli=={APM_PIN}")
+    opencode_install = _index(lines, "npm", f"@opencode/cli@{OPENCODE_PIN}", "install")
+    frozen = _index(lines, "apm", "install", "--frozen")
+    assert uv_sync is not None and apm_install is not None
+    assert opencode_install is not None and frozen is not None
+    assert uv_sync < apm_install < opencode_install < frozen, (
+        "the integrated chain must run bootstrap, then pinned APM, then the "
+        "pinned OpenCode, then the frozen APM sync")
+
+    # Existing state survived the whole chain.
+    assert auth_sentinel.read_text() == "E2E-SENTINEL", (
+        "the V2 data root must never move or be rewritten"
+    )
+    assert user_link.is_symlink()
+    assert user_link.resolve() == (
+        fixture.repo / "opencode/opencode.jsonc").resolve(), (
+        "the already-correct user config link must be preserved as-is")
+
+    # The canonical stage flow deployed the APM-managed config + state.
+    managed_config = fixture.home / ".config/opencode-v2/opencode/opencode.json"
+    assert managed_config.is_file()
+    assert (fixture.home / ".config/opencode-v2/opencode"
+            / "apm-host-sync-state.json").is_file(), (
+        "sync must leave the APM ownership state receipt")
+    # Other harness (Codex) is deployed through its own profile. The
+    # existing project output is reused, never regenerated during setup.
+    assert (fixture.home / ".codex/config.toml").is_symlink(), (
+        "the Codex profile must be linked for the existing .codex home")
+    assert (fixture.home / ".codex/config.toml").resolve() == codex_project.resolve()
+    assert not _has(lines, "apm", "install", "--frozen", "--only", "mcp"), (
+        "setup must not regenerate an existing Codex project output")
+    # The standard-name launcher is in place.
+    assert (fixture.home / ".local/bin/opencode").exists()
+    # The repo sandbox/ and the frozen lockfile are byte-identical.
+    assert sandbox_probe.read_bytes() == sandbox_before, (
+        "setup must not touch sandbox/")
+    lock_before = (fixture.repo / "apm.lock.yaml").read_bytes()
+
+    # Idempotency at the integrated level: nothing is reinstalled, the
+    # managed config content is stable, state survives.
+    state_path = (fixture.home / ".config/opencode-v2/opencode"
+                  / "apm-host-sync-state.json")
+    config_bytes = managed_config.read_bytes()
+    second = fixture.make("setup")
+    assert second.returncode == 0, second.stdout + second.stderr
+    final = fixture.trace_lines()
+    markers = [i for i, line in enumerate(final)
+               if _matches_any(line, "uv", "sync", "--locked")]
+    assert len(markers) >= 2, "both setups must bootstrap"
+    tail = final[markers[-1]:]
+    assert not _has(tail, "uv", "tool", "install"), (
+        "the second setup at the same pinned version must not reinstall APM")
+    assert not _has(tail, "npm", "install")
+    assert not _has(tail, "apm", "--no-frozen")
+    assert auth_sentinel.read_text() == "E2E-SENTINEL"
+    assert state_path.is_file()
+    assert managed_config.read_bytes() == config_bytes, (
+        "the second sync must not change the already-deployed config")
+    assert (fixture.repo / "apm.lock.yaml").read_bytes() == lock_before, (
+        "the frozen sync must leave apm.lock.yaml unchanged")
 
 
 if __name__ == "__main__":

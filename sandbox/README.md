@@ -13,7 +13,7 @@
 - **Sandbox**: `oc2`はOpenCode v2.2.5のTUIと、APMから選別・検証したProvider、Native Agent、Theme、Plugin、MCP設定を扱う。Docker Credential MixinでHost側Provider認証を仲介する。
 - **受渡し**: 選別済み設定とレビュー済みソースのみを渡し、変更結果はホストでレビュー後に明示的に採用する。
 
-既存の `make setup`、`make sync-opencode`、`make sync-mcp` には接続しません。
+既存の `make setup`、`make sync-mcp` には接続しません。
 `opencode/opencode.jsonc` とルート`opencode.json`は生成物なので編集しません。
 
 Unified Runtimeのユーザー設定は`apm.yml`の`opencode_v2`、`x-oc2-agents`、

@@ -37,6 +37,7 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 APM_SOURCE_FILE = "apm.yml"
+APM_LOCK_FILE = "apm.lock.yaml"
 OPENCODE_JSON_FILE = "opencode.json"
 PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
 APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
@@ -215,6 +216,20 @@ def prepare_apm_manifest() -> tuple[dict, str, list[str]]:
 
 def stage_apm_source(stage: Path, rendered: str) -> None:
     (stage / APM_SOURCE_FILE).write_text(rendered, encoding="utf-8")
+    # --frozen reads the committed lock beside the manifest: --root redirects
+    # lock writes only, so the stage must hold the repo's lock verbatim.
+    lock = REPO / APM_LOCK_FILE
+    if not lock.is_file():
+        stop("missing apm.lock.yaml; run the APM lock step before --frozen sync")
+    shutil.copyfile(lock, stage / APM_LOCK_FILE)
+    # APM verifies locked deployed files with `git check-ignore` against the
+    # deploy root; the stage is outside the repo, so the repo's gitignore
+    # contract needs a bare git worktree beside the staged files. The
+    # worktree is process scaffolding and is removed before promotion.
+    if not (REPO / ".gitignore").is_file():
+        stop("missing .gitignore; the stage replays the repo ignore contract")
+    shutil.copyfile(REPO / ".gitignore", stage / ".gitignore")
+    subprocess.run(["git", "init", "-q"], cwd=stage, check=True)
     # APM compiles local primitives from cwd/.apm, not from --root. Copy only
     # approved instruction sources; never follow symlinks or copy credentials.
     source = REPO / ".apm/instructions"
@@ -455,6 +470,9 @@ def apply(apm: str, home: Path) -> None:
                      ["compile", "--root", str(stage), "--target", "opencode"]):
             # --root redirects writes only; it cannot redirect manifest input.
             subprocess.run([apm, *args], cwd=stage, check=True)
+        # The staged git worktree exists only to back APM's deployed-file
+        # gitignore check while APM runs; it is not part of the snapshot.
+        shutil.rmtree(stage / ".git", ignore_errors=True)
         generated = read_object(stage / OPENCODE_JSON_FILE, root=stage)
         source_mcp = generated.get("mcp")
         if not isinstance(source_mcp, dict) or not isinstance(source_mcp.get("servers"), dict):

@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-11-29T15:47:42.369771+00:00'
+generated_at: '2026-11-30T05:45:57.271925+00:00'
 apm_version: 0.39.1
 manifest_targets:
 - codex
@@ -9076,7 +9076,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:b43d64e911d9f8238d782d92e31109f5ca16dcf007f0194e32aaff04c539d346
+  content_hash: sha256:3b4cb9c11819c4a68728f8d89ec06b37f3f5616c0dfc9b420b0a2878b8dbc2a2
 - kind: uri
   target: mcp
   value: cf-mcp-portal
@@ -9085,7 +9085,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:2c6af09302ad29c8df3ed42df88c6284b03d8858469c0e6528c5003f90db613d
+  content_hash: sha256:b5395fec634e90a15a643a53c70650d4fa243cf50c89f7d172a684383ff12b8b
 - kind: uri
   target: mcp
   value: cf-mcp-portal-personal
@@ -9094,7 +9094,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:67f9f8bb149d789da8a7756498b92ebe4b9520ea7f5c3ee0a72258f38e59251d
+  content_hash: sha256:ec30d6fbec433492e805831615bc9814a1c0c95472ee8485ec496b3ae4fcb7ea
 - kind: uri
   target: mcp
   value: cf-mcp-portal-work
@@ -9103,7 +9103,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:8c1d5b084c63db5547a4e9db57a397a4cd5da927cf2704de028810de6bf76267
+  content_hash: sha256:c5aeab9a60ac6f381f82c7c45b324a2d79ed3ac077d8fb137607593d1ce307a3
 - kind: uri
   target: mcp
   value: chronos-graph
@@ -9112,7 +9112,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:7306e41d127160c2c293d39bdb47c0810185776ebfac0d3f033c96a6ec695dbf
+  content_hash: sha256:d2eb1a1d52086ad9c8d9b9d76dee513b53aeb23d08eb2f58c8480e2cd08d5e8c
 - kind: uri
   target: mcp
   value: codegraph
@@ -9121,7 +9121,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:2fd9ef258f612e35ba9ac52679cb21017dab01e1e88b547e612b139eaa58ba3e
+  content_hash: sha256:425269ea76e48146b782b0c1f84705e3f335b59d8da0a93e943cb44c2a14cec7
 - kind: uri
   target: mcp
   value: com.atlassian/atlassian-mcp-server
@@ -9130,7 +9130,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:0328e3148f1b4c162b36783b149bb3e390857fdd2b3d37e845d6e53080776215
+  content_hash: sha256:7d45b69567be729c37ba4ae31f62a9f0b0305534c1f66cc88193197538b4bfb1
 - kind: uri
   target: mcp
   value: filesystem
@@ -9139,7 +9139,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:b30ea40eb0df0f01da98d58abac3dba1d7a1654312a4bebc75c777b9c7e60655
+  content_hash: sha256:791efbdfa446709dd26af4becdd1e7a241d5169eef1c505d008307b241a949b2
 - kind: uri
   target: mcp
   value: io.github.SonarSource/sonarqube-mcp-server
@@ -9148,7 +9148,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:9d6de189318527839389f99e9cc0bbfe7bd39fb56b0f5c2166939caf918ac0e0
+  content_hash: sha256:65cb67502df868214ce5b3f34500239a2b0ffa0306982dbcf0635c56c4198921
 - kind: uri
   target: mcp
   value: nexus
@@ -9157,7 +9157,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:47428542c9a78fad8670dda2010493c6b547f983b443c42a4be59d0722f6c3b9
+  content_hash: sha256:ca72b4616ac40796c0c644cf5f2492aa91b4519dbf7afae3fd8a02351e79bd9d
 - kind: uri
   target: mcp
   value: semgrep
@@ -9166,7 +9166,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:36a30909e3157bc9971fea336e8e3a260117c225ff622fb6dbdf00c99a56c4f4
+  content_hash: sha256:5dd3fb51c600dc5bb8f963c3e7dd272696d27ea99b2cacfd78551e73a3cd1149
 - kind: uri
   target: mcp
   value: skillport
@@ -9175,7 +9175,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:7f75c2af2cbfc0b4b9a84afde746c6d9eb90892efc68c48f5dea8f685279c529
+  content_hash: sha256:6021c0bd0e2eeb33578783372211cb34c836bf41332ab8e22c5897d0c504d1d2
 - kind: project-relative
   target: opencode
   value: .opencode/agents/code-reviewer.md
@@ -9400,5 +9400,3 @@ mcp_target_servers:
   - nexus
   - semgrep
   - skillport
-local_deployed_files: []
-local_deployed_file_hashes: {}

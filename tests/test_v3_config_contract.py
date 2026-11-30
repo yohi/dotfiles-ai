@@ -7,6 +7,8 @@ here. The isolated APM 0.39.1 stage evidence (apm install --frozen / audit
 """
 from __future__ import annotations
 
+import copy
+import hashlib
 import importlib.util
 import json
 import os
@@ -14,6 +16,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
+from urllib.parse import urlparse
 
 import pytest
 import yaml
@@ -302,10 +306,6 @@ def test_apm_approval_not_bypassed() -> None:
 # repository manifest and use temporary HOME/stage fixtures only.
 # ---------------------------------------------------------------------------
 
-import copy
-import hashlib
-from urllib.parse import urlparse
-
 SECRET_SENTINEL = "sentinel-secret-token-4b91-do-not-materialize"
 
 _SYNC_APM = REPO_ROOT / "host" / "opencode2" / "sync_apm.py"
@@ -367,11 +367,11 @@ def _sync_apm():
 
 
 def _rendered(mod, target: str) -> dict:
-    return mod.render_opencode_config(mod.load_manifest(MANIFEST), target)
+    return cast("dict", mod.render_opencode_config(mod.load_manifest(MANIFEST), target))
 
 
 def _host_plugins(mod, sync_apm_mod) -> list:
-    return sync_apm_mod.project_host_plugins(mod.load_manifest(MANIFEST))
+    return cast("list", sync_apm_mod.project_host_plugins(mod.load_manifest(MANIFEST)))
 
 
 def _apm_state(servers: dict, plugins: list, snapshot: str = "/nowhere/snapshot-abc") -> dict:
@@ -663,7 +663,7 @@ def _run_gc(*args: str, home: Path | None = None,
 
 
 def _tree(root: Path) -> list:
-    entries = []
+    entries: list[tuple] = []
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root).as_posix()
         if path.is_symlink():
@@ -704,7 +704,7 @@ class TestGenerateConfigCliTask3:
         mod = _module()
         rendered = _rendered(mod, "host")
         home = tmp_path / "home"
-        private = _seed_home(home, config={
+        _seed_home(home, config={
             "$schema": "https://opencode.ai/config.json", "update": "disable",
             "model": rendered["model"],
             "providers": rendered["providers"],

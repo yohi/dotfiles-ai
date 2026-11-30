@@ -1,32 +1,36 @@
-# Host OpenCode V1/V2 coexistence
+# Host OpenCode V2 (APM-managed sync)
 
-Ubuntu/Linux **Host** installation of OpenCode V2, separate from the existing
-V1 opencode command and the sandbox/ OC2 runtime. This is an opt-in setup.
-None of make setup, make sync-mcp, apm install or the default OpenCode setup
-changes are required or invoked.
+Ubuntu/Linux **Host** installation of OpenCode V2. In dotfiles-ai v3 this
+is the canonical OpenCode deployment: `make setup` / `make sync` install
+the pinned CLI, replay the frozen APM lockfile into a staged snapshot, and
+`host/opencode2/sync_apm.py` — the single writer — deploys the APM-managed
+config plus the skills/commands adapters into `~/.config/opencode-v2/opencode/`.
+The legacy V1 opencode execution path (generator, wrapper, env normalizer)
+has been removed from this repository; real host-side V1 binaries, if any,
+are not removed by this repository. The `sandbox/` OC2 runtime is unchanged.
 
-## Coexistence contract
+## Layout contract
 
-| Item | Existing V1 | Host V2 |
-| --- | --- | --- |
-| CLI | opencode (unchanged) | ~/.local/bin/opencode2 |
-| Installed package | existing V1 | @opencode/cli@2.3.2 (pinned local npm prefix) |
-| Config | ~/.config/opencode | ~/.config/opencode-v2/opencode |
-| Data and auth DB | existing XDG data home | ~/.local/share/opencode-v2/opencode |
-| Cache and state | existing XDG directories | ~/.cache/opencode-v2 and ~/.local/state/opencode-v2 |
-| Service | existing | --standalone private server per invocation |
-| Project config | existing | disabled by default, explicit opt-in |
+| Item | v3 Host V2 |
+| --- | --- |
+| CLI | `~/.local/bin/opencode2` launcher (manual `install.sh`) and pinned `@opencode/cli@2.4.2` (`make install-opencode`) |
+| Config | ~/.config/opencode-v2/opencode |
+| Data and auth DB | ~/.local/share/opencode-v2/opencode |
+| Cache and state | ~/.cache/opencode-v2 and ~/.local/state/opencode-v2 |
+| Service | --standalone private server per invocation |
 
-apm.yml remains the SSOT for **existing V1/OC2** flows; Host V2 starts
-with a separate minimal config. The optional APM Host sync below creates
+`apm.yml` is the SSOT for all OpenCode V2 flows (the `x-opencode` block
+declares the V2 provider/model SSOT). The APM Host sync creates
 a separate APM deployment snapshot, links selected asset directories into
-Host V2, and adds **disabled-by-default** APM MCP declarations. Neither V1
-nor sandbox/ is updated. No credentials are copied from V1 to V2.
+Host V2, and adds **disabled-by-default** APM MCP declarations. The
+`opencode/opencode.jsonc` user asset and the `sandbox/` runtime are not
+rewritten by the sync. No credentials are copied or moved.
 
 
 ## Microsoft APM (Host V2 only, opt-in)
 
-Microsoft APM **v0.37.0 or newer** is required. The lockfile's
+Microsoft APM **v0.39.1 or newer** is required (pinned by `apm.yml`, installed
+by `make install-apm`). The lockfile's
 `apm_version: 0.31.0` is a previous generation marker, not necessarily
 the installed APM CLI version. Install/upgrade APM separately using its
 current package manager, and verify `apm --version`. No APM upgrade is
@@ -51,10 +55,16 @@ opencode2 mcp list
   dependency. All three explicit adaptations are logged on both
   `--check` and `--apply`. All other APM package and MCP entries remain
   unchanged. This does **not** fix the source manifest's legacy references.
-- `apm install --root <private stage> --target opencode` and
+- `apm install --frozen --root <private stage> --target opencode` and
   `apm compile --root <private stage> --target opencode` run **with cwd
   set to the private stage**, because `--root` redirects writes but does
-  not change input manifest discovery. Outputs stay under
+  not change input manifest discovery. The frozen install reads the
+  committed lock beside that cwd, so the stage holds a verbatim copy of
+  `apm.lock.yaml` plus the repo `.gitignore` and a bare git worktree:
+  APM verifies locked deployed files with `git check-ignore` against the
+  stage root, and outside a git repository that check would report every
+  gitignored-but-normal deploy artifact as missing. The worktree is
+  removed before the stage is promoted to a snapshot. Outputs stay under
   `~/.local/share/opencode-v2/apm-host-snapshots/`.
   APM may use its normal shared cache/receipt infrastructure, but no
   V1 OpenCode files or source `apm.lock.yaml` are deliberately changed.
@@ -85,18 +95,18 @@ opencode2 mcp list
   preserves all current MCP enabled/disabled flags and the other Host V2
   settings, and refreshes the APM receipt. Do not rerun full `--apply` just
   to repair CodeGraph: a full APM sync may replace MCP enablement choices.
-- APM v0.37.0 real dependency-resolution and Host V2 live MCP/skill
+- APM v0.39.1 real dependency-resolution and Host V2 live MCP/skill
   recognition have not been verified by the offline mock tests. Treat the
   first `--apply` as live acceptance. The actual APM manifest may require
   explicit trust/approval for some MCP and package dependencies.
 
-APM release: https://github.com/microsoft/apm/releases/tag/v0.37.0
+APM release: https://github.com/microsoft/apm/releases/tag/v0.39.1
 
-## Host V2 model settings (V1 provider parity, APM SSOT)
+## Host V2 model settings (SSOT-driven)
 
 Model configuration is an explicit, independent step from `sync_apm.py`.
-Its source is the unchanged `apm.yml`: V1's `enabled_providers` for the Host
-provider set, V1's `provider` catalogs/whitelists for models, and
+Its source is the `apm.yml` `x-opencode.host` SSOT: the enabled provider
+set, provider catalogs/whitelists for models, and
 `opencode_v2.default_model` for the default. The Sandbox-only
 `opencode_v2.providers` and `opencode_v2.allowed_models` remain unchanged
 and continue to constrain the separate OC2 Sandbox runtime.
@@ -120,15 +130,15 @@ following **nine** SSOT-enabled providers:
 
 | Provider | Source and Host V2 treatment |
 | --- | --- |
-| openai | Native catalog; V1 whitelist entries are included |
-| opencode | Native Console catalog; V1 curated Free entries |
-| opencode-go | Native Go catalog; V1 selected entries |
-| ollama-cloud | Native provider catalog (no V1 whitelist declared) |
-| amazon-bedrock | Native provider catalog; V1 whitelist entries |
-| google | Native catalog; V1 whitelist entries |
-| cloudflare-ai-gateway | V1 ai-gateway-provider replaced by V2 openai-compatible `/compat` endpoint |
-| cloudflare-ai-gateway-custom | All V1 custom-model entries, translated to V2 openai-compatible |
-| cloudflare-ai-gateway-octg | All V1 OCTG models; native OpenAI Responses provider |
+| openai | Native catalog; SSOT whitelist entries are included |
+| opencode | Native Console catalog; SSOT curated Free entries |
+| opencode-go | Native Go catalog; SSOT selected entries |
+| ollama-cloud | Native provider catalog (no SSOT whitelist declared) |
+| amazon-bedrock | Native provider catalog; SSOT whitelist entries |
+| google | Native catalog; SSOT whitelist entries |
+| cloudflare-ai-gateway | Legacy ai-gateway-provider, migrated to a V2 openai-compatible `/compat` endpoint |
+| cloudflare-ai-gateway-custom | All SSOT custom-model entries, translated to V2 openai-compatible |
+| cloudflare-ai-gateway-octg | All SSOT OCTG models; native OpenAI Responses provider |
 
 `cloudflare-ai-gateway-dynamic` remains **disabled**. The existing
 default model and Host V2's per-provider policies remain in place, but
@@ -138,7 +148,7 @@ show additional built-in models and may fall back if a selected model is
 unavailable. Do not treat the model list alone as proof of authorization,
 billing restrictions, endpoint compatibility, or successful inference.
 
-V1 named reasoning variants are translated to V2 model `settings`,
+SSOT named reasoning variants are translated to V2 model `settings`,
 `body`, and `variants` entries where the known SSOT shape is supported.
 OpenCode V2's native catalog and different provider packages may interpret
 those fields differently. The converter stops for unexpected SSOT
@@ -179,7 +189,7 @@ OpenCode V2.2.3+ includes the built-in **Claude Agent** provider
 (`claude-agent`). This is not an MCP server and does not require installing
 a third-party OpenCode plugin. The Host model sync adds one
 `provider.use` allow statement for `claude-agent`, after the existing
-nine V1-enabled provider policies. The default remains
+nine SSOT-enabled provider policies. The default remains
 `openai/gpt-6-luna`; the `providers` catalog remains at nine entries.
 Claude Agent models appear only after connecting a local Claude Code login.
 
@@ -288,7 +298,7 @@ Official docs:
 - https://opencode.ai/docs/config
 - https://opencode.ai/docs/cli
 - https://opencode.ai/docs/cli/providers
-- https://github.com/anomalyco/opencode/releases/tag/v2.3.2
+- https://github.com/anomalyco/opencode/releases/tag/v2.4.2
 
 ## Explicit all-environment SSOT sync
 
@@ -304,7 +314,8 @@ The runner reuses existing Make/APM generators instead of introducing
 independent platform configs. Its current routing:
 
 - Root APM `targets` (`opencode`, `codex`): install/compile, skill adapters,
-  generated instructions and commands, then V1 and Codex host bindings
+  generated instructions and commands, then the OpenCode V2 and Codex host
+  bindings (`setup-opencode` user-config link, Codex config link)
 - Existing Claude Code profile: Claude user-scope APM MCP/settings sync
 - Existing Antigravity profile: explicit Antigravity APM target sync
 - Gemini CLI: only if explicitly included in root `targets` and already

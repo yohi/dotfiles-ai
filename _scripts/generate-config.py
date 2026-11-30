@@ -51,7 +51,7 @@ import tempfile
 import uuid
 from pathlib import Path
 from types import ModuleType
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = REPO_ROOT / "apm.yml"
@@ -613,7 +613,7 @@ def _render_sandbox(manifest: dict) -> dict:
     if config.get("model") != sandbox_default:
         raise ConfigContractError(
             "the rendered Sandbox default model does not match x-opencode.sandbox")
-    return config
+    return cast("dict", config)
 
 
 def render_opencode_config(manifest: dict, target: str) -> dict:
@@ -827,7 +827,7 @@ def _read_stage(stage: Path) -> dict:
     mcp = generated.get("mcp")
     if not isinstance(mcp, dict) or not isinstance(mcp.get("servers"), dict):
         raise ConfigContractError("APM stage did not produce native V2 mcp.servers")
-    servers = mcp["servers"]
+    servers: dict = mcp["servers"]
     for name, settings in servers.items():
         if not isinstance(name, str) or not name or not isinstance(settings, dict):
             raise ConfigContractError("invalid APM stage MCP server declaration")
@@ -843,7 +843,7 @@ def _resolve_apm_version(args: argparse.Namespace, prior_apm: dict | None) -> li
     if args.apm_version is not None:
         return [int(part) for part in args.apm_version.split(".")]
     if prior_apm is not None:
-        return prior_apm["apm_version"]
+        return cast("list[int]", prior_apm["apm_version"])
     raise ConfigContractError(
         "no prior APM ownership receipt exists; pass --apm-version X.Y.Z to record one")
 
@@ -927,7 +927,7 @@ def _host_check_coherence(
 
 
 def _host_check(args: argparse.Namespace) -> None:
-    models = _load_sync_models()
+    _load_sync_models()
     apm = _load_sync_apm()
     home = _resolve_home(args)
     state = _host_preflight(home, require_receipt_pair=True)
