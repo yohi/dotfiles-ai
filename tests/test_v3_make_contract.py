@@ -399,6 +399,45 @@ def test_sync_does_not_install_or_update(tmp_path: Path) -> None:
     assert not _has(lines, "apm", "--no-frozen"), "sync must never rewrite the lockfile"
 
 
+# -- 3b. sync boots a validated fresh private area by itself ---------------
+def test_sync_bootstraps_fresh_private_area(tmp_path: Path) -> None:
+    fixture = Fixture.create(tmp_path)
+    managed = fixture.make("install-apm")
+    assert managed.returncode == 0, managed.stdout + managed.stderr
+    assert not (fixture.home / ".config/opencode-v2").exists(), (
+        "the fixture must start without a private V2 area")
+    result = fixture.make("sync")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    config = fixture.home / ".config/opencode-v2/opencode/opencode.json"
+    assert config.is_file(), (
+        "sync must deploy the first managed config without the retired Make seed")
+    assert config.stat().st_mode & 0o777 == 0o600
+    assert json.loads(
+        config.read_text(encoding="utf-8"))["mcp"]["servers"]["codegraph"]["disabled"] is True
+    assert (fixture.home / ".config/opencode-v2/opencode"
+            / "apm-host-sync-state.json").is_file()
+
+
+# -- 3c. sync never writes through a redirected private area ---------------
+def test_sync_rejects_redirected_private_area_without_seed_writes(tmp_path: Path) -> None:
+    fixture = Fixture.create(tmp_path)
+    managed = fixture.make("install-apm")
+    assert managed.returncode == 0, managed.stdout + managed.stderr
+    outside = fixture.root / "outside-config"
+    outside.mkdir()
+    private_root = fixture.home / ".config/opencode-v2"
+    private_root.parent.mkdir(parents=True)
+    private_root.symlink_to(outside, target_is_directory=True)
+    result = fixture.make("sync")
+
+    assert result.returncode != 0, (
+        "sync must stop at the private-area path validation")
+    assert list(outside.iterdir()) == [], (
+        "the retired Make seed must not write through a redirected private "
+        "area; seeding lives inside sync_apm.py after path validation")
+
+
 # -- 4. update pins versions and skips latest dances ----------------------
 def test_update_respects_pinned_versions(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)

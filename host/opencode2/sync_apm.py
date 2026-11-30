@@ -321,13 +321,32 @@ def validate_receipt(
     _validate_receipt_snapshot(home, prior, servers)
 
 
-def preflight(home: Path) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
-    """Run all read-only Host V2 ownership, adapter, and SSOT checks."""
+def preflight(
+    home: Path, *, allow_missing_config: bool = False,
+) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
+    """Run the Host V2 ownership, adapter, and SSOT checks.
+
+    With ``allow_missing_config`` (the --apply writer) a validated fresh
+    machine is bootstrapped: the read-only path validation happens first, and
+    only then the missing private area is created and the missing live
+    config is treated as empty so the atomic writer deploys it. The
+    read-only --check keeps requiring an installed, non-symlinked area.
+    """
     validate_host_paths(home)
     private = home / PRIVATE_CONFIG_DIR
+    config_path = private / OPENCODE_JSON_FILE
+    if allow_missing_config and (not private.is_dir() or private.is_symlink()):
+        # check_chain rejected every symlink and V1 overlap above, so this
+        # leaf is either absent or absent under absent real directories.
+        private.mkdir(parents=True)
     if not private.is_dir() or private.is_symlink():
         stop("V2 private configuration directory is unsafe")
-    config = read_object(private / OPENCODE_JSON_FILE, root=private)
+    if config_path.exists() or config_path.is_symlink():
+        config = read_object(config_path, root=private)
+    elif allow_missing_config:
+        config = {}
+    else:
+        stop("missing or unsafe regular JSON file")
     mcp = config.get("mcp", {})
     if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
         stop("V2 MCP configuration is not an mcp.servers mapping")
@@ -450,7 +469,8 @@ def refresh_codegraph_mcp(home: Path) -> None:
 
 
 def apply(apm: str, home: Path) -> None:
-    config, mcp, old_servers, _, _, rendered, host_plugins = preflight(home)
+    config, mcp, old_servers, _, _, rendered, host_plugins = preflight(
+        home, allow_missing_config=True)
     private = home / PRIVATE_CONFIG_DIR
     config_path = private / OPENCODE_JSON_FILE
     state_path = private / APM_STATE_FILE

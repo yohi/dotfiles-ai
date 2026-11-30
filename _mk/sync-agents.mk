@@ -51,11 +51,8 @@ sync-apm-stage: ## (sync 内部) frozen APM stage install/compile → V2 live co
 		echo "❌ APM 版が固定版 ($(APM_VERSION)) と一致しません ($$(apm --version 2>/dev/null))。sync は暗黙更新しません。'make update-apm' を実行してください"; \
 		exit 1; \
 	fi
-	@mkdir -p "$(OPENCODE_CONFIG_DIR)"
-	@if [ ! -e "$(OPENCODE_MCP_CONFIG_PATH)" ] && [ ! -L "$(OPENCODE_MCP_CONFIG_PATH)" ]; then \
-		printf '{\n  "mcp": { "servers": {} }\n}\n' > "$(OPENCODE_MCP_CONFIG_PATH)" \
-		&& echo "🌱 V2 config seed を作成しました: $(OPENCODE_MCP_CONFIG_PATH)"; \
-	fi
+	@# V2 private area / config seed の作成は path validation 通過後の
+	@# sync_apm.py --apply 内に一本化 (検証前の Make 層書込みは廃止)。
 	@.venv/bin/python -B host/opencode2/sync_apm.py --apply
 
 sync-profiles: ## (sync 内部) 承認済み Host profile (OpenCode V2 / Codex) への配備

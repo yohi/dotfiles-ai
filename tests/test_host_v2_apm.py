@@ -523,6 +523,51 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertNotEqual(result.returncode,0)
         self.assertFalse((self.home/'.local').exists())
 
+    def test_check_still_requires_installed_area(self):
+        self.config.unlink()
+        self.config.parent.rmdir()
+        (self.home/'.config/opencode-v2').rmdir()
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertFalse((self.home/'.config/opencode-v2').exists(),
+                         'the read-only check must not create the private area')
+
+    def test_apply_deploys_first_managed_config_on_validated_fresh_area(self):
+        # The --apply writer owns first deployment: after the read-only path
+        # validation passes, a missing private area and live config are
+        # created atomically (0600) instead of being pre-seeded unvalidated.
+        self.config.unlink()
+        self.config.parent.rmdir()
+        (self.home/'.config/opencode-v2').rmdir()
+        result=self.run_cli('--apply')
+        self.assertEqual(result.returncode,0,result.stderr)
+        obj = json.loads(self.config.read_text())
+        self.assertTrue(obj['mcp']['servers']['example']['disabled'])
+        self.assertTrue(obj['mcp']['servers']['codegraph']['disabled'])
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(
+            (self.config.parent/'apm-host-sync-state.json').is_file())
+        for name in ['AGENTS.md', 'skills', 'commands']:
+            self.assertTrue((self.config.parent/name).is_symlink())
+        self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
+        # The bootstrapped area keeps the normal repeat-apply contract.
+        self.assertEqual(self.run_cli('--apply').returncode, 0)
+
+    def test_apply_rejects_symlinked_private_area_without_writes(self):
+        # The retired Make-layer seed wrote through redirected private roots
+        # before validation; the integrated writer must refuse instead.
+        self.config.unlink()
+        self.config.parent.rmdir()
+        private_root = self.home/'.config/opencode-v2'
+        private_root.rmdir()
+        outside = Path(self.tmp.name) / 'outside-config'
+        outside.mkdir()
+        private_root.symlink_to(outside, target_is_directory=True)
+        result=self.run_cli('--apply')
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertFalse((outside/'opencode').exists())
+
     def test_check_rejects_host_v2_config_root_redirect_to_v1(self):
         self.config.unlink()
         private_root=self.home/'.config/opencode-v2'
