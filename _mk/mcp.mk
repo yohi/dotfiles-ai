@@ -5,20 +5,10 @@ mcp: sync-mcp
 help-mcp: ## MCP の使い方を表示
 	$(call show-guide,$(REPO_ROOT)/_docs/guides/mcp.md)
 
-sync-mcp: sync-codex-apm-seed ## APMを使用してMCP設定を同期
-	@echo "🔄 Synchronizing MCP settings via APM..."
-	@if ! command -v semgrep &> /dev/null; then \
-		echo "[*] Installing semgrep via uv..."; \
-		uv tool install semgrep; \
-	fi
-	@if [ -f ".env" ]; then \
-		set -a && source .env && set +a && apm install --force; \
-	else \
-		apm install --force; \
-	fi
-	@$(MAKE) sync-opencode
-	@$(MAKE) sync-codex-mcp
-	@echo "[+] MCP synchronization complete."
+# v3 (F-005): 旧 sync-mcp (semgrep 自動 install / apm install --force /
+# legacy MCP generator) は廃止し、canonical sync への薄い委譲とする。MCP の
+# 展開は apm.yml SSOT の frozen リプレイ (stage + --target codex) が担う。
+sync-mcp: sync ## [互換] 旧 MCP 同期入口 → v3 canonical sync への薄い委譲
 
 sync-codex-mcp: ## Codex の MCP 設定を同期
 	@echo "🔄 Synchronizing Codex MCP settings..."

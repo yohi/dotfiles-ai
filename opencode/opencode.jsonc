@@ -1,0 +1,1542 @@
+// vim: ft=jsonc
+// dotfiles が所有する OpenCode V2 利用者設定 (tracked 資産)。
+// APM / MCP / model 層は apm.yml (SSOT) と host/opencode2/sync_apm.py の
+// canonical stage flow が単一 writer として配備する。このファイルは直接編集する。
+
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "sisyphus",
+  "shell": "bash",
+  "snapshot": true,
+
+  // --------------------------------------------------------------------------
+  // Agent - エージェント設定
+  // --------------------------------------------------------------------------
+  "agent": {
+    "title": {
+      "disable": true
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // [Plugin] - エコシステム設定
+    // [Plugin]
+  // --------------------------------------------------------------------------
+  "plugin": [
+    "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2",
+    "file://{env:HOME}/program/private/sibyl/dist/server.js",
+    "oh-my-openagent@4.19.4",
+    "@nick-vi/opencode-type-inject@latest",
+    "opencode-vibeguard@latest",
+    "@yohi/justice@6.0.0-rc.1",
+    "@yohi/akane@1.6.2",
+    "@yohi/chronos-gate@1.1.0",
+    "@yohi/cloudflare-ai-gateway-chatgpt@0.3.0",
+    "@yohi/herdr-opencode-child-panes@1.0.1"
+  ],
+  "disabled_providers": [],
+
+  // --------------------------------------------------------------------------
+  // Permission - 権限とガードレール
+  // --------------------------------------------------------------------------
+  "permission": {
+    "*": "ask",
+    "todowrite": "allow",
+    "read": "allow",
+    "edit": "allow",
+    "glob": "allow",
+    "grep": "allow",
+    "task": "allow",
+    "skill": "allow",
+    "lsp": "allow",
+    "webfetch": "allow",
+    "websearch": "allow",
+    "skillport_*": "allow",
+    "mcp_skillport_*": "allow",
+    "mcp__skillport__*": "allow",
+    "skillport_load_skill": "allow",
+    "nexus_*": "allow",
+    "mcp_nexus_*": "allow",
+    "chronos-graph_*": "allow",
+    "mcp_chronos-graph_*": "allow",
+    "external_directory": "ask",
+    "doom_loop": "ask",
+    "bash": {
+      "*": "ask",
+      "ls*": "allow",
+      "cat*": "allow",
+      "head*": "allow",
+      "tail*": "allow",
+      "less*": "allow",
+      "more*": "allow",
+      "wc*": "allow",
+      "cut*": "allow",
+      "sort*": "allow",
+      "uniq*": "allow",
+      "tr*": "allow",
+      "column*": "allow",
+      "tee*": "allow",
+      "xargs*": "allow",
+      "diff*": "allow",
+      "comm*": "allow",
+      "grep*": "allow",
+      "rg*": "allow",
+      "find*": "allow",
+      "fd*": "allow",
+      "tree*": "allow",
+      "stat*": "allow",
+      "file*": "allow",
+      "basename*": "allow",
+      "dirname*": "allow",
+      "realpath*": "allow",
+      "readlink*": "allow",
+      "du*": "allow",
+      "df*": "allow",
+      "curl*": "allow",
+      "pwd*": "allow",
+      "cd*": "allow",
+      "echo*": "allow",
+      "printf*": "allow",
+      "which*": "allow",
+      "whereis*": "allow",
+      "type*": "allow",
+      "id*": "allow",
+      "whoami*": "allow",
+      "uname*": "allow",
+      "hostname*": "allow",
+      "date*": "allow",
+      "env*": "allow",
+      "printenv*": "allow",
+      "ps*": "allow",
+      "lsof*": "allow",
+      "ss*": "allow",
+      "netstat*": "allow",
+      "sleep*": "allow",
+      "seq*": "allow",
+      "test*": "allow",
+      "jq*": "allow",
+      "yq*": "allow",
+      "sed*": "allow",
+      "awk*": "allow",
+      "tar*": "allow",
+      "zip*": "allow",
+      "unzip*": "allow",
+      "gzip*": "allow",
+      "gunzip*": "allow",
+      "mkdir*": "allow",
+      "touch*": "allow",
+      "cp*": "allow",
+      "mv*": "allow",
+      "ln*": "allow",
+      "make*": "allow",
+      "uv*": "allow",
+      "npm*": "allow",
+      "npx*": "allow",
+      "pnpm*": "allow",
+      "yarn*": "allow",
+      "bun*": "allow",
+      "node*": "allow",
+      "python*": "allow",
+      "python3*": "allow",
+      "pip*": "allow",
+      "pip3*": "allow",
+      "gh*": "allow",
+      "eslint*": "allow",
+      "devcontainer*": "allow",
+      "docker*": "allow",
+      "git status*": "allow",
+      "git log*": "allow",
+      "git diff*": "allow",
+      "git show*": "allow",
+      "git blame*": "allow",
+      "git ls-files*": "allow",
+      "git rev-parse*": "allow",
+      "git remote*": "allow",
+      "git tag*": "allow",
+      "git branch*": "allow",
+      "git fetch*": "allow",
+      "git stash*": "allow",
+      "git describe*": "allow",
+      "git shortlog*": "allow",
+      "git check-ignore*": "allow",
+      "git config --get*": "allow",
+      "git commit*": "allow",
+      "git checkout*": "allow",
+      "git merge*": "allow",
+      "git rebase*": "allow",
+      "git pull*": "allow",
+      "git add*": "allow",
+      "GIT_MASTER=1 git status*": "allow",
+      "GIT_MASTER=1 git diff*": "allow",
+      "GIT_MASTER=1 git log*": "allow",
+      "GIT_MASTER=1 git branch*": "allow",
+      "GIT_MASTER=1 git merge-base*": "allow",
+      "GIT_MASTER=1 git rev-parse*": "allow",
+      "git add .": "ask",
+      "git add -A*": "ask",
+      "git add --all*": "ask",
+      "git add :/*": "ask",
+      "git add -u*": "ask",
+      "git push*": "ask",
+      "git reset --hard*": "ask",
+      "git clean -fd*": "ask",
+      "git clean -xfd*": "ask",
+      "rm -rf*": "ask",
+      "rm -fr*": "ask",
+      "rm -r *": "ask",
+      "npm publish*": "ask",
+      "shutdown*": "ask",
+      "reboot*": "ask",
+      "halt*": "ask",
+      "poweroff*": "ask",
+      "bash _scripts/*": "ask",
+      "git push* master": "deny",
+      "git push* master *": "deny",
+      "dd *": "deny",
+      "mkfs*": "deny",
+      "shred*": "deny",
+      "sudo*": "deny",
+      "su *": "deny",
+      "doas*": "deny",
+      "curl* | sh": "deny",
+      "curl* | bash": "deny",
+      "curl*|sh": "deny",
+      "curl*|bash": "deny",
+      "wget* | sh": "deny",
+      "wget* | bash": "deny",
+      "wget*|sh": "deny",
+      "wget*|bash": "deny"
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // Compaction & Lifecycle
+  // --------------------------------------------------------------------------
+  "compaction": {
+    "auto": true,
+    "reserved": 15000,
+    "tail_turns": 3,
+    "prune": true
+  },
+
+  // --------------------------------------------------------------------------
+  // Tool Output - コンテキスト肥大化抑制
+  // --------------------------------------------------------------------------
+  "tool_output": {
+    "max_lines": 800,
+    "max_bytes": 24576
+  },
+  "share": "manual",
+
+  // --------------------------------------------------------------------------
+  // LSP - 言語サーバー設定
+  // --------------------------------------------------------------------------
+  "lsp": {
+    "typescript-language-server": {
+      "command": [
+        "typescript-language-server",
+        "--stdio"
+      ],
+      "extensions": [
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx"
+      ],
+      "initialization": {
+        "preferences": {
+          "includeInlayParameterNameHints": "all",
+          "includeInlayVariableTypeHints": true,
+          "includeInlayFunctionParameterTypeHints": true,
+          "disableSuggestions": false
+        },
+        "diagnostics": {
+          "ignoredCodes": [
+            6133
+          ]
+        }
+      }
+    },
+    "bash-language-server": {
+      "command": [
+        "bash-language-server",
+        "start"
+      ],
+      "extensions": [
+        ".sh"
+      ]
+    },
+    "pyright": {
+      "command": [
+        "pyright-langserver",
+        "--stdio"
+      ],
+      "extensions": [
+        ".py"
+      ],
+      "initialization": {
+        "python": {
+          "analysis": {
+            "typeCheckingMode": "strict",
+            "autoSearchPaths": true,
+            "useLibraryCodeForTypes": true
+          }
+        }
+      }
+    },
+    "markdownlint": {
+      "command": [
+        "npx",
+        "markdownlint-lsp",
+        "--stdio"
+      ],
+      "extensions": [
+        ".md"
+      ]
+    },
+    "mypy": {
+      "command": [
+        "mypy",
+        "--ignore-missing-imports",
+        "--follow-imports=silent",
+        "--strict"
+      ],
+      "extensions": [
+        ".py"
+      ]
+    },
+    "shellcheck": {
+      "command": [
+        "shellcheck",
+        "-f",
+        "gcc",
+        "--severity=style"
+      ],
+      "extensions": [
+        ".sh"
+      ]
+    },
+    "eslint": {
+      "command": [
+        "eslint",
+        "--format",
+        "stylish",
+        "--max-warnings",
+        "0"
+      ],
+      "extensions": [
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx"
+      ]
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // Instructions
+  // --------------------------------------------------------------------------
+  "instructions": [
+    "global-rules/AGENTS.global.md"
+  ],
+
+  // --------------------------------------------------------------------------
+  // Watcher
+  // --------------------------------------------------------------------------
+  "watcher": {
+    "ignore": [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/coverage/**",
+      "**/*.lock",
+      "**/.git/**",
+      "**/.superpowers/**",
+      "**/.sisyphus/**",
+      "**/.work/**",
+      "**/.worktrees/**",
+      "**/worktrees/**"
+    ]
+  },
+
+  // --------------------------------------------------------------------------
+  // Providers & Models
+  // --------------------------------------------------------------------------
+  "enabled_providers": [
+    "openai",
+    "cloudflare-ai-gateway",
+    "cloudflare-ai-gateway-custom",
+    "cloudflare-ai-gateway-octg",
+    "opencode",
+    "ollama-cloud",
+    "opencode-go",
+    "amazon-bedrock",
+    "google"
+  ],
+  "provider": {
+    "cloudflare-ai-gateway": {
+      "npm": "ai-gateway-provider",
+      "options": {
+        "accountId": "{env:OC_CF_ACCOUNT_ID}",
+        "gatewayId": "{env:OC_CF_GATEWAY_ID}",
+        "apiKey": "{env:OC_CF_API_TOKEN}"
+      },
+      "models": {
+        "openai/gpt-6-luna": {
+          "name": "GPT-6 Luna (OpenAI)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "max"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "openai/gpt-6.1-sol": {
+          "name": "GPT-6.1 Sol (OpenAI)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "medium"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "openai/gpt-6-sol": {
+          "name": "GPT-6 Sol (OpenAI)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "google-ai-studio/gemini-3.5-flash-lite": {
+          "name": "Gemini 3.5 Flash-Lite",
+          "variants": {
+            "default": {
+              "reasoningEffort": "low"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            }
+          }
+        },
+        "google-ai-studio/gemini-3.8-flash": {
+          "name": "Gemini 3.8 Flash",
+          "variants": {
+            "default": {
+              "reasoningEffort": "low"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            }
+          }
+        },
+        "google-ai-studio/gemini-3.1-pro": {
+          "name": "Gemini 3.1 Pro",
+          "variants": {
+            "default": {
+              "reasoningEffort": "low"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            }
+          }
+        }
+      }
+    },
+    "cloudflare-ai-gateway-custom": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Cloudflare AI Gateway (Custom)",
+      "options": {
+        "baseURL": "https://gateway.ai.cloudflare.com/v1/{env:OC_CF_ACCOUNT_ID}/{env:OC_CF_GATEWAY_ID}/compat",
+        "apiKey": "",
+        "headers": {
+          "Authorization": "",
+          "cf-aig-authorization": "Bearer {env:OC_CF_API_TOKEN}",
+          "cf-aig-collect-log-payload": "true",
+          "cf-aig-max-attempts": "1",
+          "cf-aig-skip-cache": "true"
+        }
+      },
+      "models": {
+        "custom-ollama-cloud/kimi-k2.6": {
+          "name": "Kimi K2.6 (Ollama Cloud)",
+          "variants": {
+            "default": {
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "thinking": {
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "none": {
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            }
+          }
+        },
+        "custom-ollama-cloud/kimi-k2.7-code": {
+          "name": "Kimi K2.7 Code (Ollama Cloud)"
+        },
+        "custom-ollama-cloud/kimi-k3": {
+          "name": "Kimi K3 (Ollama Cloud)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-ollama-cloud/glm-5.2": {
+          "name": "GLM 5.2 (Ollama Cloud)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-ollama-cloud/glm-5.3-flash": {
+          "name": "GLM 5.3 Flash (Ollama Cloud)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-ollama-cloud/glm-5.3": {
+          "name": "GLM 5.3 (Ollama Cloud)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-ollama-cloud/deepseek-v4.1-flash": {
+          "name": "DeepSeek V4.1 Flash (Ollama Cloud)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "low": {
+              "reasoningEffort": "low",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "high": {
+              "reasoningEffort": "high",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "max": {
+              "reasoningEffort": "max",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "none": {
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            }
+          }
+        },
+        "custom-opencode-go/kimi-k2.6": {
+          "name": "Kimi K2.6 (OpenCode Go)",
+          "variants": {
+            "default": {
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "thinking": {
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "none": {
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            }
+          }
+        },
+        "custom-opencode-go/kimi-k2.7-code": {
+          "name": "Kimi K2.7 Code (OpenCode Go)"
+        },
+        "custom-opencode-go/kimi-k3": {
+          "name": "Kimi K3 (OpenCode Go)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-opencode-go/glm-5.2": {
+          "name": "GLM 5.2 (OpenCode Go)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-opencode-go/glm-5.3-flash": {
+          "name": "GLM 5.3 Flash (OpenCode Go)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-opencode-go/glm-5.3": {
+          "name": "GLM 5.3 (OpenCode Go)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-opencode-go/deepseek-v4.1-flash": {
+          "name": "DeepSeek V4.1 Flash (OpenCode Go)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "low": {
+              "reasoningEffort": "low",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "high": {
+              "reasoningEffort": "high",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "max": {
+              "reasoningEffort": "max",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "none": {
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            }
+          }
+        },
+        "custom-command-code/moonshotai/kimi-k2.6": {
+          "name": "Kimi K2.6 (CommandCode)",
+          "variants": {
+            "default": {
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "thinking": {
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "none": {
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            }
+          }
+        },
+        "custom-command-code/moonshotai/kimi-k2.7-code": {
+          "name": "Kimi K2.7 Code (CommandCode)"
+        },
+        "custom-command-code/moonshotai/kimi-k3": {
+          "name": "Kimi K3 (CommandCode)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-command-code/zai-org/glm-5.2": {
+          "name": "GLM 5.2 (CommandCode)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-command-code/z-ai/glm-5.3-flash": {
+          "name": "GLM 5.3 Flash (CommandCode)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-command-code/zai-org/glm-5.3": {
+          "name": "GLM 5.3 (CommandCode)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "custom-command-code/deepseek/deepseek-v4.1-flash": {
+          "name": "DeepSeek V4.1 Flash (CommandCode)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "low": {
+              "reasoningEffort": "low",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "high": {
+              "reasoningEffort": "high",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "max": {
+              "reasoningEffort": "max",
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "none": {
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            }
+          }
+        },
+        "custom-sakura-ai/preview/Kimi-K2.6": {
+          "name": "Kimi K2.6 (Sakura AI Engine)",
+          "variants": {
+            "default": {
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "thinking": {
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            },
+            "none": {
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            }
+          }
+        },
+        "custom-sakura-ai/preview/Kimi-K2.7-Code": {
+          "name": "Kimi K2.7 Code (Sakura AI Engine)"
+        }
+      }
+    },
+    "cloudflare-ai-gateway-dynamic": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Cloudflare AI Gateway (Dynamic)",
+      "options": {
+        "baseURL": "https://gateway.ai.cloudflare.com/v1/{env:OC_CF_ACCOUNT_ID}/{env:OC_CF_GATEWAY_ID}/compat",
+        "apiKey": "",
+        "headers": {
+          "Authorization": "",
+          "cf-aig-authorization": "Bearer {env:OC_CF_API_TOKEN}",
+          "cf-aig-collect-log-payload": "true",
+          "cf-aig-max-attempts": "1",
+          "cf-aig-skip-cache": "true"
+        }
+      },
+      "models": {
+        "dynamic/kimi-k2.7-code": {
+          "name": "Kimi K2.7 Code"
+        },
+        "dynamic/kimi-k3": {
+          "name": "Kimi K3",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "dynamic/glm-5.2": {
+          "name": "GLM 5.2",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "dynamic/glm-5.3-flash": {
+          "name": "GLM 5.3 Flash",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "dynamic/gemini-3.1-pro": {
+          "name": "Gemini 3.1 Pro",
+          "variants": {
+            "default": {
+              "reasoningEffort": "low"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            }
+          }
+        },
+        "dynamic/gemini-3.5-flash-lite": {
+          "name": "Gemini 3.5 Flash Lite",
+          "variants": {
+            "default": {
+              "reasoningEffort": "low"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            }
+          }
+        },
+        "dynamic/gemini-3.7-flash": {
+          "name": "Gemini 3.7 Flash",
+          "variants": {
+            "default": {
+              "reasoningEffort": "low"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            }
+          }
+        },
+        "dynamic/gemini-3.8-flash": {
+          "name": "Gemini 3.8 Flash",
+          "variants": {
+            "default": {
+              "reasoningEffort": "low"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            }
+          }
+        }
+      }
+    },
+    "cloudflare-ai-gateway-octg": {
+      "npm": "@ai-sdk/openai",
+      "name": "Cloudflare AI Gateway (OCTG)",
+      "options": {
+        "apiKey": "cloudflare-custom-provider",
+        "baseURL": "https://gateway.ai.cloudflare.com/v1/{env:OCTG_CF_ACCOUNT_ID}/{env:OCTG_CF_GATEWAY_ID}/custom-octg/v1",
+        "headers": {
+          "Authorization": "",
+          "cf-aig-authorization": "Bearer {env:OCTG_CF_API_TOKEN}",
+          "cf-aig-collect-log-payload": "true",
+          "cf-aig-max-attempts": "1",
+          "cf-aig-skip-cache": "true"
+        }
+      },
+      "models": {
+        "gpt-5.6-luna": {
+          "name": "GPT-5.6 Luna (OCTG)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "max"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "gpt-5.6-terra": {
+          "name": "GPT-5.6 Terra (OCTG)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "gpt-5.6-sol": {
+          "name": "GPT-5.6 Sol (OCTG)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "gpt-6-luna": {
+          "name": "GPT-6 Luna (OCTG)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "max"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "gpt-6-sol": {
+          "name": "GPT-6 Sol (OCTG)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        },
+        "gpt-6-astra": {
+          "name": "GPT-6 Astra (OCTG)",
+          "variants": {
+            "default": {
+              "reasoningEffort": "high"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            }
+          }
+        }
+      }
+    },
+    "openai": {
+      "whitelist": [
+        "gpt-6-luna",
+        "gpt-6.1-sol",
+        "gpt-6-sol"
+      ]
+    },
+    "opencode": {
+      "whitelist": [
+        "glm-5.3-flash-free",
+        "deepseek-v4.1-flash-free",
+        "minimax-m3.1-flash-free",
+        "longcat-2.5-preview-free"
+      ]
+    },
+    "amazon-bedrock": {
+      "whitelist": [
+        "global.anthropic.claude-fable-5-1",
+        "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "global.anthropic.claude-opus-5-5",
+        "global.anthropic.claude-sonnet-5-5",
+        "openai.gpt-5.4",
+        "openai.gpt-5.5",
+        "openai.gpt-5.6-luna",
+        "openai.gpt-5.6-sol",
+        "openai.gpt-5.6-terra",
+        "openai.gpt-oss-120b",
+        "openai.gpt-oss-120b-1:0",
+        "openai.gpt-oss-20b",
+        "openai.gpt-oss-20b-1:0",
+        "openai.gpt-oss-safeguard-120b",
+        "openai.gpt-oss-safeguard-20b"
+      ]
+    },
+    "google": {
+      "whitelist": [
+        "gemini-3.1-pro-preview",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite"
+      ]
+    },
+    "opencode-go": {
+      "whitelist": [
+        "kimi-k2.7-code",
+        "kimi-k3",
+        "glm-5.3-flash",
+        "deepseek-v4.1-flash",
+        "longcat-2.5-preview-free",
+        "minimax-m3.1-flash-free",
+        "beam-free"
+      ]
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // Experimental
+  // --------------------------------------------------------------------------
+  "experimental": {
+    "batch_tool": true,
+    "openTelemetry": true,
+    "continue_loop_on_deny": false,
+    "mcp_timeout": 120000,
+    "watchdog": {
+      "enabled": true,
+      "stage1Ms": 180000,
+      "stage2Ms": 180000,
+      "maxPings": 1,
+      "tmux": {
+        "highlightWindow": true
+      }
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // [MCP] - サーバー設定
+    // [MCP]
+  // --------------------------------------------------------------------------
+  "mcp": {
+    "cf-mcp-portal": {
+      "type": "remote",
+      "url": "https://mcp.y-ohi.com/mcp",
+      "enabled": true
+    },
+    "cf-mcp-portal-personal": {
+      "type": "remote",
+      "url": "https://personal.mcp.y-ohi.com/mcp",
+      "enabled": true
+    },
+    "cf-mcp-portal-work": {
+      "type": "remote",
+      "url": "https://work.mcp.y-ohi.com/mcp",
+      "enabled": true
+    },
+    "aws-mcp": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "uvx",
+        "mcp-proxy-for-aws-cli==1.7.0",
+        "https://aws-mcp.ap-northeast-1.api.aws/mcp",
+        "--service",
+        "aws-mcp",
+        "--region",
+        "ap-northeast-1",
+        "--metadata",
+        "AWS_REGION=ap-northeast-1",
+        "--profile",
+        "aws-mcp-readonly",
+        "--retries",
+        "0",
+        "--log-level",
+        "ERROR"
+      ],
+      "environment": {
+        "AWS_MCP_PROXY_PROFILES": "aws-mcp-readonly",
+        "AWS_REGION": "ap-northeast-1",
+        "AWS_DEFAULT_REGION": "ap-northeast-1"
+      },
+      "timeout": 120000
+    },
+    "codegraph": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "codegraph",
+        "serve",
+        "--mcp"
+      ]
+    },
+    "filesystem": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "{env:PWD}"
+      ],
+      "timeout": 60000
+    },
+    "semgrep": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "uvx",
+        "--python",
+        "3.13",
+        "semgrep-mcp",
+        "-t",
+        "stdio",
+        "--semgrep-path",
+        "{env:HOME}/.local/bin/semgrep"
+      ],
+      "environment": {
+        "SEMGREP_APP_TOKEN": "{env:SEMGREP_APP_TOKEN}"
+      },
+      "timeout": 60000
+    },
+    "skillport": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "uvx",
+        "skillport-mcp"
+      ],
+      "environment": {
+        "SKILLPORT_SKILLS_DIR": "{env:SKILLPORT_SKILLS_DIR:-.agents/skills}"
+      },
+      "timeout": 60000
+    },
+    "nexus": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "npx",
+        "-y",
+        "@yohi/nexus@2.10.1",
+        "http-bridge"
+      ],
+      "environment": {
+        "LOG_LEVEL": "ERROR",
+        "GITHUB_TOKEN": "{env:GITHUB_TOKEN}",
+        "NEXUS_WATCHER_IGNORE_PATHS": "node_modules,opencode/node_modules,.opencode/node_modules,oss/apm/node_modules,oss/apm/docs/node_modules,.git,.nexus,.codegraph,.justice,.omo,.sisyphus,.superpowers,dist,gemini,agent-skills,apm_modules,.agents,.opencode,.gemini,.claude,.codex,.vscode,.devcontainer,oss,codex/.tmp,.worktrees,.venv,target,.mypy_cache,.ruff_cache,build,.serena,.cache,.wrangler,.terraform,.playwright-cli,.eslintcache,.coverage,coverage.xml,*.tsbuildinfo,__pycache__,*.db,*.sqlite,*.log",
+        "CHOKIDAR_USEPOLLING": "false",
+        "CHOKIDAR_INTERVAL": "2000",
+        "NO_PROXY": "127.0.0.1,localhost"
+      },
+      "timeout": 60000
+    },
+    "chronos-graph": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "uvx",
+        "--from",
+        "context-store-mcp[all] @ https://github.com/yohi/chronos-graph/archive/refs/tags/v3.2.1.tar.gz",
+        "context-store"
+      ],
+      "environment": {
+        "STORAGE_BACKEND": "{env:STORAGE_BACKEND}",
+        "GRAPH_ENABLED": "{env:GRAPH_ENABLED}",
+        "POSTGRES_HOST": "{env:POSTGRES_HOST}",
+        "POSTGRES_PORT": "{env:POSTGRES_PORT}",
+        "POSTGRES_DB": "{env:POSTGRES_DB}",
+        "POSTGRES_USER": "{env:POSTGRES_USER}",
+        "POSTGRES_PASSWORD": "{env:POSTGRES_PASSWORD}",
+        "POSTGRES_SSL": "{env:POSTGRES_SSL}",
+        "NEO4J_URI": "{env:NEO4J_URI}",
+        "NEO4J_USER": "{env:NEO4J_USER}",
+        "NEO4J_PASSWORD": "{env:NEO4J_PASSWORD}",
+        "CACHE_BACKEND": "{env:CACHE_BACKEND}",
+        "REDIS_URL": "{env:REDIS_URL}",
+        "REDIS_SSL": "{env:REDIS_SSL}",
+        "EMBEDDING_PROVIDER": "{env:EMBEDDING_PROVIDER}",
+        "LOCAL_MODEL_NAME": "{env:LOCAL_MODEL_NAME}",
+        "EMBEDDING_DIMENSION": "{env:EMBEDDING_DIMENSION}",
+        "SIMILARITY_THRESHOLD": "{env:SIMILARITY_THRESHOLD}",
+        "DEDUP_THRESHOLD": "{env:DEDUP_THRESHOLD}",
+        "DEFAULT_TOP_K": "{env:DEFAULT_TOP_K}",
+        "DECAY_HALF_LIFE_DAYS": "{env:DECAY_HALF_LIFE_DAYS}",
+        "ARCHIVE_THRESHOLD": "{env:ARCHIVE_THRESHOLD}",
+        "PURGE_RETENTION_DAYS": "{env:PURGE_RETENTION_DAYS}",
+        "DASHBOARD_HOST": "{env:DASHBOARD_HOST}",
+        "DASHBOARD_PORT": "{env:DASHBOARD_PORT}"
+      },
+      "timeout": 120000
+    }
+  }
+}

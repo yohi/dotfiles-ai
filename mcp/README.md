@@ -49,25 +49,27 @@ Do not edit generated `opencode.json(c)` files. The client configuration does
 | `cf-mcp-portal-work` | `https://work.mcp.y-ohi.com/mcp` | Work account data |
 
 **Migration safety hold:** The existing Default Portal still contains
-personal/account-bound upstream MCP servers. It is **disabled by default** by
-`_scripts/opencode-wrapper.sh` for **both** OpenCode profiles. Before enabling
-Default, curate it in the Cloudflare dashboard to contain only authorized,
-non-confidential, shared tools; verify the Access policy, upstream identities,
-and tool allowlist. Once confirmed, launch the wrapper with
-`CF_MCP_DEFAULT_ENABLED=1`. Do not use that switch prematurely.
+personal/account-bound upstream MCP servers. The former profile-aware
+launcher (`_scripts/opencode-wrapper.sh`) has been **removed in v3**; the
+protection is now declarative: the OpenCode V2 SSOT
+(`apm.yml` `x-opencode.common.forced_disabled_mcp`) keeps the Default
+Portal forced-disabled, and the APM Host V2 sync deploys every imported
+MCP server as `disabled: true`. Before enabling Default, curate it in
+the Cloudflare dashboard to contain only authorized, non-confidential,
+shared tools; verify the Access policy, upstream identities, and tool
+allowlist; then enable it explicitly in the V2 user config only
+(`~/.config/opencode-v2/opencode/opencode.json`) — the next V2 sync
+re-applies the SSOT-disabled state unless the SSOT says otherwise.
 
-`opencode personal` (wrapper) enables Personal and disables Work.
-`opencode work` enables Work and disables Personal. Common stays disabled
-until explicitly enabled. The wrapper merges its `mcp.<id>.enabled` overrides
-into any existing `OPENCODE_CONFIG_CONTENT`, preserving unrelated settings;
-invalid JSON stops startup. **Launching the raw `opencode` binary bypasses
-this profile selection.** The wrapper is a usability feature, not an
-authorization boundary. Restrict each Portal with Cloudflare Access and
-least-privilege upstream credentials.
+There is **no runtime profile switch anymore**: Personal/Work scoping is
+a configuration decision recorded in the V2 user config only. The
+generated settings are not an authorization boundary. Restrict each
+Portal with Cloudflare Access and least-privilege upstream credentials.
 
 APM exports all three Portal definitions to other configured clients as well
-(including Codex and Claude Code). Their connections are NOT profile-gated by
-this OpenCode wrapper. Do not apply the three-scope mapping to other clients
+(including Codex and Claude Code). Their connections are NOT scoped by the
+V2 forced-disabled rule above. Do not apply the three-scope mapping to other
+clients
 until their own enablement/routing and Cloudflare Access restrictions have been
 verified; never rely on a descriptive Portal name to separate credentials.
 
@@ -75,7 +77,7 @@ Portal Code Mode is currently `enforced` in Cloudflare. The above URLs omit
 `?codemode=search_and_execute` in preparation for manually switching each
 Portal to `opt_in`; while `enforced` is configured, the Portal remains in
 Code Mode regardless of the URL. Once changed, plain `/mcp` exposes direct
-tools for OpenCode V1 discovery. If Code Mode is intentionally required, append
+tools for every configured client. If Code Mode is intentionally required, append
 `?codemode=search_and_execute` for that client only. Do not stack Code Mode
 on an upstream that itself requires a nested Code Mode search.
 
@@ -86,7 +88,7 @@ operations on the separately authenticated STS/SigV4 path.
 
 ---
 
-### Cloudflare公式 Agent Setup（OpenCode V1 / APM）
+### Cloudflare公式 Agent Setup（APM）
 
 Cloudflareの公式セットアップ手順は
 [agent-setup/prompt.md](https://developers.cloudflare.com/agent-setup/prompt.md)
@@ -203,9 +205,9 @@ AWS接続、ロール引受け成功、実効的なNo-Writeはいずれも未検
   - `make sync-mcp` は `apm.yml` の `targets:` にあるOpenCode、Codexを一括で更新します。
   - APMプロジェクト出力はOpenCodeの `opencode.json`、Codexの
     `.codex/config.toml`、Antigravity CLIの `.agents/mcp_config.json` です。
-  - `opencode/opencode.jsonc` は同じ `apm.yml` から生成されるOpenCode用の
-    全体設定です。環境変数プレースホルダーは、リンク前にOpenCodeの記法へ
-    正規化されます。
+  - `opencode/opencode.jsonc` は tracked の利用者設定資産（所有者編集）で、
+    `apm.yml` からは生成しません。OpenCode V2 の生成・配備は
+    `host/opencode2/sync_apm.py`（単一 writer）が APM snapshot 経由で実施します。
 - **Claude Code のユーザースコープ**:
   - `setup-claude` は `~/.apm/apm.yml` がなければリポジトリの `apm.yml` へ
     リンクし、`apm install --global --only mcp --target claude` を実行します。
@@ -215,8 +217,9 @@ AWS接続、ロール引受け成功、実効的なNo-Writeはいずれも未検
     シンボリックリンクの場合は同期を停止します。
   - 別のユーザースコープAPM manifestが存在する場合は、上書きせず停止します。
 - **グローバル設定への接続**:
-  - OpenCodeはAPMプロジェクト出力 `opencode.json` を
-    `~/.config/opencode/opencode.json` からシンボリックリンクで参照します。
+  - OpenCode V2 は APM stage → snapshot 経由で `host/opencode2/sync_apm.py`
+    が `~/.config/opencode-v2/opencode/opencode.json` を直接管理します
+    （リポジトリルートに `opencode.json` は生成しません）。
   - Codexは `.codex/config.toml` を `~/.codex/config.toml` へリンクします。
     初回生成時は既存のグローバルCodex設定を土台として使い、通常ファイルは
     リンク前にバックアップします。
@@ -244,7 +247,7 @@ Cloudflare MCP PortalのStreamable HTTP URLへ集約します。
 | **Claude Code** | ◎ | **`command` / `url`** | `~/.claude.json` または `$CLAUDE_CONFIG_DIR/.claude.json` | JSON |
 | **Cursor** | 〇 | **`command` / `url`** | `.cursor/mcp.json` | JSON |
 | **VSCode** | 〇 | **`url`** | `ide/vscode/settings.json` | JSON |
-| **OpenCode** | 〇 | `command` / `url` | `opencode.json` → `~/.config/opencode/opencode.json` | JSON |
+| **OpenCode V2** | 〇 | `command` / `url` | `~/.config/opencode-v2/opencode/opencode.json`（`sync_apm.py` 単一 writer） | JSON |
 | **Codex CLI** | 〇 | **`command` / `url`** | `.codex/config.toml` → `~/.codex/config.toml` | TOML |
 
 ### 特筆すべき設定仕様

@@ -1,21 +1,35 @@
 """Offline tests for the opt-in Host OpenCode V1/V2 coexistence."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "host/opencode2/opencode2"
+HELPER = ROOT / "host/opencode2/path_safety.py"
 INSTALLER = ROOT / "host/opencode2/install.sh"
+
+# Previous (2.3.2, bfd3d74) managed generation, extracted byte-exact from the
+# git history. The digests must stay equal to the fingerprints embedded in
+# install.sh; HostLegacyMigrationTests.test_legacy_fixtures_match_the_
+# installer_fingerprints guards against drift between the two files.
+LEGACY_FIXTURE_DIR = ROOT / "tests/fixtures/opencode2-legacy-2.3.2"
+LEGACY_LAUNCHER = LEGACY_FIXTURE_DIR / "opencode2"
+LEGACY_HELPER = LEGACY_FIXTURE_DIR / "path_safety.py"
+LEGACY_LAUNCHER_SHA256 = "b2237c699d39dc55b126c29112d3809061062e652903a487ea69cca9945316ef"
+LEGACY_HELPER_SHA256 = "4d0f07a5f88b596ff574627828e1ca50e6505347927d62793eabf437e3493701"
+
 
 FAKE_CLI = '''#!/usr/bin/env python3
 import json, os, sys
 if sys.argv[1:] == ["--version"]:
-    print("opencode v2.3.2")
+    print("opencode v2.4.2")
 else:
     keys = ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
         "OPENCODE_DB", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT",
@@ -35,6 +49,12 @@ cp "$FAKE_CLI_SOURCE" "$prefix/node_modules/.bin/opencode"
 chmod 755 "$prefix/node_modules/.bin/opencode"
 '''
 
+# The untouched 2.3.2 CLI keeps serving the preserved legacy launcher.
+FAKE_LEGACY_CLI = '''#!/usr/bin/env python3
+import json, sys
+print(json.dumps({"args": sys.argv[1:], "cli": "2.3.2"}))
+'''
+
 
 class HostOpenCode2Tests(unittest.TestCase):
     def setUp(self) -> None:
@@ -42,11 +62,12 @@ class HostOpenCode2Tests(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.home = Path(self.dir.name) / "home"
         self.home.mkdir()
-        self.bin = self.home / ".local/opt/opencode-v2-2.3.2/node_modules/.bin/opencode"
+        self.bin = self.home / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode"
         self.fake = Path(self.dir.name) / "fake-opencode"
         self.fake.write_text(FAKE_CLI)
         self.fake.chmod(0o755)
-        self.env = {**os.environ, "HOME": str(self.home), "FAKE_CLI_SOURCE": str(self.fake)}
+        self.env = {**os.environ, "HOME": str(self.home), "FAKE_CLI_SOURCE": str(self.fake),
+                    "OPENCODE_V2_VERSION": "2.4.2"}
 
     def _cli(self) -> None:
         self.bin.parent.mkdir(parents=True, exist_ok=True)
@@ -64,7 +85,7 @@ class HostOpenCode2Tests(unittest.TestCase):
     def test_check_does_not_write(self) -> None:
         result = self._run(INSTALLER, "--check")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("@opencode/cli@2.3.2", result.stdout)
+        self.assertIn("@opencode/cli@2.4.2", result.stdout)
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_launcher_isolates_xdg_and_overrides_and_preserves_args(self) -> None:
@@ -120,16 +141,16 @@ class HostOpenCode2Tests(unittest.TestCase):
 
     def test_wrong_version_stops_before_installing_launcher(self) -> None:
         self._mock_npm()
-        self.fake.write_text(FAKE_CLI.replace("opencode v2.3.2", "opencode v2.3.3"))
+        self.fake.write_text(FAKE_CLI.replace("opencode v2.4.2", "opencode v2.4.3"))
         result = self._run(INSTALLER, "--install")
         self.assertEqual(result.returncode, 69, result.stderr)
-        self.assertIn("opencode\\ v2.3.3", result.stderr)
+        self.assertIn("opencode\\ v2.4.3", result.stderr)
         self.assertFalse(self.bin.exists())
         self.assertFalse((self.home / ".local/bin/opencode2").exists())
 
     def test_existing_bare_version_is_accepted(self) -> None:
         self._cli()
-        self.bin.write_text(FAKE_CLI.replace("opencode v2.3.2", "2.3.2"))
+        self.bin.write_text(FAKE_CLI.replace("opencode v2.4.2", "2.4.2"))
         self._mock_npm()
         result = self._run(INSTALLER, "--install")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -245,6 +266,175 @@ class HostOpenCode2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)
         self.assertEqual(output["args"], ["--standalone", "--version"])
+
+
+class HostLegacyMigrationTests(unittest.TestCase):
+    """A managed 2.3.2 installation (bfd3d74) must migrate instead of being refused.
+
+    The previous generation's compatibility-name commands (opencode2,
+    opencode2-path-safety.py) are preserved byte-exact; the pinned generation
+    deploys beside them under the standard names (opencode, path_safety.py).
+    """
+
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.home = Path(self.dir.name) / "home"
+        self.home.mkdir()
+        self.bin = self.home / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode"
+        self.legacy_bin = self.home / ".local/opt/opencode-v2-2.3.2/node_modules/.bin/opencode"
+        self.fake = Path(self.dir.name) / "fake-opencode"
+        self.fake.write_text(FAKE_CLI)
+        self.fake.chmod(0o755)
+        self.env = {**os.environ, "HOME": str(self.home), "FAKE_CLI_SOURCE": str(self.fake),
+                    "OPENCODE_V2_VERSION": "2.4.2"}
+
+    def _run(self, script: Path, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["bash", str(script), *args],
+            text=True, capture_output=True,
+            cwd=ROOT, env=self.env,
+            check=False,
+        )
+
+    def _mock_npm(self) -> None:
+        mock_bin = Path(self.dir.name) / "mockbin"
+        mock_bin.mkdir(exist_ok=True)
+        npm = mock_bin / "npm"
+        npm.write_text(MOCK_NPM)
+        npm.chmod(0o755)
+        self.env["PATH"] = f"{mock_bin}:{os.environ.get('PATH', '')}"
+
+    def _seed_legacy(self) -> None:
+        """Recreate the environment the 2.3.2 installer left behind."""
+        launcher = self.home / ".local/bin/opencode2"
+        launcher.parent.mkdir(parents=True, exist_ok=True)
+        launcher.write_bytes(LEGACY_LAUNCHER.read_bytes())
+        launcher.chmod(0o755)
+        helper = self.home / ".local/bin/opencode2-path-safety.py"
+        helper.write_bytes(LEGACY_HELPER.read_bytes())
+        helper.chmod(0o644)
+        self.legacy_bin.parent.mkdir(parents=True, exist_ok=True)
+        self.legacy_bin.write_text(FAKE_LEGACY_CLI)
+        self.legacy_bin.chmod(0o755)
+        config = self.home / ".config/opencode-v2/opencode/opencode.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text('{"legacy-sentinel": true}')
+        v1_config = self.home / ".config/opencode/opencode.json"
+        v1_config.parent.mkdir(parents=True, exist_ok=True)
+        v1_config.write_text("V1-sentinel")
+
+    def _assert_legacy_untouched(self) -> None:
+        launcher = self.home / ".local/bin/opencode2"
+        self.assertEqual(launcher.read_bytes(), LEGACY_LAUNCHER.read_bytes())
+        self.assertEqual(launcher.stat().st_mode & 0o777, 0o755)
+        helper = self.home / ".local/bin/opencode2-path-safety.py"
+        self.assertEqual(helper.read_bytes(), LEGACY_HELPER.read_bytes())
+        self.assertEqual(helper.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(self.legacy_bin.read_text(), FAKE_LEGACY_CLI)
+        self.assertEqual(
+            (self.home / ".config/opencode-v2/opencode/opencode.json").read_text(),
+            '{"legacy-sentinel": true}')
+        self.assertEqual(
+            (self.home / ".config/opencode/opencode.json").read_text(), "V1-sentinel")
+
+    def _assert_nothing_deployed(self) -> None:
+        self.assertFalse((self.home / ".local/bin/opencode").exists())
+        self.assertFalse((self.home / ".local/bin/path_safety.py").exists())
+        self.assertFalse(self.bin.exists())
+
+    def test_legacy_environment_migrates_and_preserves_previous_generation(self) -> None:
+        self._mock_npm()
+        self._seed_legacy()
+        for _ in range(2):
+            result = self._run(INSTALLER, "--install")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self._assert_legacy_untouched()
+            self.assertIn("preserved", result.stdout)
+        # The pinned generation ships under the standard names only.
+        standard_launcher = self.home / ".local/bin/opencode"
+        self.assertEqual(standard_launcher.read_bytes(), LAUNCHER.read_bytes())
+        self.assertEqual(standard_launcher.stat().st_mode & 0o777, 0o755)
+        standard_helper = self.home / ".local/bin/path_safety.py"
+        self.assertEqual(standard_helper.read_bytes(), HELPER.read_bytes())
+        self.assertEqual(standard_helper.stat().st_mode & 0o777, 0o644)
+        self.assertTrue(self.bin.exists())
+        # The preserved legacy commands still serve the untouched 2.3.2 prefix.
+        result = self._run(self.home / ".local/bin/opencode2", "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"args": ["--standalone", "--version"], "cli": "2.3.2"})
+        # The standard launcher serves the freshly installed 2.4.2 prefix.
+        result = self._run(standard_launcher, "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["args"], ["--standalone", "--version"])
+
+    def test_legacy_check_reports_targets_without_writes(self) -> None:
+        self._seed_legacy()
+        result = self._run(INSTALLER, "--check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self._assert_legacy_untouched()
+        self._assert_nothing_deployed()
+
+    def test_corrupted_legacy_commands_are_refused(self) -> None:
+        self._mock_npm()
+        self._seed_legacy()
+        launcher = self.home / ".local/bin/opencode2"
+        launcher.write_bytes(LEGACY_LAUNCHER.read_bytes() + b"# tampered\n")
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self._assert_nothing_deployed()
+        launcher.write_bytes(LEGACY_LAUNCHER.read_bytes())
+        helper = self.home / ".local/bin/opencode2-path-safety.py"
+        helper.write_bytes(LEGACY_HELPER.read_bytes() + b"# tampered\n")
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self._assert_nothing_deployed()
+
+    def test_symlinked_legacy_command_is_refused(self) -> None:
+        self._mock_npm()
+        self._seed_legacy()
+        launcher = self.home / ".local/bin/opencode2"
+        launcher.unlink()
+        launcher.symlink_to(LEGACY_LAUNCHER)
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self._assert_nothing_deployed()
+
+    def test_previous_generation_content_at_a_standard_name_is_refused(self) -> None:
+        self._mock_npm()
+        self._seed_legacy()
+        standard_launcher = self.home / ".local/bin/opencode"
+        standard_launcher.write_bytes(LEGACY_LAUNCHER.read_bytes())
+        standard_launcher.chmod(0o755)
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self.assertEqual(standard_launcher.read_bytes(), LEGACY_LAUNCHER.read_bytes())
+        self.assertFalse((self.home / ".local/bin/path_safety.py").exists())
+        self.assertFalse(self.bin.exists())
+        standard_launcher.unlink()
+        standard_helper = self.home / ".local/bin/path_safety.py"
+        standard_helper.write_bytes(LEGACY_HELPER.read_bytes())
+        standard_helper.chmod(0o644)
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self.assertEqual(standard_helper.read_bytes(), LEGACY_HELPER.read_bytes())
+        self.assertFalse((self.home / ".local/bin/opencode").exists())
+        self.assertFalse(self.bin.exists())
+        self._assert_legacy_untouched()
+
+    def test_legacy_fixtures_match_the_installer_fingerprints(self) -> None:
+        source = INSTALLER.read_text()
+        for name, fixture, digest in (
+            ("legacy_launcher_digest", LEGACY_LAUNCHER, LEGACY_LAUNCHER_SHA256),
+            ("legacy_helper_digest", LEGACY_HELPER, LEGACY_HELPER_SHA256),
+        ):
+            with self.subTest(name=name):
+                match = re.search(rf"{name}='([0-9a-f]{{64}})'", source)
+                assert match is not None, f"{name} fingerprint missing from install.sh"
+                self.assertEqual(match.group(1), digest)
+                self.assertEqual(hashlib.sha256(fixture.read_bytes()).hexdigest(), digest)
 
 
 if __name__ == "__main__":

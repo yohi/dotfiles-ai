@@ -1,31 +1,29 @@
-# OpenCode (oh-my-opencode) 使用ガイド
+# OpenCode (v3) 使用ガイド
 
-🚀 OpenCode (oh-my-opencode) のセットアップが完了しました！
+`make setup` / `make install-opencode` により、OpenCode V2 (固定版
+`@opencode/cli@2.4.2`) がホームディレクトリへ導入されます。
 
-## 📦 使用方法:
-ターミナルから `opencode` コマンドを実行します。
+## 📂 設定ファイル (v3)
 
-## 📋 利用可能なコマンド例:
-- `opencode -p 1`                - 特定のパターン (1-5) を選択して実行
-- `opencode -s`                  - 各種設定の同期
-- `opencode -v`                  - バージョン確認
+- **利用者設定**: `opencode/opencode.jsonc` (tracked 資産・所有者編集)
+  → `~/.config/opencode-v2/opencode/opencode.jsonc`
+- **APM 生成設定**: `~/.config/opencode-v2/opencode/opencode.json`
+  (`host/opencode2/sync_apm.py` 単一 writer が管理。手動変更があると次回同期は停止し、上書きしません)
+- **プライベートデータ**: `~/.local/share/opencode-v2/opencode`
+- **AGENTS / skills / commands**: APM snapshot アダプタ
+  (`~/.config/opencode-v2/opencode/` 配下に symlink)
 
-## 🔧 oh-my-opencode 特有の機能:
-- `omo-profiles`                  - プロファイルの切り替え
-- `omo-status`                    - 全コンポーネントの状態確認
-- `omo-sync`                      - 設定の同期
+## 🔄 SSOT と同期
 
-## 📂 設定ファイル:
-- **設定**: `~/.config/opencode/opencode.jsonc`
-- **oh-my-config**: `~/.config/opencode/oh-my-opencode.jsonc`
-- **AGENTS**: `~/.config/opencode/AGENTS.md`
-- **docs**: `~/.config/opencode/docs`
+- OpenCode V2 の SSOT は `apm.yml` (`x-opencode` ブロック) と
+  `apm.lock.yaml` (frozen lockfile) です。
+- `make sync` / `make setup` が APM stage → snapshot → V2 設定へ配備します。
+  `make sync-mcp` は Codex など他クライアントの MCP 設定も同期します。
+- `opencode/opencode.jsonc` と `apm.yml` は生成物ではなく直接編集します。
+  生成物 (`opencode.json`) は編集しないでください。
 
 ## 🩺 トラブルシューティング
-設定に不備があると感じた場合は、ターミナルで以下を実行してください。
-```bash
-make doctor
-```
 
-## 📚 詳細情報
-プロジェクトルートの `opencode/README.md` を参照してください。
+- 状態確認: `make check-opencode` / `make doctor`
+- V2 固定版の導入: `make install-opencode` (暗黙更新なし)
+- 詳細: `host/opencode2/README.md`・`mcp/README.md`

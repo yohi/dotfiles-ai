@@ -18,7 +18,67 @@ CODEX_CONFIG     := $(REPO_ROOT)/codex/config.toml
 .PHONY: sync-agents-core clean-sync-artifacts ai-setup \
         inject-meta-prompt-opencode inject-meta-prompt-codex \
         sync-skillport-doc sync-agents-rules link-user-agents link-agent-commands \
-        clean-legacy clean-legacy-skills
+        clean-legacy clean-legacy-skills \
+        sync-preflight sync-apm-stage sync-profiles
+
+# ============================================================
+# V3 sync 内部ステップ (main.mk の sync-impl から直列実行される)
+# ============================================================
+
+sync-preflight: ## (sync 内部) SSOT と作業木の整合を確認する (書込みなし)
+	@echo "🔎 sync preflight: SSOT と作業木を検証中..."
+	@if [ ! -f "$(REPO_ROOT)/apm.yml" ]; then \
+		echo "❌ apm.yml が見つかりません"; \
+		exit 1; \
+	fi
+	@if [ ! -f "$(REPO_ROOT)/apm.lock.yaml" ]; then \
+		echo "❌ apm.lock.yaml が見つかりません。'make update-lock' で lockfile を更新してください"; \
+		exit 1; \
+	fi
+	@echo "✅ sync preflight 完了"
+
+sync-apm-stage: ## (sync 内部) frozen APM stage install/compile → V2 live config への取り込み
+	@echo "🔁 APM frozen stage replay を実行中..."
+	@if [ -z "$(APM_VERSION)" ]; then \
+		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。先に 'make setup' (bootstrap) を実行してください"; \
+		exit 1; \
+	fi
+	@if ! command -v apm >/dev/null 2>&1; then \
+		echo "❌ APM が見つかりません。先に 'make install-apm' を実行してください"; \
+		exit 1; \
+	fi
+	@if [ "$$(apm --version 2>/dev/null)" != "$(APM_VERSION)" ]; then \
+		echo "❌ APM 版が固定版 ($(APM_VERSION)) と一致しません ($$(apm --version 2>/dev/null))。sync は暗黙更新しません。'make update-apm' を実行してください"; \
+		exit 1; \
+	fi
+	@# V2 private area / config seed の作成は path validation 通過後の
+	@# sync_apm.py --apply 内に一本化 (検証前の Make 層書込みは廃止)。
+	@.venv/bin/python -B host/opencode2/sync_apm.py --apply
+
+sync-profiles: ## (sync 内部) 承認済み Host profile (OpenCode V2 / Codex) と設定済み optional profile、共通 Commands/SkillPort カタログへの配備
+	@echo "🚚 sync profiles: 承認済み profile を配備中..."
+	@$(MAKE) --no-print-directory setup-opencode
+	@$(MAKE) --no-print-directory setup-codex
+	@# F-003: 設定済みの optional profile は既存の canonical ターゲットに委譲して
+	@# 配備する。判定 (sync_apm_all.py --print-profiles) が 0 を返した profile は
+	@# 有効化しない (install も新規作成もしない)。Claude は AGENTS.md 公認の
+	@# APM user-scope install を伴う setup-claude、Antigravity は link-only の
+	@# setup-antigravity (非 frozen install は canonical 経路に含めない)。
+	@if [ "$(V3_SYNC_CLAUDE)" = "1" ]; then \
+		$(MAKE) --no-print-directory setup-claude; \
+	else \
+		echo "  [SKIP] Claude: 未設定のため有効化しません"; \
+	fi
+	@if [ "$(V3_SYNC_ANTIGRAVITY)" = "1" ]; then \
+		$(MAKE) --no-print-directory setup-antigravity; \
+	else \
+		echo "  [SKIP] Antigravity: 未設定のため有効化しません"; \
+	fi
+	@# F-003: 共通 Commands (agent-commands) と SkillPort カタログ
+	@# (sync-agents-rules) を canonical 経路に復元する。
+	@$(MAKE) --no-print-directory link-agent-commands AGENT_TARGETS="$(AGENT_TARGETS)"
+	@$(MAKE) --no-print-directory sync-agents-rules
+	@echo "✅ sync profiles 完了"
 
 # ============================================================
 # sync-agents-core: メインの同期ターゲット (SPEC Feature #1, #2, #3)

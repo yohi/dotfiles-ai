@@ -16,16 +16,26 @@ generate_mcp = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(generate_mcp)
 
 
-def test_sync_mcp_runs_codex_mcp_generator() -> None:
+def test_sync_mcp_thin_delegates_to_canonical_sync() -> None:
+    """F-005: the legacy sync-mcp entry must not run its retired recipe
+    (implicit semgrep install + apm install --force + legacy generator). A
+    dry-run must expand to the locked canonical sync only."""
     result = subprocess.run(
         ["make", "-n", "sync-mcp"],
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
 
-    assert "generate-gemini-codex-mcp.py --codex-only" in result.stdout
+    assert result.returncode == 0, result.stderr
+    assert "generate-gemini-codex-mcp.py" not in result.stdout, (
+        "the legacy MCP generator must not run on the canonical-sync entry; "
+        "MCP deployment follows the apm.yml SSOT frozen replay")
+    assert "--force" not in result.stdout, (
+        "the apm install --force projection must not be reachable")
+    assert "sync-impl" in result.stdout, (
+        "sync-mcp must thin-delegate to the locked canonical sync")
 
 
 def test_setup_agents_applies_codex_configuration() -> None:
@@ -89,13 +99,12 @@ def test_mcp_entries_skips_registry_string_entries() -> None:
     assert entries == [{"name": "codegraph", "command": "codegraph"}]
 
 
-def test_sync_mcp_normalizes_opencode_after_apm_install() -> None:
+def test_sync_mcp_does_not_deploy_opencode_config() -> None:
+    """v3: opencode config deployment belongs to host/opencode2/sync_apm.py
+    (canonical APM stage flow); make sync-mcp must not regenerate or link it."""
     makefile = (PROJECT_ROOT / "_mk" / "mcp.mk").read_text(encoding="utf-8")
 
-    apm_install_index = makefile.index("apm install --force")
-    sync_opencode_index = makefile.index("$(MAKE) sync-opencode")
-
-    assert sync_opencode_index > apm_install_index
+    assert "sync-opencode" not in makefile
 
 
 def test_codex_server_resolves_environment_placeholders_in_stdio_arguments(

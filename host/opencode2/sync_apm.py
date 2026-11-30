@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Stage Microsoft APM output for Host OpenCode V2 without touching V1."""
+"""Stage Microsoft APM output for Host OpenCode V2 without touching V1.
+
+The Host V2 live config is written by _scripts/generate-config.py only
+(design §119): this module builds and freezes the APM stage, then delegates
+the ownership merge, snapshot promotion, adapter swap and receipts to the
+managed writer CLI.
+"""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +18,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import uuid
 from typing import NoReturn, cast
 
 import yaml
@@ -37,6 +42,7 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 APM_SOURCE_FILE = "apm.yml"
+APM_LOCK_FILE = "apm.lock.yaml"
 OPENCODE_JSON_FILE = "opencode.json"
 PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
 APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
@@ -215,6 +221,20 @@ def prepare_apm_manifest() -> tuple[dict, str, list[str]]:
 
 def stage_apm_source(stage: Path, rendered: str) -> None:
     (stage / APM_SOURCE_FILE).write_text(rendered, encoding="utf-8")
+    # --frozen reads the committed lock beside the manifest: --root redirects
+    # lock writes only, so the stage must hold the repo's lock verbatim.
+    lock = REPO / APM_LOCK_FILE
+    if not lock.is_file():
+        stop("missing apm.lock.yaml; run the APM lock step before --frozen sync")
+    shutil.copyfile(lock, stage / APM_LOCK_FILE)
+    # APM verifies locked deployed files with `git check-ignore` against the
+    # deploy root; the stage is outside the repo, so the repo's gitignore
+    # contract needs a bare git worktree beside the staged files. The
+    # worktree is process scaffolding and is removed before promotion.
+    if not (REPO / ".gitignore").is_file():
+        stop("missing .gitignore; the stage replays the repo ignore contract")
+    shutil.copyfile(REPO / ".gitignore", stage / ".gitignore")
+    subprocess.run(["git", "init", "-q"], cwd=stage, check=True)
     # APM compiles local primitives from cwd/.apm, not from --root. Copy only
     # approved instruction sources; never follow symlinks or copy credentials.
     source = REPO / ".apm/instructions"
@@ -306,13 +326,32 @@ def validate_receipt(
     _validate_receipt_snapshot(home, prior, servers)
 
 
-def preflight(home: Path) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
-    """Run all read-only Host V2 ownership, adapter, and SSOT checks."""
+def preflight(
+    home: Path, *, allow_missing_config: bool = False,
+) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
+    """Run the Host V2 ownership, adapter, and SSOT checks.
+
+    With ``allow_missing_config`` (the --apply writer) a validated fresh
+    machine is bootstrapped: the read-only path validation happens first, and
+    only then the missing private area is created and the missing live
+    config is treated as empty so the atomic writer deploys it. The
+    read-only --check keeps requiring an installed, non-symlinked area.
+    """
     validate_host_paths(home)
     private = home / PRIVATE_CONFIG_DIR
+    config_path = private / OPENCODE_JSON_FILE
+    if allow_missing_config and (not private.is_dir() or private.is_symlink()):
+        # check_chain rejected every symlink and V1 overlap above, so this
+        # leaf is either absent or absent under absent real directories.
+        private.mkdir(parents=True)
     if not private.is_dir() or private.is_symlink():
         stop("V2 private configuration directory is unsafe")
-    config = read_object(private / OPENCODE_JSON_FILE, root=private)
+    if config_path.exists() or config_path.is_symlink():
+        config = read_object(config_path, root=private)
+    elif allow_missing_config:
+        config = {}
+    else:
+        stop("missing or unsafe regular JSON file")
     mcp = config.get("mcp", {})
     if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
         stop("V2 MCP configuration is not an mcp.servers mapping")
@@ -434,11 +473,36 @@ def refresh_codegraph_mcp(home: Path) -> None:
     print("All MCP enablement flags preserved; no index initialization or network calls.")
 
 
-def apply(apm: str, home: Path) -> None:
-    config, mcp, old_servers, _, _, rendered, host_plugins = preflight(home)
-    private = home / PRIVATE_CONFIG_DIR
-    config_path = private / OPENCODE_JSON_FILE
-    state_path = private / APM_STATE_FILE
+def _run_managed_writer(
+    stage: Path, home: Path, version: tuple[int, int, int],
+) -> None:
+    """Delegate the live V2 config write to the single managed writer CLI.
+
+    Design §119: _scripts/generate-config.py is the only Host V2 writer of
+    the private opencode.json; it owns the ownership merge, the snapshot
+    promotion, the adapter swap, and both receipts. sync_apm only builds and
+    freezes the APM stage that the writer consumes via the pre-validated
+    --target host --apply --stage PATH contract.
+    """
+    generator = REPO / "_scripts" / "generate-config.py"
+    if generator.is_symlink() or not generator.is_file():
+        stop("managed Host V2 writer is missing or unsafe")
+    command = [
+        sys.executable, "-B", str(generator), "--target", "host", "--apply",
+        "--stage", str(stage), "--home", str(home),
+        "--apm-version", ".".join(str(part) for part in version),
+    ]
+    result = subprocess.run(
+        command, cwd=REPO, text=True, capture_output=True, check=False,
+    )
+    if result.stdout:
+        sys.stdout.write(result.stdout)
+    if result.returncode != 0:
+        stop(f"managed Host V2 writer failed: {result.stderr.strip()}")
+
+
+def apply(apm: str, home: Path, version: tuple[int, int, int]) -> None:
+    _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
 
     # APM's --root redirects project package, MCP and lockfile outputs to stage.
     # The seed forces native V2 mcp.servers layout rather than legacy V1 mcp.
@@ -446,89 +510,24 @@ def apply(apm: str, home: Path) -> None:
     snapshots = home / APM_SNAPSHOT_DIR
     snapshots.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=snapshots))
-    promoted = False
     try:
         stage_apm_source(stage, rendered)
         (stage / ".opencode").mkdir()
         (stage / OPENCODE_JSON_FILE).write_text('{"mcp":{"servers":{}}}\n', encoding="utf-8")
-        for args in (["install", "--root", str(stage), "--target", "opencode"],
+        for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
                      ["compile", "--root", str(stage), "--target", "opencode"]):
             # --root redirects writes only; it cannot redirect manifest input.
             subprocess.run([apm, *args], cwd=stage, check=True)
-        generated = read_object(stage / OPENCODE_JSON_FILE, root=stage)
-        source_mcp = generated.get("mcp")
-        if not isinstance(source_mcp, dict) or not isinstance(source_mcp.get("servers"), dict):
-            stop("APM did not produce native V2 mcp.servers")
-        raw_servers = source_mcp["servers"]
-        servers = {}
-        for name, settings in raw_servers.items():
-            if not isinstance(name, str) or not name or not isinstance(settings, dict):
-                stop("invalid APM MCP server declaration")
-            if settings.get("type") not in ("local", "remote"):
-                stop(f"unsupported MCP type in APM output: {name}")
-            # Preserve the Owner-selected state of previously deployed MCPs.
-            # APM owns executable/transport/args; resync never resets choices.
-            previous = old_servers.get(name)
-            if previous is not None and not isinstance(previous, dict):
-                stop(f"invalid previously deployed MCP server: {name}")
-            disabled = previous.get("disabled", True) if previous is not None else True
-            if not isinstance(disabled, bool):
-                stop(f"invalid MCP disabled state: {name}")
-            # Source documents a strict hold on the shared Cloudflare Portal.
-            if name == "cf-mcp-portal":
-                disabled = True
-            servers[name] = {**settings, "disabled": disabled}
-        # Existing user-defined V2 settings are retained; imported tools are
-        # disabled until the human owner explicitly chooses which to activate.
-        config["mcp"] = {**mcp, "servers": servers}
-        config["plugins"] = host_plugins
-        asset_paths = {
-            "skills": stage / SKILLS_ADAPTER_PATH,
-            "commands": stage / COMMANDS_ADAPTER_PATH,
-            AGENTS_FILE: stage / AGENTS_FILE,
-        }
-        present = {name: path for name, path in asset_paths.items()
-                   if path.is_dir() and not path.is_symlink()
-                   or path.is_file() and not path.is_symlink()}
-        if not present and not servers:
-            stop("APM produced no applicable Host V2 assets")
-        for name in ("skills", "commands", AGENTS_FILE):
-            if name not in present and (private / name).is_symlink():
-                stop(f"previous APM adapter is missing from new output: {name}")
-        snapshot = snapshots / f"snapshot-{uuid.uuid4().hex}"
-        stage.rename(snapshot)
-        promoted = True
-        state = {"snapshot": str(snapshot), "mcp_sha256": json_hash(servers),
-                 "plugins_sha256": json_hash(host_plugins),
-                 "apm_version": apm_version(apm), "source": APM_SOURCE_FILE}
-        # No partial generated files are exposed until the APM pipeline and
-        # validation have succeeded. Adapter swaps and config are per-file atomic.
-        for name in present:
-            src_rel = {
-                "skills": SKILLS_ADAPTER_PATH,
-                "commands": COMMANDS_ADAPTER_PATH,
-                AGENTS_FILE: AGENTS_FILE,
-            }[name]
-            dest = private / name
-            link = private / f".apm-{name}-{uuid.uuid4().hex}"
-            os.symlink(snapshot / src_rel, link)
-            os.replace(link, dest)
-        for target, data in ((config_path, config), (state_path, state)):
-            fd, tmp = tempfile.mkstemp(prefix=".apm-sync-", dir=private)
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                    json.dump(data, stream, indent=2, ensure_ascii=False)
-                    stream.write("\n")
-                os.chmod(tmp, 0o600)
-                os.replace(tmp, target)
-            finally:
-                if os.path.exists(tmp):
-                    os.unlink(tmp)
-        print(f"APM Host V2 applied: {len(present)} adapters, {len(servers)} disabled MCP servers")
-        print("Restart opencode2. Review MCP entries before enabling any server.")
+        # The staged git worktree exists only to back APM's deployed-file
+        # gitignore check while APM runs; it is not part of the snapshot.
+        shutil.rmtree(stage / ".git", ignore_errors=True)
+        # Ownership merge, snapshot promotion, adapter swap and both receipts
+        # belong to the single managed writer, not to this stage builder.
+        _run_managed_writer(stage, home, version)
     finally:
-        if not promoted:
-            shutil.rmtree(stage, ignore_errors=True)
+        # The stage was either consumed into the snapshot by the writer or is
+        # abandoned after a failure; it is unpublished process scaffolding.
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 def main() -> int:
@@ -560,7 +559,7 @@ def main() -> int:
               f"normalized SHA-256={hashlib.sha256(rendered.encode()).hexdigest()}")
         print("No files changed; this does not resolve or execute dependencies.")
         return 0
-    apply(apm, home)
+    apply(apm, home, version)
     return 0
 
 
