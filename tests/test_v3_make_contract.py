@@ -1214,5 +1214,231 @@ def test_v3_end_to_end_fake_setup(tmp_path: Path) -> None:
         "the frozen sync must leave apm.lock.yaml unchanged")
 
 
+# -- fixture helpers for the SSOT pin-linkage tests (V3-R2-F001) ------------
+def _set_fixture_opencode_pin(fixture: Fixture, pin: str) -> None:
+    """Change the fixture SSOT pin without touching any managed file."""
+    manifest = fixture.repo / "apm.yml"
+    text = manifest.read_text(encoding="utf-8")
+    old = f'  opencode: "{OPENCODE_PIN}"'
+    assert text.count(old) == 1, (
+        "the fixture apm.yml must carry exactly one pinned opencode line")
+    manifest.write_text(
+        text.replace(old, f'  opencode: "{pin}"', 1), encoding="utf-8")
+
+
+def _fixture_installer_run(fixture: Fixture, *args: str,
+                           env_extra: dict[str, str] | None = None,
+                           ) -> subprocess.CompletedProcess:
+    """Run the installer copy inside the fixture repo.
+
+    The installer resolves the SSOT pin relative to its own location, so the
+    alternate-pin tests must execute the fixture's install.sh (whose repo
+    root is the fixture), not the real repo script.
+    """
+    env = dict(fixture.env)
+    env.update(env_extra or {})
+    installer = fixture.repo / "host/opencode2/install.sh"
+    return subprocess.run(
+        ["bash", str(installer), *args], env=env, capture_output=True,
+        text=True, cwd=fixture.repo, timeout=120, check=False,
+    )
+
+
+def _home_snapshot(fixture: Fixture) -> dict[str, bytes]:
+    """Byte content of every regular file under the fixture HOME."""
+    snapshot: dict[str, bytes] = {}
+    for relative in sorted(fixture.home_files()):
+        path = fixture.home / relative
+        if path.is_file() and not path.is_symlink():
+            snapshot[relative] = path.read_bytes()
+    return snapshot
+
+
+def _rendered_repo_bytes(name: str, pin: str,
+                         old: str = OPENCODE_PIN) -> bytes:
+    """The deployed artifact bytes install.sh must render from the repo copy."""
+    data = (REPO_ROOT / "host/opencode2" / name).read_bytes()
+    if name == "opencode2":
+        old_line = f"version='{old}'".encode()
+        new_line = f"version='{pin}'".encode()
+    else:
+        old_line = f'VERSION = "{old}"'.encode()
+        new_line = f'VERSION = "{pin}"'.encode()
+    assert data.count(old_line) == 1, (
+        f"{name} must carry exactly one pinned version line")
+    return data.replace(old_line, new_line, 1)
+
+
+# -- 19. SSOT pin linkage: every consumer follows apm.yml x-versions (F001) --
+def test_installer_follows_ssot_pin_end_to_end(tmp_path: Path) -> None:
+    """Changing x-versions.opencode alone must move package/prefix/launcher/
+    path-safety/version-check; no hardcoded value is edited."""
+    alt = "2.5.0"
+    fixture = Fixture.create(tmp_path)
+    _set_fixture_opencode_pin(fixture, alt)
+    fixture.write_fake_cli(FAKE_CLI.replace(f"opencode v{OPENCODE_PIN}",
+                                            f"opencode v{alt}"))
+    repo_files = {
+        path.name: path.read_bytes()
+        for path in sorted((fixture.repo / "host/opencode2").iterdir())
+        if path.is_file()
+    }
+
+    result = fixture.make("install-opencode")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    assert _has(fixture.trace_lines(), "npm", f"@opencode/cli@{alt}", "install"), (
+        "the installer must request the SSOT pin from npm, not the edited value")
+    assert not (fixture.home
+                / f".local/opt/opencode-v2-{OPENCODE_PIN}").exists(), (
+        "no prefix for the old hardcoded pin may appear")
+    prefix_cli = (fixture.home / f".local/opt/opencode-v2-{alt}"
+                  / "node_modules/.bin/opencode")
+    assert prefix_cli.is_file(), "the SSOT-pinned prefix must be installed"
+    launcher = (fixture.home / ".local/bin/opencode")
+    compat = (fixture.home / ".local/bin/opencode2")
+    helper = (fixture.home / ".local/bin/path_safety.py")
+    compat_helper = (fixture.home / ".local/bin/opencode2-path-safety.py")
+    expected_launcher = _rendered_repo_bytes("opencode2", alt)
+    expected_helper = _rendered_repo_bytes("path_safety.py", alt)
+    for deployed in (launcher, compat):
+        assert deployed.read_bytes() == expected_launcher, (
+            "the deployed launchers must be rendered at the SSOT pin")
+    for deployed in (helper, compat_helper):
+        assert deployed.read_bytes() == expected_helper, (
+            "the deployed path helpers must be rendered at the SSOT pin")
+    # The deployed launcher serves the SSOT-pinned prefix (launcher startup
+    # needs neither the repo, the venv, nor the network).
+    run = subprocess.run(["bash", str(launcher), "--version"], env=fixture.env,
+                         capture_output=True, text=True, cwd=fixture.repo,
+                         timeout=60, check=False)
+    assert run.returncode == 0, run.stderr
+    # The propagation path: make must hand the SSOT pin to the installer.
+    dry = fixture.make("-n", "install-opencode-impl")
+    assert dry.returncode == 0, dry.stdout + dry.stderr
+    assert f'OPENCODE_V2_VERSION="{alt}"' in dry.stdout, (
+        "make must propagate the SSOT-resolved pin to install.sh")
+    # Nothing in the fixture repo's managed sources was edited.
+    for name, before in repo_files.items():
+        assert (fixture.repo / "host/opencode2" / name).read_bytes() == before, (
+            f"host/opencode2/{name} must not require a hardcode edit")
+
+
+def test_installer_rejects_invalid_ssot_pin(tmp_path: Path) -> None:
+    """An unpinned SSOT value must fail closed before any write."""
+    fixture = Fixture.create(tmp_path)
+    fixture.write_fake_cli()
+    _set_fixture_opencode_pin(fixture, "2.5")
+
+    result = _fixture_installer_run(fixture, "--install")
+    assert result.returncode == 73, result.stdout + result.stderr
+    assert "SSOT" in result.stderr
+    assert fixture.home_files() == set(), (
+        "an invalid pin must stop before creating anything")
+    assert not _has(fixture.trace_lines(), "npm", "install"), (
+        "an invalid pin must never reach npm")
+
+    check = _fixture_installer_run(fixture, "--check")
+    assert check.returncode == 73, check.stdout + check.stderr
+    assert fixture.home_files() == set()
+
+
+def test_installer_check_reports_pin_mismatch(tmp_path: Path) -> None:
+    """--check stays read-only and reports deploy/prefix pins that disagree
+    with the SSOT instead of silently passing."""
+    fixture = Fixture.create(tmp_path)
+    fixture.write_fake_cli()
+    install = _fixture_installer_run(fixture, "--install")
+    assert install.returncode == 0, install.stdout + install.stderr
+    before = _home_snapshot(fixture)
+
+    _set_fixture_opencode_pin(fixture, "2.5.0")
+    result = _fixture_installer_run(
+        fixture, "--check", env_extra={"OPENCODE_V2_VERSION": "2.5.0"})
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert OPENCODE_PIN in result.stdout + result.stderr, (
+        "the check must report the deployed pin")
+    assert "2.5.0" in result.stdout + result.stderr, (
+        "the check must report the SSOT pin")
+    after = _home_snapshot(fixture)
+    assert after == before, "the check must stay read-only"
+
+    # The make check entry follows the SSOT the same way (make surfaces the
+    # installer's own failure code as a nonzero exit).
+    via_make = fixture.make("opencode-install-check")
+    assert via_make.returncode != 0, via_make.stdout + via_make.stderr
+    assert OPENCODE_PIN in via_make.stdout + via_make.stderr
+    assert _home_snapshot(fixture) == before, (
+        "the make check entry must stay read-only")
+
+
+def test_installer_migrates_previous_pin_deployments(tmp_path: Path) -> None:
+    """Deployed artifacts of the previous managed pin migrate to the new SSOT
+    pin; the old private prefix is preserved untouched."""
+    alt = "2.5.0"
+    fixture = Fixture.create(tmp_path)
+    _set_fixture_opencode_pin(fixture, alt)
+    fixture.write_fake_cli(FAKE_CLI.replace(f"opencode v{OPENCODE_PIN}",
+                                            f"opencode v{alt}"))
+    # Seed the machine state of the previous managed generation (2.4.2).
+    launcher = fixture.home / ".local/bin/opencode"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.write_bytes(_rendered_repo_bytes("opencode2", OPENCODE_PIN))
+    launcher.chmod(0o755)
+    compat = fixture.home / ".local/bin/opencode2"
+    compat.write_bytes(_rendered_repo_bytes("opencode2", OPENCODE_PIN))
+    compat.chmod(0o755)
+    helper = fixture.home / ".local/bin/path_safety.py"
+    helper.write_bytes(_rendered_repo_bytes("path_safety.py", OPENCODE_PIN))
+    helper.chmod(0o644)
+    compat_helper = fixture.home / ".local/bin/opencode2-path-safety.py"
+    compat_helper.write_bytes(_rendered_repo_bytes("path_safety.py", OPENCODE_PIN))
+    compat_helper.chmod(0o644)
+    old_fake = (fixture.home / ".local/opt/opencode-v2-2.4.2"
+                / "node_modules/.bin/opencode")
+    old_fake.parent.mkdir(parents=True, exist_ok=True)
+    old_fake.write_text(FAKE_CLI, encoding="utf-8")
+    old_fake.chmod(0o755)
+    old_prefix = old_fake.parents[2]
+
+    result = _fixture_installer_run(
+        fixture, "--install", env_extra={"OPENCODE_V2_VERSION": alt})
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    new_cli = (fixture.home / f".local/opt/opencode-v2-{alt}"
+               / "node_modules/.bin/opencode")
+    assert new_cli.is_file(), "the new pinned prefix must be installed"
+    assert old_prefix.is_dir(), "the previous private prefix must be preserved"
+    assert old_fake.read_text(encoding="utf-8") == FAKE_CLI, (
+        "the previous prefix content must stay untouched")
+    expected_launcher = _rendered_repo_bytes("opencode2", alt)
+    expected_helper = _rendered_repo_bytes("path_safety.py", alt)
+    for deployed in (launcher, compat):
+        assert deployed.read_bytes() == expected_launcher, (
+            "the previous-pin launchers must migrate to the SSOT pin")
+    for deployed in (helper, compat_helper):
+        assert deployed.read_bytes() == expected_helper, (
+            "the previous-pin path helpers must migrate to the SSOT pin")
+    assert launcher.stat().st_mode & 0o777 == 0o755
+    assert helper.stat().st_mode & 0o777 == 0o644
+    run = subprocess.run(["bash", str(launcher), "--version"], env=fixture.env,
+                         capture_output=True, text=True, cwd=fixture.repo,
+                         timeout=60, check=False)
+    assert run.returncode == 0, run.stderr
+
+
+def test_installer_rejects_env_pin_disagreement(tmp_path: Path) -> None:
+    """OPENCODE_V2_VERSION is a consistency witness, never an authority."""
+    fixture = Fixture.create(tmp_path)
+    fixture.write_fake_cli()
+    result = _fixture_installer_run(
+        fixture, "--install", env_extra={"OPENCODE_V2_VERSION": "9.9.9"})
+    assert result.returncode == 73, result.stdout + result.stderr
+    assert "OPENCODE_V2_VERSION" in result.stderr
+    assert fixture.home_files() == set(), (
+        "a witness disagreement must stop before any write")
+    assert not _has(fixture.trace_lines(), "npm", "install")
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__]))

@@ -5,7 +5,8 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage: bash host/opencode2/install.sh --check|--install
-  --check    Print target paths, with no writes or npm execution.
+  --check    Print target paths and verify the pinned generation, with no
+             writes or npm execution.
   --install  Install pinned OpenCode V2 into a private prefix and deploy the
              managed launcher under the standard name (opencode) plus the
              compatibility name (opencode2) used during migration.
@@ -22,7 +23,28 @@ if [[ -z "${HOME:-}" || "$HOME" != /* ]]; then
   exit 64
 fi
 
-version='2.4.2'
+source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+repo_root="$(cd -- "$source_dir/../.." && pwd -P)"
+
+# --- Pinned version: apm.yml x-versions is the only permanent SSOT ---------
+# Every consumer (npm package, private prefix, launcher, path helper, staged
+# preflight, check) resolves this one value; nothing else in this directory
+# or in the Make chain is an authority. The PyYAML-free reader keeps the
+# resolution offline and independent of the project venv. OPENCODE_V2_VERSION
+# (exported by the Make entry) is only a consistency witness: a value that
+# disagrees with the SSOT fails closed instead of overriding it.
+if ! version="$(python3 "$repo_root/_scripts/generate-config.py" \
+    --bootstrap-version opencode --manifest "$repo_root/apm.yml")"; then
+  printf 'install: cannot resolve the OpenCode V2 pin from the apm.yml SSOT\n' >&2
+  exit 73
+fi
+version_witness="${OPENCODE_V2_VERSION:-}"
+if [[ -n "$version_witness" && "$version_witness" != "$version" ]]; then
+  printf 'install: OPENCODE_V2_VERSION (%s) disagrees with the apm.yml SSOT pin (%s); refusing to operate\n' \
+    "$version_witness" "$version" >&2
+  exit 73
+fi
+
 package="@opencode/cli@$version"
 prefix="$HOME/.local/opt/opencode-v2-$version"
 cli="$prefix/node_modules/.bin/opencode"
@@ -31,9 +53,8 @@ launcher_compat_target="$HOME/.local/bin/opencode2"
 helper_target="$HOME/.local/bin/opencode2-path-safety.py"
 helper_compat_target="$HOME/.local/bin/path_safety.py"
 config="$HOME/.config/opencode-v2/opencode/opencode.json"
-source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-launcher_source="$source_dir/opencode2"
-helper_source="$source_dir/path_safety.py"
+launcher_template="$source_dir/opencode2"
+helper_template="$source_dir/path_safety.py"
 
 # Managed identity of the previous generation (2.3.2): the byte-exact sha256
 # of the blobs installed by bfd3d74 (host/opencode2/opencode2 and
@@ -44,22 +65,62 @@ helper_source="$source_dir/path_safety.py"
 legacy_launcher_digest='b2237c699d39dc55b126c29112d3809061062e652903a487ea69cca9945316ef'
 legacy_helper_digest='4d0f07a5f88b596ff574627828e1ca50e6505347927d62793eabf437e3493701'
 
-python3 "$source_dir/path_safety.py" --home "$HOME" || exit 73
-printf 'OpenCode V2 package: %s\nV2 prefix: %s\nV2 launchers: %s, %s\nV2 config: %s\n' \
-  "$package" "$prefix" "$launcher_target" "$launcher_compat_target" "$config"
-if [[ "$action" == '--check' ]]; then exit 0; fi
-
-if ! command -v npm >/dev/null 2>&1; then
-  printf 'install: npm is required (nothing installed)\n' >&2
-  exit 69
-fi
-if [[ ! -f "$launcher_source" || -L "$launcher_source" ]]; then
+# --- Managed artifacts are rendered at the SSOT pin -------------------------
+# The tracked launcher/path-helper keep one pin line only as a render seed and
+# direct-run fallback for the currently pinned generation; it is never an
+# authority. install.sh rewrites exactly that line and deploys the rendered
+# copy, so a deployed launcher pins its prefix without reading this repo, its
+# venv, or the network at startup. A deployed file is recognized as our own
+# generation by rendering the template at the pin line found in the deployed
+# file itself: only a byte-exact render match counts as managed, everything
+# else (including 2.3.2 content, matched by digest first) is handled by the
+# migration/refusal rules below.
+render_dir="$(mktemp -d "${TMPDIR:-/tmp}/opencode-v2-render.XXXXXXXX")"
+trap 'rm -rf -- "$render_dir"' EXIT
+render_artifact() {
+  local template="$1" destination="$2" kind="$3"
+  python3 - "$template" "$destination" "$kind" "$version" <<'PY'
+import re, sys
+template, destination, kind, version = sys.argv[1:5]
+data = open(template, "rb").read()
+if kind == "launcher":
+    pattern = re.compile(rb"(?m)^version='[^']*'$")
+else:
+    pattern = re.compile(rb'(?m)^VERSION = "[^"]*"')
+if len(pattern.findall(data)) != 1:
+    sys.exit(f"{template}: expected exactly one pinned version line")
+replacement = (b"version='" + version.encode() + b"'"
+               if kind == "launcher"
+               else b'VERSION = "' + version.encode() + b'"')
+open(destination, "wb").write(
+    pattern.sub(lambda _m: replacement, data, count=1))
+PY
+}
+if [[ ! -f "$launcher_template" || -L "$launcher_template" ]]; then
   printf 'install: launcher source is missing or symlinked\n' >&2
   exit 69
 fi
+if [[ ! -f "$helper_template" || -L "$helper_template" ]]; then
+  printf 'install: path helper source is missing or symlinked\n' >&2
+  exit 69
+fi
+launcher_source="$render_dir/opencode2"
+helper_source="$render_dir/path_safety.py"
+if ! render_artifact "$launcher_template" "$launcher_source" launcher; then
+  printf 'install: the pinned launcher cannot be rendered at version %s\n' "$version" >&2
+  exit 69
+fi
+if ! render_artifact "$helper_template" "$helper_source" helper; then
+  printf 'install: the pinned path helper cannot be rendered at version %s\n' "$version" >&2
+  exit 69
+fi
 
-# The v2 native CLI prints "opencode v2.4.2", while some wrappers/mocks
-# print only "2.4.2". Accept only these exact version strings.
+python3 "$helper_source" --home "$HOME" || exit 73
+printf 'OpenCode V2 package: %s\nV2 prefix: %s\nV2 launchers: %s, %s\nV2 config: %s\n' \
+  "$package" "$prefix" "$launcher_target" "$launcher_compat_target" "$config"
+
+# The v2 native CLI prints "opencode v<version>", while some wrappers/mocks
+# print only "<version>". Accept only these exact version strings.
 matches_pinned_version() {
   case "$1" in
     "$version"|"opencode v$version") return 0 ;;
@@ -67,13 +128,6 @@ matches_pinned_version() {
   esac
 }
 
-# Classify every existing destination BEFORE any installation writes. Never
-# replace a different executable, unexpected prefix, a symlinked config file,
-# a foreign standard-name command (V1), or a partially written launcher from
-# an interrupted migration. The previous managed generation (2.3.2) migrates
-# instead: its compatibility-name files are preserved, while previous-
-# generation content at the standard names never came from a managed install
-# and is refused like any other foreign content.
 file_digest() {
   python3 - "$1" <<'PY'
 import hashlib, sys
@@ -82,8 +136,132 @@ with open(sys.argv[1], "rb") as handle:
 PY
 }
 
+# The deployed copy's own pin, read from its single pinned version line.
+dest_pin() {
+  python3 - "$1" "$2" <<'PY'
+import re, sys
+data = open(sys.argv[1], "rb").read()
+pattern = (re.compile(rb"(?m)^version='([^']*)'$") if sys.argv[2] == "launcher"
+           else re.compile(rb'(?m)^VERSION = "([^"]*)"'))
+matches = pattern.findall(data)
+if len(matches) != 1:
+    sys.exit(1)
+sys.stdout.write(matches[0].decode() + "\n")
+PY
+}
+
+if [[ "$action" == '--check' ]]; then
+  check_failures=0
+  pinned_deployed=0
+  check_one() {
+    local dest="$1" kind="$2" digest="$3" label="$4" mode="$5"
+    if [[ ! -e "$dest" && ! -L "$dest" ]]; then
+      return 0
+    fi
+    if [[ -L "$dest" || ! -f "$dest" ]]; then
+      printf 'check: %s must be a regular file: %s\n' "$label" "$dest" >&2
+      check_failures=1
+      return 0
+    fi
+    if [[ "$(file_digest "$dest")" == "$digest" ]]; then
+      if [[ "$mode" == preserve ]]; then
+        printf 'check: %s holds the preserved previous generation (2.3.2); the pinned generation is not deployed: %s\n' \
+          "$label" "$dest"
+        return 0
+      fi
+      printf 'check: %s holds previous-generation content; the pinned install refuses to overwrite it: %s\n' \
+        "$label" "$dest" >&2
+      check_failures=1
+      return 0
+    fi
+    local pin
+    if ! pin="$(dest_pin "$dest" "$kind")"; then
+      printf 'check: %s does not carry a recognizable pinned version line; refusing to classify it as managed content: %s\n' \
+        "$label" "$dest" >&2
+      check_failures=1
+      return 0
+    fi
+    if [[ "$pin" != "$version" ]]; then
+      printf 'check: %s pins %s but the SSOT pins %s; run host/opencode2/install.sh --install to update: %s\n' \
+        "$label" "$pin" "$version" "$dest" >&2
+      check_failures=1
+      return 0
+    fi
+    pinned_deployed=1
+  }
+  check_one "$launcher_target" launcher "$legacy_launcher_digest" \
+    "opencode (standard name)" refuse || check_failures=1
+  check_one "$launcher_compat_target" launcher "$legacy_launcher_digest" \
+    "opencode2 launcher (compatibility name)" preserve || check_failures=1
+  check_one "$helper_target" helper "$legacy_helper_digest" \
+    "opencode2 path helper (compatibility name)" preserve || check_failures=1
+  check_one "$helper_compat_target" helper "$legacy_helper_digest" \
+    "path helper (standard name)" refuse || check_failures=1
+  if [[ -L "$prefix" || (-e "$prefix" && ! -d "$prefix") ]]; then
+    printf 'check: V2 prefix is not a directory: %s\n' "$prefix" >&2
+    check_failures=1
+  elif [[ -d "$prefix" ]]; then
+    if [[ ! -x "$cli" ]] || ! actual="$( "$cli" --version 2>&1 )"; then
+      printf 'check: V2 prefix --version failed: %s\n' "$prefix" >&2
+      check_failures=1
+    elif ! matches_pinned_version "$actual"; then
+      printf 'check: installed V2 version mismatch (observed: %q; SSOT pin: %s)\n' \
+        "${actual:0:120}" "$version" >&2
+      check_failures=1
+    fi
+  fi
+  if (( pinned_deployed )) && [[ ! -d "$prefix" ]]; then
+    printf 'check: the deployed launcher pins %s but its private prefix is missing; run host/opencode2/install.sh --install\n' \
+      "$version" >&2
+    check_failures=1
+  fi
+  if (( check_failures )); then exit 1; fi
+  printf 'check: the pinned generation (%s) is consistent\n' "$version"
+  exit 0
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  printf 'install: npm is required (nothing installed)\n' >&2
+  exit 69
+fi
+
+# Classify every existing destination BEFORE any installation writes. Never
+# replace a different executable, unexpected prefix, a symlinked config file,
+# a foreign standard-name command (V1), or a partially written launcher from
+# an interrupted migration. The previous managed generation (2.3.2) migrates
+# instead: its compatibility-name files are preserved, while previous-
+# generation content at the standard names never came from a managed install
+# and is refused like any other foreign content. Content deployed by this
+# installer at a DIFFERENT pin (a previous managed generation) migrates to
+# the SSOT pin; it is recognized by the byte-exact template render above.
+managed_pin() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import re, sys
+dest, template, kind = sys.argv[1:4]
+if kind == "launcher":
+    pattern = re.compile(rb"(?m)^version='([^']*)'$")
+else:
+    pattern = re.compile(rb'(?m)^VERSION = "([^"]*)"')
+dest_data = open(dest, "rb").read()
+matches = pattern.findall(dest_data)
+if len(matches) != 1:
+    sys.exit(1)
+pin = matches[0]
+data = open(template, "rb").read()
+if len(pattern.findall(data)) != 1:
+    sys.exit(1)
+rendered = pattern.sub(
+    (lambda m: b"version='" + pin + b"'") if kind == "launcher"
+    else (lambda m: b'VERSION = "' + pin + b'"'),
+    data, count=1)
+if rendered != dest_data:
+    sys.exit(1)
+sys.stdout.write(pin.decode() + "\n")
+PY
+}
+
 classify_destination() {
-  local dest="$1" source="$2" digest="$3" label="$4" mode="$5"
+  local dest="$1" source="$2" digest="$3" label="$4" mode="$5" kind="$6" template="$7"
   if [[ ! -e "$dest" && ! -L "$dest" ]]; then
     printf 'absent\n'
     return
@@ -104,11 +282,16 @@ classify_destination() {
     printf 'install: %s holds previous-generation content; refusing to overwrite\n' "$label" >&2
     exit 73
   fi
+  local managed
+  if managed="$(managed_pin "$dest" "$template" "$kind")"; then
+    printf 'managed:%s\n' "$managed"
+    return
+  fi
   printf 'install: %s already exists with unrecognized content; refusing to overwrite\n' "$label" >&2
   exit 73
 }
 if [[ -e "$prefix" || -L "$prefix" ]]; then
-  python3 "$source_dir/path_safety.py" --home "$HOME" --check-cli || exit 73
+  python3 "$helper_source" --home "$HOME" --check-cli || exit 73
   if [[ -L "$prefix" || ! -d "$prefix" || ! -x "$cli" ]]; then
     printf 'install: unexpected V2 prefix; refusing to overwrite\n' >&2
     exit 73
@@ -122,10 +305,10 @@ if [[ -e "$prefix" || -L "$prefix" ]]; then
     exit 73
   fi
 fi
-launcher_state="$(classify_destination "$launcher_target" "$launcher_source" "$legacy_launcher_digest" "opencode launcher" refuse)"
-launcher_compat_state="$(classify_destination "$launcher_compat_target" "$launcher_source" "$legacy_launcher_digest" "opencode2 launcher" preserve)"
-helper_state="$(classify_destination "$helper_target" "$helper_source" "$legacy_helper_digest" "opencode2 path helper" preserve)"
-helper_compat_state="$(classify_destination "$helper_compat_target" "$helper_source" "$legacy_helper_digest" "path helper" refuse)"
+launcher_state="$(classify_destination "$launcher_target" "$launcher_source" "$legacy_launcher_digest" "opencode launcher" refuse launcher "$launcher_template")"
+launcher_compat_state="$(classify_destination "$launcher_compat_target" "$launcher_source" "$legacy_launcher_digest" "opencode2 launcher" preserve launcher "$launcher_template")"
+helper_state="$(classify_destination "$helper_target" "$helper_source" "$legacy_helper_digest" "opencode2 path helper" preserve helper "$helper_template")"
+helper_compat_state="$(classify_destination "$helper_compat_target" "$helper_source" "$legacy_helper_digest" "path helper" refuse helper "$helper_template")"
 if [[ -L "$config" ]]; then
   printf 'install: V2 config must not be a symlink\n' >&2
   exit 73
@@ -139,7 +322,7 @@ if [[ ! -e "$prefix" ]]; then
   parent="$(dirname -- "$prefix")"
   mkdir -p -- "$parent"
   stage="$(mktemp -d "$parent/.opencode-v2-$version.XXXXXXXX")"
-  trap 'rm -rf -- "$stage"' EXIT
+  trap 'rm -rf -- "$stage" "$render_dir"' EXIT
   # npm >=11 requires project-local approval for dependency install scripts.
   # OpenCode needs its postinstall to select the platform binary. Approve only
   # the pinned CLI version; never enable all dependency lifecycle scripts.
@@ -172,10 +355,9 @@ PACKAGE
     exit 73
   fi
   mv -T -- "$stage" "$prefix"
-  trap - EXIT
 fi
 
-python3 "$source_dir/path_safety.py" --home "$HOME" --check-cli || exit 73
+python3 "$helper_source" --home "$HOME" --check-cli || exit 73
 mkdir -p -- "$(dirname "$config")" "$(dirname "$launcher_target")"
 # Fresh machines get the same private roots an existing V2 machine already has;
 # on existing machines mkdir -p keeps the identity of the populated roots.
@@ -196,21 +378,35 @@ CONFIG
   )
   chmod 600 -- "$config"
 fi
-# deploy_file writes absent destinations only: current ones are already
-# byte-identical, and legacy compatibility names intentionally keep the
-# preserved previous-generation content (see classify_destination).
+# deploy_file writes absent destinations, skips byte-identical ("current")
+# and preserved-legacy ones, and replaces a previous managed pin in place.
 deploy_file() {
-  local source="$1" target="$2" mode="$3"
-  if [[ ! -e "$target" ]]; then
-    # Bash noclobber avoids truncating a concurrently created file.
-    ( set -C; cat -- "$source" > "$target" )
-    chmod "$mode" -- "$target"
-  fi
+  local source="$1" target="$2" state="$3" mode="$4" label="$5"
+  case "$state" in
+    absent)
+      # Bash noclobber avoids truncating a concurrently created file.
+      ( set -C; cat -- "$source" > "$target" )
+      chmod "$mode" -- "$target"
+      ;;
+    current|legacy) : ;;
+    managed:*)
+      local old="${state#managed:}"
+      local staged="$target.opencode-v2-tmp.$$"
+      cat -- "$source" > "$staged"
+      mv -f -- "$staged" "$target"
+      chmod "$mode" -- "$target"
+      printf 'install: updated the pinned %s (%s -> %s)\n' "$label" "$old" "$version"
+      ;;
+    *)
+      printf 'install: unrecognized deployment state; refusing to write\n' >&2
+      exit 73
+      ;;
+  esac
 }
-deploy_file "$launcher_source" "$launcher_target" 0755
-deploy_file "$launcher_source" "$launcher_compat_target" 0755
-deploy_file "$helper_source" "$helper_target" 0644
-deploy_file "$helper_source" "$helper_compat_target" 0644
+deploy_file "$launcher_source" "$launcher_target" "$launcher_state" 0755 "launcher"
+deploy_file "$launcher_source" "$launcher_compat_target" "$launcher_compat_state" 0755 "opencode2 launcher"
+deploy_file "$helper_source" "$helper_target" "$helper_state" 0644 "path helper"
+deploy_file "$helper_source" "$helper_compat_target" "$helper_compat_state" 0644 "standard-name path helper"
 if [[ "$launcher_compat_state" == legacy ]]; then
   printf 'install: preserved previous-generation launcher: %s (2.3.2)\n' "$launcher_compat_target"
 fi

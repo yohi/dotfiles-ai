@@ -14,10 +14,12 @@ simplification (design §4.2/§4.3) introduces:
 CLI (stdout is data, diagnostics go to stderr):
 
 - ``--versions``                   print the pinned versions as JSON
-- ``--bootstrap-version uv``       print the pinned uv version using only the
-                                   Python standard library (runs before PyYAML
-                                   is importable, for the Make bootstrap that
-                                   prepares ``uv`` before ``uv sync --locked``)
+- ``--bootstrap-version NAME``     print one pinned version (apm|opencode|uv)
+                                   using only the Python standard library (runs
+                                   before PyYAML is importable, for the Make
+                                   bootstrap that prepares ``uv`` before ``uv
+                                   sync --locked``, and for the PyYAML-free
+                                   offline Host V2 installer)
 - ``--manifest PATH``              SSOT path override (default: repo apm.yml)
 - ``--target host|sandbox --check``            read-only compatibility check
 - ``--target host --apply --stage PATH``       apply from a pre-validated stage
@@ -1152,7 +1154,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands.add_argument(
         "--bootstrap-version", metavar="NAME",
-        help="print one pinned version with the standard library only",
+        help="print one pinned version (apm|opencode|uv) with the standard "
+             "library only",
     )
     commands.add_argument(
         "--check", action="store_true",
@@ -1169,13 +1172,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.bootstrap_version is not None:
-        if args.bootstrap_version != "uv":
+        if args.bootstrap_version not in VERSION_KEYS:
             _fail(f"unsupported bootstrap target: {args.bootstrap_version}")
         try:
             versions = _bootstrap_versions(args.manifest)
         except ManifestContractError as exc:
             _fail(str(exc))
-        print(versions["uv"])
+        print(versions[args.bootstrap_version])
         return EXIT_OK
 
     try:

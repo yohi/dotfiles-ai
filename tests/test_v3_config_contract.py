@@ -242,6 +242,31 @@ def test_bootstrap_uv_no_pyyaml(tmp_path: Path) -> None:
         assert proc.stdout == "", f"{label}: failed bootstrap must print nothing"
 
 
+def test_bootstrap_accepts_every_pinned_key_no_pyyaml(tmp_path: Path) -> None:
+    """Every pinned version key must be resolvable without PyYAML so the
+    offline install entry (install.sh) can use the same SSOT reader."""
+    env = _no_yaml_env(tmp_path)
+
+    for key in ("apm", "opencode", "uv"):
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--bootstrap-version", key,
+             "--manifest", str(MANIFEST)],
+            capture_output=True, text=True, env=env,
+        )
+        assert proc.returncode == 0, proc.stderr or proc.stdout
+        assert proc.stderr == "", "successful bootstrap must stay quiet"
+        assert proc.stdout == f'{EXPECTED_VERSIONS[key]}\n'
+
+    unsupported = subprocess.run(
+        [sys.executable, str(SCRIPT), "--bootstrap-version", "nope",
+         "--manifest", str(MANIFEST)],
+        capture_output=True, text=True, env=env,
+    )
+    assert unsupported.returncode != 0, (
+        "an unknown bootstrap key must fail closed")
+    assert unsupported.stdout == ""
+
+
 # ---------------------------------------------------------------------------
 # Frozen CI replay posture
 # ---------------------------------------------------------------------------

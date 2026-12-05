@@ -1,6 +1,8 @@
 # ============================================================
 # OpenCode V2 (host/opencode2): 固定版導入・private launch/config preflight・配備
 # 版の唯一の値は apm.yml (x-versions) → OPENCODE_CLI_VERSION。
+# Make は解決した版を OPENCODE_V2_VERSION として install.sh へ渡す
+# (整合性の目撃者: install.sh 自身も SSOT から解決し、不一致なら fail-closed)。
 # ============================================================
 
 CONFIG_DIR ?= $(HOME_DIR)/.config
@@ -77,18 +79,18 @@ install-opencode: ## OpenCode V2 固定版 (@opencode/cli@$(OPENCODE_CLI_VERSION
 
 install-opencode-impl:
 	@echo "📦 OpenCode V2 固定版 (@opencode/cli@$(OPENCODE_CLI_VERSION)) をインストール中..."
-	@bash "$(OPENCODE_V2_DIR)/install.sh" --install
+	@OPENCODE_V2_VERSION="$(OPENCODE_CLI_VERSION)" bash "$(OPENCODE_V2_DIR)/install.sh" --install
 	@echo "✅ OpenCode V2 固定版のインストールが完了しました"
 
 opencode-install-check: ## OpenCode V2 導入先と fixed 版の読み取り専用チェック
-	@bash "$(OPENCODE_V2_DIR)/install.sh" --check
+	@OPENCODE_V2_VERSION="$(OPENCODE_CLI_VERSION)" bash "$(OPENCODE_V2_DIR)/install.sh" --check
 
 update-opencode: ## OpenCode V2 を SSOT 固定版へ明示更新する (舊 prefix は保全)
 	@$(call v3_locked,update-opencode-impl)
 
 update-opencode-impl:
 	@echo "🔄 OpenCode V2 を固定版 (@opencode/cli@$(OPENCODE_CLI_VERSION)) へ明示更新中..."
-	@bash "$(OPENCODE_V2_DIR)/install.sh" --install
+	@OPENCODE_V2_VERSION="$(OPENCODE_CLI_VERSION)" bash "$(OPENCODE_V2_DIR)/install.sh" --install
 	@echo "✅ OpenCode V2 固定版への明示更新が完了しました"
 
 # [互換] 旧入口 → 固定版ターゲットへの薄い委譲
