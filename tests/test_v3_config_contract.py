@@ -267,6 +267,34 @@ def test_bootstrap_accepts_every_pinned_key_no_pyyaml(tmp_path: Path) -> None:
     assert unsupported.stdout == ""
 
 
+def test_bootstrap_rejects_quoted_duplicate_x_versions_key(tmp_path: Path) -> None:
+    manifest = tmp_path / "apm.yml"
+    manifest.write_text(
+        _minimal_manifest()
+        + '"x-versions":\n'
+        + '  apm: "9.9.9"\n'
+        + '  opencode: "9.9.9"\n'
+        + '  uv: "9.9.9"\n',
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "--bootstrap-version", "apm",
+         "--manifest", str(manifest)],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode != 0
+    assert proc.stdout == ""
+
+
+def test_owner_opencode_jsonc_does_not_override_managed_ssot(
+) -> None:
+    text = (REPO_ROOT / "opencode/opencode.jsonc").read_text(encoding="utf-8")
+    for key in ("enabled_providers", "disabled_providers", "provider", "mcp"):
+        assert not re.search(rf'(?m)^  "{key}"\s*:', text), (
+            f"{key} is managed by apm.yml and must not be redefined in JSONC")
+    assert '"opencode-vibeguard@latest"' not in text
+
+
 # ---------------------------------------------------------------------------
 # Frozen CI replay posture
 # ---------------------------------------------------------------------------
@@ -431,6 +459,16 @@ def _merge_case(mod, rendered: dict):
 
 class TestHostNativeRender:
     """render_opencode_config(manifest, "host") keeps the approved selection."""
+
+    def test_plugin_package_name_is_parsed_before_url_reference(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        manifest["plugin"][0] = (
+            "superpowers@git+ssh://git@github.com/obra/superpowers.git#v7.0.2")
+
+        rendered = mod.render_opencode_config(manifest, "host")
+
+        assert rendered["plugins"][0] == manifest["plugin"][0]
 
     def test_host_preserves_existing_provider_set(self) -> None:
         mod = _module()
@@ -725,6 +763,27 @@ def _seed_stage(root: Path, servers: dict, *, agents: str | None = "agents-seed"
 
 
 class TestGenerateConfigCliTask3:
+    def test_host_apply_rechecks_an_empty_existing_config(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        mod = _module()
+        home = tmp_path / "home"
+        private = _seed_home(home, config={})
+        stage = _seed_stage(tmp_path, STAGED_SERVERS)
+
+        def edit_after_preflight(_stage: Path) -> dict:
+            (private / "opencode.json").write_text(
+                json.dumps({"update": "enable"}), encoding="utf-8")
+            return copy.deepcopy(STAGED_SERVERS)
+
+        monkeypatch.setattr(mod, "_read_stage", edit_after_preflight)
+        args = mod.argparse.Namespace(
+            home=home, stage=stage, manifest=MANIFEST,
+            apm_version=EXPECTED_VERSIONS["apm"],
+        )
+        with pytest.raises(mod.ConfigContractError, match="changed during the apply"):
+            mod._host_apply(args)
+
     def test_check_does_not_modify_files(self, tmp_path: Path) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")

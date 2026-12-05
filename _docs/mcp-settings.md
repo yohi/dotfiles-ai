@@ -33,8 +33,10 @@ Claude CodeはAPMユーザースコープを使うため、グローバル同期
 
 CodexのAPM出力が初回生成の場合は、既存のグローバル設定を種として使い、
 APMがMCP部分を更新して他のCodex設定を保持します。OpenCode設定の
-`${env:NAME}` は APM 0.39.1 が OpenCode 記法の `{env:NAME}` へ変換します
-（既定値付きの `${env:VAR:-default}` は未変換。既知の残余リスク）。
+`${env:NAME}` は APM 0.39.1 が OpenCode 記法の `{env:NAME}` へ変換します。
+既定値付きの `${env:VAR:-default}` はAPMでは未変換です。Host V2はsnapshotの
+生成後にSkillPortの既定値をprivate skills adapterへ正規化しますが、
+他のAPM出力先ではこの形式を使わないでください。
 
 ## サーバー一覧
 

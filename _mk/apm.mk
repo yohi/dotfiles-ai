@@ -10,10 +10,13 @@ install-apm: ## APM 固定版 (apm-cli==$(APM_VERSION)) を uv tool で導入す
 	@$(call v3_locked,install-apm-impl)
 
 install-apm-impl:
-	@if [ -z "$(APM_VERSION)" ]; then \
+	@if [ -z "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。先に 'make setup' (bootstrap) を実行してください"; \
 		exit 1; \
-	elif command -v apm >/dev/null 2>&1 && [ "$$(apm --version 2>/dev/null)" = "$(APM_VERSION)" ]; then \
+	elif [ "$(APM_VERSION)" != "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM_VERSION の上書きは apm.yml の固定版 ($(APM_PINNED_VERSION)) と一致しません"; \
+		exit 1; \
+	elif command -v apm >/dev/null 2>&1 && [ "$(call v3_apm_detect_version)" = "$(APM_PINNED_VERSION)" ]; then \
 		echo "✅ APM $(APM_VERSION) は既に利用可能です"; \
 	else \
 		echo "📦 APM 固定版 apm-cli==$(APM_VERSION) を uv tool で導入中..."; \
@@ -22,8 +25,8 @@ install-apm-impl:
 			echo "❌ apm が PATH 上に見つかりません (uv tool の bin ディレクトリ設定を確認してください)"; \
 			exit 1; \
 		fi; \
-		actual=$$(apm --version 2>/dev/null); \
-		if [ "$$actual" != "$(APM_VERSION)" ]; then \
+		actual=$(call v3_apm_detect_version); \
+		if [ "$$actual" != "$(APM_PINNED_VERSION)" ]; then \
 			echo "❌ APM 版の実検証に失敗しました (期待: $(APM_VERSION) / 実際: $$actual)"; \
 			echo "   既存の非管理 apm 実行ファイルが PATH で優先されていないか確認してください"; \
 			exit 1; \
@@ -35,14 +38,18 @@ update-apm: ## APM を SSOT 固定版へ明示更新する (管理済み版の�
 	@$(call v3_locked,update-apm-impl)
 
 update-apm-impl:
-	@if [ -z "$(APM_VERSION)" ]; then \
+	@if [ -z "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。先に 'make setup' (bootstrap) を実行してください"; \
+		exit 1; \
+	fi
+	@if [ "$(APM_VERSION)" != "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM_VERSION の上書きは apm.yml の固定版 ($(APM_PINNED_VERSION)) と一致しません"; \
 		exit 1; \
 	fi
 	@echo "🔄 APM を固定版 apm-cli==$(APM_VERSION) に明示更新中..."
 	@uv tool install "apm-cli==$(APM_VERSION)"
-	@actual=$$(apm --version 2>/dev/null); \
-	if [ "$$actual" != "$(APM_VERSION)" ]; then \
+	@actual=$(call v3_apm_detect_version); \
+	if [ "$$actual" != "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM 版の実検証に失敗しました (期待: $(APM_VERSION) / 実際: $$actual)"; \
 		echo "   既存の非管理 apm 実行ファイルが PATH で優先されていないか確認してください"; \
 		exit 1; \
@@ -51,11 +58,15 @@ update-apm-impl:
 
 # sync の内部ステップ: 既存版が違うときも暗黙更新せず停止する。
 apm-frozen-replay: ## frozen lockfile をリプレイし compile する (sync 内部ステップ)
+	@if [ "$(APM_VERSION)" != "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM_VERSION の上書きは apm.yml の固定版 ($(APM_PINNED_VERSION)) と一致しません"; \
+		exit 1; \
+	fi
 	@if ! command -v apm >/dev/null 2>&1; then \
 		echo "❌ APM が見つかりません。先に 'make install-apm' を実行してください"; \
 		exit 1; \
 	fi
-	@if [ "$$(apm --version 2>/dev/null)" != "$(APM_VERSION)" ]; then \
+	@if [ "$(call v3_apm_detect_version)" != "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM 版が固定版 ($(APM_VERSION)) と一致しません ($$(apm --version 2>/dev/null))。sync は暗黙更新しません。'make update-apm' を実行してください"; \
 		exit 1; \
 	fi

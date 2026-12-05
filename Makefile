@@ -76,7 +76,7 @@ check-apm-all: ## apm.yml -> 全環境の同期計画と安全チェック（書
 # v3 (F-005): 明示同期入口は canonical sync に一本化する。旧 --apply による
 # 非 frozen install は make 入口から到達不能 (スクリプト自体は残置し、plan
 # 契約テストの対象。読取専用の --check は check-apm-all で存続)。
-sync-apm-all: sync ## [互換] 旧 sync_apm_all --apply 入口 → v3 canonical sync への薄い委譲
+sync-apm-all: sync ## [互換] V3 canonical sync への委譲 (Gemini 設定は別途 sync-gemini-codex)
 
 # 7. Fallback help and default goal for isolated checkouts where the injected
 #    common-mk help is unavailable.

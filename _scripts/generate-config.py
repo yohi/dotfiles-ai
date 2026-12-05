@@ -271,6 +271,7 @@ def _bootstrap_versions(path: Path) -> dict[str, str]:
     headers = [
         index for index, line in enumerate(lines)
         if _XVERSIONS_HEADER_RE.match(line)
+        or re.fullmatch(r'"x-versions":', line)
     ]
     if len(headers) != 1:
         raise ManifestContractError(
@@ -533,7 +534,11 @@ def _render_host(manifest: dict) -> dict:
         raise ConfigContractError(
             f"unsupported Host V2 plugin candidate(s): {unsupported}")
     mapped = {package_names[name] for name in allowlist}
-    resolved = {plugin.rsplit("@", 1)[0] for plugin in plugins}
+    resolved = {
+        package for package in set(package_names.values())
+        if any(plugin == package or plugin.startswith(f"{package}@")
+               for plugin in plugins)
+    }
     if resolved != mapped:
         raise ConfigContractError(
             "Host V2 plugin selection changed; explicit owner decision required")
@@ -873,7 +878,8 @@ def _host_preflight(
     config_path, model_state_path = models.target(home)
     state_path = private / apm.APM_STATE_FILE
 
-    if config_path.exists() or config_path.is_symlink():
+    config_present = config_path.exists() or config_path.is_symlink()
+    if config_present:
         current = apm.read_object(config_path, root=private)
     elif allow_missing_config:
         # The apply writer owns first deployment; the atomic writer deploys
@@ -889,13 +895,16 @@ def _host_preflight(
     if not isinstance(plugins, list) or any(not isinstance(item, str) for item in plugins):
         raise ConfigContractError("V2 plugins configuration is not a list of strings")
 
+    state_present = state_path.exists() or state_path.is_symlink()
     prior_apm = (
         apm.read_object(state_path, root=private)
-        if state_path.exists() or state_path.is_symlink() else None
+        if state_present else None
     )
+    model_state_present = (
+        model_state_path.exists() or model_state_path.is_symlink())
     prior_model = (
         apm.read_object(model_state_path, root=private)
-        if model_state_path.exists() or model_state_path.is_symlink() else None
+        if model_state_present else None
     )
     if prior_apm is not None:
         try:
@@ -918,10 +927,13 @@ def _host_preflight(
 
     return {
         "current": current,
+        "config_present": config_present,
         "servers": servers,
         "plugins": plugins,
         "prior_apm": prior_apm,
+        "state_present": state_present,
         "prior_model": prior_model,
+        "model_state_present": model_state_present,
         "private": private,
         "config_path": config_path,
         "model_state_path": model_state_path,
@@ -1007,16 +1019,22 @@ def _host_apply(args: argparse.Namespace) -> None:
             raise ConfigContractError(str(exc)) from exc
 
     # Detect concurrent edits between the preflight reads and the writes.
-    # A missing live config at preflight (fresh adoption, current == {}) is
-    # consistent while it stays absent; any file present now must match the
-    # preflight state exactly (also covering mid-apply deletions).
-    for path, prior in ((state["config_path"], state["current"] or None),
-                        (state["state_path"], state["prior_apm"]),
-                        (state["model_state_path"], state["prior_model"])):
-        if prior is None:
+    # Track presence separately from parsed content: an empty JSON object is
+    # distinct from an absent file, and absent receipts must stay absent too.
+    for path, prior, was_present in (
+        (state["config_path"], state["current"], state["config_present"]),
+        (state["state_path"], state["prior_apm"], state["state_present"]),
+        (state["model_state_path"], state["prior_model"],
+         state["model_state_present"]),
+    ):
+        is_present = path.exists() or path.is_symlink()
+        if is_present != was_present:
+            raise ConfigContractError(
+                "Host V2 configuration changed during the apply; rerun "
+                "after review")
+        if not is_present:
             continue
-        now = (apm.read_object(path, root=private)
-               if path.exists() or path.is_symlink() else None)
+        now = apm.read_object(path, root=private)
         if now != prior:
             raise ConfigContractError(
                 "Host V2 configuration changed during the apply; rerun "

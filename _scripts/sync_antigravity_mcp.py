@@ -77,6 +77,7 @@ def _stage(repo: Path) -> Path:
     parent = repo / ".tmp"
     parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=STAGE_PREFIX, dir=parent))
+    (stage / ".agents").mkdir()
     shutil.copyfile(manifest, stage / MANIFEST)
     shutil.copyfile(lock, stage / LOCK)
     shutil.copyfile(ignore, stage / IGNORE)
@@ -92,7 +93,7 @@ def _deploy(repo: Path, source: Path) -> None:
     parent = repo / ".agents"
     parent.mkdir(parents=True, exist_ok=True)
     destination = parent / "mcp_config.json"
-    if destination.exists() and destination.is_symlink():
+    if destination.is_symlink():
         stop(f"the deploy path must be a regular file, not a symlink: "
              f"{destination}")
     data = source.read_bytes()

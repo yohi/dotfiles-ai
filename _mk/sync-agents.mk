@@ -47,8 +47,12 @@ sync-apm-stage: ## (sync 内部) frozen APM stage install/compile → V2 live co
 		echo "❌ APM が見つかりません。先に 'make install-apm' を実行してください"; \
 		exit 1; \
 	fi
-	@if [ "$$(apm --version 2>/dev/null)" != "$(APM_VERSION)" ]; then \
-		echo "❌ APM 版が固定版 ($(APM_VERSION)) と一致しません ($$(apm --version 2>/dev/null))。sync は暗黙更新しません。'make update-apm' を実行してください"; \
+	@if [ "$(APM_VERSION)" != "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM_VERSION の上書きは apm.yml の固定版 ($(APM_PINNED_VERSION)) と一致しません"; \
+		exit 1; \
+	fi
+	@if [ "$(call v3_apm_detect_version)" != "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM 版が固定版 ($(APM_PINNED_VERSION)) と一致しません ($$(apm --version 2>/dev/null))。sync は暗黙更新しません。'make update-apm' を実行してください"; \
 		exit 1; \
 	fi
 	@# V2 private area / config seed の作成は path validation 通過後の

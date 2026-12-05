@@ -10,8 +10,12 @@ fi
 version='2.4.2'
 cli="$HOME/.local/opt/opencode-v2-$version/node_modules/.bin/opencode"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-path_helper="$script_dir/opencode2-path-safety.py"
-if [[ ! -f "$path_helper" ]]; then path_helper="$script_dir/path_safety.py"; fi
+if [[ "${BASH_SOURCE[0]##*/}" == "opencode" ]]; then
+  path_helper="$script_dir/path_safety.py"
+else
+  path_helper="$script_dir/opencode2-path-safety.py"
+  if [[ ! -f "$path_helper" ]]; then path_helper="$script_dir/path_safety.py"; fi
+fi
 python3 "$path_helper" --home "$HOME" --check-cli
 if [[ ! -x "$cli" || -L "$cli" && ! -e "$cli" ]]; then
   printf 'opencode2: V2 executable missing; run host/opencode2/install.sh --install\n' >&2

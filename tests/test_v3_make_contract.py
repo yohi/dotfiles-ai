@@ -75,7 +75,7 @@ if [[ "${1:-}" == "tool" ]]; then
 #!/usr/bin/env bash
 set -uo pipefail
 if [[ "${1:-}" == "--version" ]]; then
-    echo "${V3_APM_PIN}"
+    echo "Agent Package Manager (APM) CLI version ${V3_APM_PIN} (build abc123)"
     exit 0
 fi
 printf '%s\n' "apm $*" >> "$V3_TRACE"
@@ -268,7 +268,8 @@ class Fixture:
              "add", "-A"], cwd=repo, check=True, capture_output=True,
         )
         subprocess.run(
-            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+            ["git", "-c", "commit.gpgsign=false",
+             "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
              "commit", "-q", "-m", "fixture"], cwd=repo, check=True, capture_output=True,
         )
         (repo / ".venv").symlink_to(REPO_ROOT / ".venv", target_is_directory=True)
@@ -313,7 +314,9 @@ class Fixture:
                "FAKE_CLI_SOURCE": "",
                }
         for key in list(env):
-            if key.startswith("OPENCODE_") or key in ("AGENT_MODE", "OPCODE_LATEST_TAG"):
+            if key.startswith("OPENCODE_") or key in (
+                "AGENT_MODE", "OPCODE_LATEST_TAG", "HOST_V2_APM_BIN",
+            ):
                 env.pop(key)
         return cls(root=root, repo=repo, home=home, fakebin=fakebin,
                    runtime=runtime, trace=trace, env=env)
@@ -350,7 +353,8 @@ class Fixture:
 
     def lock_path(self) -> Path:
         uid = os.getuid()
-        return self.runtime / f"dotfiles-ai-v3-apply.{uid}.lock"
+        return (self.home / ".local/state/dotfiles-ai-v3"
+                / f"apply.{uid}.lock")
 
 
 # -- trace assertion helpers ---------------------------------------------
@@ -401,6 +405,15 @@ def test_setup_installs_pinned_versions(tmp_path: Path) -> None:
     assert env_file.read_text(encoding="utf-8") == (
         REPO_ROOT / ".env.example").read_text(encoding="utf-8"), (
         "the .env skeleton must be the pristine .env.example copy")
+
+
+def test_install_apm_rejects_a_non_manifest_override(tmp_path: Path) -> None:
+    fixture = Fixture.create(tmp_path)
+    result = fixture.make("install-apm", "APM_VERSION=0.37.0")
+
+    assert result.returncode != 0
+    assert "上書き" in result.stdout + result.stderr
+    assert not _has(fixture.trace_lines(), "uv", "tool", "install")
 
 
 # -- 2. re-running setup at the same version installs nothing -------------
@@ -841,11 +854,19 @@ def test_parallel_make_preserves_required_order(tmp_path: Path) -> None:
 # -- 8. concurrent mutating invocations are refused ------------------------
 def test_concurrent_apply_refused(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)
+    fake_apm = fixture.root / "fake-host-apm"
+    fake_apm.write_text(
+        "#!/usr/bin/env sh\nprintf '%s\\n' 'APM CLI version 0.39.1'\n",
+        encoding="utf-8",
+    )
+    fake_apm.chmod(0o755)
+    fixture.env["HOST_V2_APM_BIN"] = str(fake_apm)
     lock = fixture.lock_path()
     lock.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fixture.env["XDG_RUNTIME_DIR"] = str(fixture.root / "other-runtime")
         result = fixture.make("sync")
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
@@ -857,6 +878,53 @@ def test_concurrent_apply_refused(tmp_path: Path) -> None:
     assert not _has(fixture.trace_lines(), "apm"), (
         "the refused invocation must not have touched anything"
     )
+
+
+def test_opencode_install_and_setup_share_the_apply_lock(tmp_path: Path) -> None:
+    fixture = Fixture.create(tmp_path)
+    lock = fixture.lock_path()
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = fixture.make("opencode")
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+    assert result.returncode != 0
+    assert "拒否" in result.stdout + result.stderr
+    assert not _has(fixture.trace_lines(), "npm", "install")
+
+
+def test_setup_opencode_rejects_v2_path_overlapping_v1(tmp_path: Path) -> None:
+    fixture = Fixture.create(tmp_path)
+    v1 = fixture.home / ".config/opencode"
+    v1.mkdir(parents=True)
+    sentinel = v1 / "opencode.jsonc"
+    sentinel.write_text("owner-v1-config\n", encoding="utf-8")
+    (fixture.home / ".config/opencode-v2").symlink_to(
+        v1, target_is_directory=True)
+
+    result = fixture.make("setup-opencode")
+
+    assert result.returncode != 0
+    assert sentinel.read_text(encoding="utf-8") == "owner-v1-config\n"
+
+
+def test_uninstall_opencode_refuses_v2_private_config_as_target(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture.create(tmp_path)
+    target = fixture.home / ".config/opencode-v2/opencode"
+    target.mkdir(parents=True)
+    sentinel = target / "opencode.json"
+    sentinel.write_text('{"owner":"v2"}\n', encoding="utf-8")
+
+    result = fixture.make("uninstall-opencode", f"OPENCODE_HOME={target}")
+
+    assert result.returncode != 0
+    assert sentinel.read_text(encoding="utf-8") == '{"owner":"v2"}\n'
 
 
 # -- 9. doctor is read-only; check-updates may only read releases ----------

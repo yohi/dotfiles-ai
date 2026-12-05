@@ -46,7 +46,8 @@ lock = root / "apm.lock.yaml"
 record["staged_lock_sha256"] = (hashlib.sha256(lock.read_bytes()).hexdigest()
                                 if lock.is_file() else None)
 if args[0] == "install":
-    (root / ".agents").mkdir(parents=True, exist_ok=True)
+    if not (root / ".agents").is_dir():
+        finish(43)
     (root / ".agents" / "mcp_config.json").write_bytes(
         os.environ["FAKE_MCP_CONFIG"].encode())
 finish(0)
@@ -223,6 +224,22 @@ def test_replay_refuses_to_deploy_over_a_symlinked_config(
         "the foreign symlink must stay untouched")
     assert sentinel.read_text(encoding="utf-8") == "foreign"
     assert not list((fixture.repo / ".tmp").glob(".antigravity-mcp-stage-*"))
+
+
+def test_replay_refuses_to_deploy_over_a_dangling_symlink(
+        tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    deploy_parent = fixture.repo / ".agents"
+    deploy_parent.mkdir()
+    deploy = fixture.deploy_path()
+    target = deploy_parent / "missing-target.json"
+    deploy.symlink_to(target)
+
+    result = fixture.run()
+
+    assert result.returncode != 0
+    assert deploy.is_symlink()
+    assert os.readlink(deploy) == str(target)
 
 
 def test_replay_replaces_an_existing_regular_config(tmp_path: Path) -> None:

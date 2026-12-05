@@ -26,6 +26,8 @@ def test_setup_opencode_leaves_apm_managed_config_to_host_owner(
         json.dumps({"mcp": {"filesystem": {"command": ["npx", "${env:PWD}"]}}}),
         encoding="utf-8",
     )
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path)
     result = subprocess.run(
         [
             "make",
@@ -46,7 +48,7 @@ def test_setup_opencode_leaves_apm_managed_config_to_host_owner(
             f"OMO_CONFIG_PATH={omo_dir / 'omo.jsonc'}",
         ],
         cwd=REPO_ROOT,
-        env=os.environ.copy(),
+        env=env,
         capture_output=True,
         text=True,
         check=False,

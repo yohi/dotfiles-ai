@@ -201,7 +201,11 @@ if [[ "$action" == '--check' ]]; then
     printf 'check: V2 prefix is not a directory: %s\n' "$prefix" >&2
     check_failures=1
   elif [[ -d "$prefix" ]]; then
-    if [[ ! -x "$cli" ]] || ! actual="$( "$cli" --version 2>&1 )"; then
+    if ! python3 "$helper_source" --home "$HOME" --check-cli; then
+      printf 'check: V2 executable resolves outside its private prefix: %s\n' \
+        "$cli" >&2
+      check_failures=1
+    elif [[ ! -x "$cli" ]] || ! actual="$( "$cli" --version 2>&1 )"; then
       printf 'check: V2 prefix --version failed: %s\n' "$prefix" >&2
       check_failures=1
     elif ! matches_pinned_version "$actual"; then

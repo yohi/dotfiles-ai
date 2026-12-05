@@ -19,7 +19,7 @@ MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 if args == ['--version']:
-    print(os.environ.get('FAKE_APM_VERSION', 'apm 0.37.0'))
+    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 0.39.1'))
     sys.exit()
 if os.environ.get('FAKE_APM_FAIL') == args[0]:
     sys.exit(25)
@@ -32,10 +32,10 @@ if 'x-variants:' in manifest or '&gpt_variants' in manifest or 'provider:' in ma
     sys.exit(43)
 if 'dependencies:' not in manifest or 'targets:' not in manifest:
     sys.exit(44)
-for required in ['greptileai/skills/skills/check-pr', 'greptileai/skills/skills/greploop']:
+for required in ['greptileai/skills//check-pr', 'greptileai/skills//greploop']:
     if required not in manifest:
         sys.exit(46)
-for forbidden in ['greptileai/skills//check-pr', 'greptileai/skills//greploop',
+for forbidden in ['greptileai/skills/skills/check-pr', 'greptileai/skills/skills/greploop',
                   'anthropics/claude-code//plugins/code-review']:
     if forbidden in manifest:
         sys.exit(47)
@@ -49,7 +49,10 @@ if args[0] == 'install':
     (root / 'opencode.json').write_text(json.dumps({'mcp':{'servers':{
         'example':{'type':'remote', 'url':'https://example.invalid/mcp', 'disabled':False},
         'codegraph':{'type':'local', 'command':['_scripts/codegraph-bootstrap.sh','serve','--mcp'],
-                     'cwd':'.', 'disabled':True}}}}))
+                     'cwd':'.', 'disabled':True},
+        'skillport':{'type':'local', 'command':['uvx','skillport-mcp'],
+                     'environment':{'SKILLPORT_SKILLS_DIR':'${env:SKILLPORT_SKILLS_DIR:-.agents/skills}'},
+                     'disabled':False}}}}))
 if args[0] == 'compile':
     (root / 'AGENTS.md').write_text('instructions')
 '''
@@ -82,6 +85,16 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse((self.home / '.local').exists())
 
+    def test_check_and_apply_reject_apm_version_different_from_manifest(self):
+        for action in ('--check', '--apply'):
+            with self.subTest(action=action):
+                result = self.run_cli(
+                    action,
+                    env={**self.env, 'FAKE_APM_VERSION': 'apm 0.37.0'},
+                )
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertFalse((self.home / '.local').exists())
+
     def test_initial_apply_disables_mcp_and_preserves_v1(self):
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode,0,result.stderr)
@@ -89,6 +102,10 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         self.assertTrue(obj['mcp']['servers']['example']['disabled'])
         self.assertEqual(obj['update'], 'disable')
+        self.assertEqual(
+            obj['mcp']['servers']['skillport']['environment']['SKILLPORT_SKILLS_DIR'],
+            '{env:HOME}/.config/opencode-v2/opencode/skills',
+        )
         for name in ['AGENTS.md','skills','commands']:
             self.assertTrue((self.config.parent / name).is_symlink())
         self.assertEqual((self.config.parent/'AGENTS.md').read_text(), 'instructions')
@@ -293,27 +310,33 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertNotIn('provider:', reduced)
         original_deps = yaml.safe_load(original)['dependencies']['apm']
         staged_deps = yaml.safe_load(reduced)['dependencies']['apm']
-        rewrites = {
-            'greptileai/skills//check-pr': 'greptileai/skills/skills/check-pr',
-            'greptileai/skills//greploop': 'greptileai/skills/skills/greploop',
-        }
+        self.assertEqual(
+            yaml.safe_load(reduced)['targets'],
+            yaml.safe_load(original)['targets'],
+        )
+        self.assertEqual(
+            yaml.safe_load(reduced)['executables'],
+            yaml.safe_load(original)['executables'],
+        )
         excluded = 'anthropics/claude-code//plugins/code-review'
         self.assertEqual(
             staged_deps,
-            [rewrites.get(dep, dep) for dep in original_deps if dep != excluded],
+            [dep for dep in original_deps if dep != excluded],
         )
         self.assertEqual(len(staged_deps), len(original_deps) - 1)
-        self.assertEqual(yaml.safe_load(reduced)['dependencies']['mcp'],
-                         yaml.safe_load(original)['dependencies']['mcp'])
+        self.assertEqual(
+            yaml.safe_load(reduced)['dependencies']['mcp'],
+            yaml.safe_load(original)['dependencies']['mcp'],
+        )
 
     def test_check_logs_only_explicit_host_dependency_changes(self):
         result = self.run_cli('--check')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('22 packages, 12 MCP entries', result.stdout)
-        self.assertEqual(result.stderr.count('APM_HOST_V2_REWRITE:'), 2)
+        self.assertEqual(result.stderr.count('APM_HOST_V2_REWRITE:'), 0)
         self.assertEqual(result.stderr.count('APM_HOST_V2_EXCLUDE:'), 1)
-        self.assertIn('greptileai/skills/skills/check-pr', result.stderr)
-        self.assertIn('greptileai/skills/skills/greploop', result.stderr)
+        self.assertNotIn('greptileai/skills/skills/check-pr', result.stderr)
+        self.assertNotIn('greptileai/skills/skills/greploop', result.stderr)
         self.assertIn('anthropics/claude-code//plugins/code-review', result.stderr)
         self.assertFalse((self.home / '.local').exists())
 

@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -26,12 +27,8 @@ from path_safety import check_chain, validate_host_paths
 REPO = Path(__file__).resolve().parents[2]
 REQUIRED_APM = (0, 37, 0)
 
-# APM 0.37 reads virtual subfolders relative to the repository root.
-# Keep source apm.yml immutable; adjust only the Host V2 stage manifest.
-HOST_V2_APM_PATH_REWRITES = {
-    "greptileai/skills//check-pr": "greptileai/skills/skills/check-pr",
-    "greptileai/skills//greploop": "greptileai/skills/skills/greploop",
-}
+# Keep dependency identities from source apm.yml unchanged: the committed lock
+# records these selections under APM's normalized package identity.
 HOST_V2_APM_EXCLUDED = {
     "anthropics/claude-code//plugins/code-review":
         "Claude Code plugin path is absent upstream; not a Host V2 skill",
@@ -147,6 +144,14 @@ def apm_version(command: str) -> tuple[int, int, int]:
     return version
 
 
+def expected_apm_version() -> tuple[int, int, int]:
+    """Read the pinned APM version through the shared strict manifest contract."""
+    contract = runpy.run_path(str(REPO / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](REPO / APM_SOURCE_FILE)
+    pinned = contract["read_versions"](manifest)["apm"]
+    return tuple(int(part) for part in pinned.split("."))  # type: ignore[return-value]
+
+
 def _load_apm_source() -> dict:
     source = REPO / APM_SOURCE_FILE
     if source.is_symlink() or not source.is_file() or source.stat().st_size > 2 * 1024 * 1024:
@@ -160,23 +165,15 @@ def _load_apm_source() -> dict:
     return parsed
 
 
-def _remap_apm_packages(packages: list) -> list:
-    remapped = []
+def _project_apm_packages(packages: list) -> list:
+    projected = []
     for dependency in packages:
         if isinstance(dependency, str) and dependency in HOST_V2_APM_EXCLUDED:
             print(f"APM_HOST_V2_EXCLUDE: {dependency} "
                   f"({HOST_V2_APM_EXCLUDED[dependency]})", file=sys.stderr)
             continue
-        if isinstance(dependency, str) and dependency in HOST_V2_APM_PATH_REWRITES:
-            corrected = HOST_V2_APM_PATH_REWRITES[dependency]
-            if corrected in packages or corrected in remapped:
-                stop(f"ambiguous duplicate Host V2 dependency: {corrected}")
-            print(f"APM_HOST_V2_REWRITE: {dependency} -> {corrected}",
-                  file=sys.stderr)
-            remapped.append(corrected)
-        else:
-            remapped.append(dependency)
-    return remapped
+        projected.append(dependency)
+    return projected
 
 
 def _render_apm_manifest(manifest: dict) -> str:
@@ -197,24 +194,36 @@ def prepare_apm_manifest() -> tuple[dict, str, list[str]]:
     packages, servers = dependencies.get("apm"), dependencies.get("mcp")
     if not isinstance(packages, list) or not isinstance(servers, list):
         stop("APM SSOT must contain dependencies.apm and dependencies.mcp lists")
+    targets = parsed.get("targets")
+    if (not isinstance(targets, list)
+            or not all(isinstance(target, str) and target for target in targets)
+            or "opencode" not in targets):
+        stop("APM SSOT targets must include opencode")
+    executables = parsed.get("executables")
+    if executables is not None and not isinstance(executables, dict):
+        stop("APM SSOT executables policy must be a mapping")
     if not packages and not servers:
         stop("APM SSOT has no dependencies to synchronize")
     if any(not isinstance(item, (str, dict)) for item in [*packages, *servers]):
         stop("APM SSOT dependencies contain an unsupported entry")
     if not isinstance(parsed.get("name"), str) or not parsed["name"]:
         stop("APM SSOT name is missing")
-    # Repair the two confirmed Greptile monorepo paths for APM 0.37. Exclude
-    # the confirmed non-existent Claude Code-only plugin reference. Do not
-    # silently filter any other dependency; preserve remaining entries exactly.
-    remapped_packages = _remap_apm_packages(packages)
-    if not remapped_packages and not servers:
+    # Exclude only the confirmed non-existent Claude Code-only plugin
+    # reference. Preserve every other dependency identity exactly so the
+    # committed lock matches the projected frozen manifest.
+    projected_packages = _project_apm_packages(packages)
+    if not projected_packages and not servers:
         stop("Host V2 manifest would have no dependencies")
     manifest = {
         "name": parsed["name"],
         "version": str(parsed.get("version", "1.0.0")),
-        "targets": ["opencode"],
-        "dependencies": {"apm": remapped_packages, "mcp": servers},
+        # Preserve the committed lock's full manifest target contract. The
+        # --target opencode install/compile options still limit stage outputs.
+        "targets": targets,
+        "dependencies": {"apm": projected_packages, "mcp": servers},
     }
+    if executables is not None:
+        manifest["executables"] = executables
     rendered = _render_apm_manifest(manifest)
     return manifest, rendered, host_plugins
 
@@ -252,6 +261,29 @@ def stage_apm_source(stage: Path, rendered: str) -> None:
                     or item.stat().st_size > 256 * 1024):
                 stop("unsafe local APM instruction primitive")
             shutil.copyfile(item, target / item.name)
+
+
+def normalize_host_v2_stage(stage: Path) -> None:
+    """Adapt APM's unconverted SkillPort default to the private V2 adapter."""
+    config_path = stage / OPENCODE_JSON_FILE
+    config = read_object(config_path, root=stage)
+    mcp = config.get("mcp")
+    servers = mcp.get("servers") if isinstance(mcp, dict) else None
+    skillport = servers.get("skillport") if isinstance(servers, dict) else None
+    environment = (
+        skillport.get("environment") if isinstance(skillport, dict) else None)
+    if not isinstance(environment, dict):
+        return
+
+    source_value = "${env:SKILLPORT_SKILLS_DIR:-.agents/skills}"
+    private_adapter = f"{{env:HOME}}/{PRIVATE_CONFIG_DIR}/skills"
+    if environment.get("SKILLPORT_SKILLS_DIR") != source_value:
+        return
+    environment["SKILLPORT_SKILLS_DIR"] = private_adapter
+    config_path.write_text(
+        json.dumps(config, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
 
 
 def destination_ok(dest: Path, prior: dict | None, name: str) -> None:
@@ -518,6 +550,7 @@ def apply(apm: str, home: Path, version: tuple[int, int, int]) -> None:
                      ["compile", "--root", str(stage), "--target", "opencode"]):
             # --root redirects writes only; it cannot redirect manifest input.
             subprocess.run([apm, *args], cwd=stage, check=True)
+        normalize_host_v2_stage(stage)
         # The staged git worktree exists only to back APM's deployed-file
         # gitignore check while APM runs; it is not part of the snapshot.
         shutil.rmtree(stage / ".git", ignore_errors=True)
@@ -549,6 +582,10 @@ def main() -> int:
         return 0
     apm = os.environ.get("HOST_V2_APM_BIN", "apm")
     version = apm_version(apm)
+    expected_version = expected_apm_version()
+    if version != expected_version:
+        stop(f"APM version {'.'.join(map(str, version))} does not match "
+             f"the manifest pin {'.'.join(map(str, expected_version))}")
     print(f"APM {'.'.join(map(str, version))}; source={REPO / 'apm.yml'}; target=opencode")
     if args.check:
         manifest, rendered, host_plugins = preflight(home)[4:]

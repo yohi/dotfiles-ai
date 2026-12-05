@@ -70,7 +70,12 @@ define link_config
 endef
 
 # OpenCode (opencode) をインストール & 設定
-opencode: install-opencode-impl setup-opencode ## OpenCode V2 固定版のインストールと設定適用
+opencode: ## OpenCode V2 固定版のインストールと設定適用
+	@$(call v3_locked,opencode-impl)
+
+opencode-impl:
+	@$(MAKE) --no-print-directory install-opencode-impl
+	@$(MAKE) --no-print-directory setup-opencode
 
 # --- 固定版導入 (公式 @opencode/cli を private prefix に stage install) ---
 
@@ -101,6 +106,7 @@ install-packages-opencode: install-opencode ## [互換] → install-opencode
 # 資産であり、ここでは生成せずリンクのみ行う (V1 generator は削除済み)。
 setup-opencode: ## OpenCode（opencode）の設定ファイルを適用
 	@echo "🔧 OpenCode（opencode）の設定を適用中..."
+	@python3 "$(OPENCODE_V2_DIR)/path_safety.py" --home "$(HOME)"
 	@mkdir -p "$(OPENCODE_CONFIG_DIR)"
 	@mkdir -p "$(OPENCODE_HOME)"
 	@# opencode.jsonc の設定 (dotfiles が所有する利用者設定ファイル)
@@ -125,7 +131,7 @@ setup-opencode: ## OpenCode（opencode）の設定ファイルを適用
 	$(Q_ECHO) "✅ OpenCode（opencode）の設定を適用しました"
 	$(Q_ECHO) "💡 使い方を確認するには 'make help-opencode' を実行してください。"
 
-.PHONY: opencode install-packages-opencode install-opencode install-opencode-impl opencode-install-check update-opencode update-opencode-impl setup-opencode check-opencode uninstall-opencode help-opencode install-opencode-desktop uninstall-opencode-desktop
+.PHONY: opencode opencode-impl install-packages-opencode install-opencode install-opencode-impl opencode-install-check update-opencode update-opencode-impl setup-opencode check-opencode uninstall-opencode help-opencode install-opencode-desktop uninstall-opencode-desktop
 help-opencode: ## OpenCode の使い方を表示
 	$(call show-guide,$(REPO_ROOT)/_docs/guides/opencode.md)
 
@@ -248,6 +254,8 @@ uninstall-opencode: ## [V1 互換] 旧 ~/.opencode 配下の成果物を削除 (
 		echo "❌ エラー: OPENCODE_HOME ($(OPENCODE_HOME)) が設定されていないか、削除するには危険なパスです。中断します。"; \
 		exit 1; \
 	fi
+	@python3 -c 'from pathlib import Path; import runpy,sys; home=Path(sys.argv[1]).resolve(); target=Path(sys.argv[2]).resolve(); roots=runpy.run_path(sys.argv[3])["PRIVATE_ROOTS"]; conflicts=[home / rel for rel in roots if (home / rel).resolve() == target or (home / rel).resolve() in target.parents or target in (home / rel).resolve().parents]; sys.exit("❌ エラー: OPENCODE_HOME が V2 private path と重複するため削除を拒否します") if conflicts else None' \
+		"$(HOME)" "$(OPENCODE_HOME)" "$(OPENCODE_V2_DIR)/path_safety.py"
 	@rm -rf "$(OPENCODE_HOME)"
 	@rm -f "$(MARKER_DIR)/install-packages-opencode"*
 	@rm -f "$(MARKER_DIR)/opencode-update"*

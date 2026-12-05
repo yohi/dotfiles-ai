@@ -185,7 +185,9 @@ APMは `.agents/mcp_config.json` を生成し、`setup-antigravity` が
 生成し、対応するグローバル設定へ同期します。
 
 - **Automated Flow**:
-  `make setup` -> `apm install` -> `make sync-mcp` -> `make setup-agents`。
+  初回は `make setup`、以後の再同期は `make sync` を実行します。
+  `make sync-mcp` は `make sync` への互換入口です。Gemini CLI の設定は
+  APM の標準同期対象外で、必要な場合は `make sync-gemini-codex` で個別に更新します。
 
 | エージェント | APMの設定スコープ | グローバル設定の接続 |
 | :--- | :--- | :--- |

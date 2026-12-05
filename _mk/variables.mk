@@ -25,17 +25,22 @@ OS_NAME := $(shell uname -s)
 define v3_versions_cmd
 .venv/bin/python -B _scripts/generate-config.py --versions
 endef
-APM_VERSION ?= $(shell $(v3_versions_cmd) 2>/dev/null | sed -n 's/.*"apm": "\([^"]*\)".*/\1/p')
+APM_PINNED_VERSION := $(shell $(v3_versions_cmd) 2>/dev/null | sed -n 's/.*"apm": "\([^"]*\)".*/\1/p')
+APM_VERSION ?= $(APM_PINNED_VERSION)
 OPENCODE_CLI_VERSION ?= $(shell $(v3_versions_cmd) 2>/dev/null | sed -n 's/.*"opencode": "\([^"]*\)".*/\1/p')
 UV_VERSION ?= $(shell $(v3_versions_cmd) 2>/dev/null | sed -n 's/.*"uv": "\([^"]*\)".*/\1/p')
+
+define v3_apm_detect_version
+$$(apm --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+endef
 
 # Opcode (Claude Code GUI) — legacy standalone entry kept out of the v3
 # setup/update chains; the version stays a static default (no network probe).
 OPCODE_VERSION ?= 0.2.0
 
 # --- Exclusive apply lock (setup / update / sync / update-lock / install) ---
-V3_LOCK_DIR := $(if $(XDG_RUNTIME_DIR),$(XDG_RUNTIME_DIR),$(if $(TMPDIR),$(TMPDIR),/tmp))
-V3_LOCK := $(V3_LOCK_DIR)/dotfiles-ai-v3-apply.$(shell id -u).lock
+V3_LOCK_DIR := $(HOME)/.local/state/dotfiles-ai-v3
+V3_LOCK := $(V3_LOCK_DIR)/apply.$(shell id -u).lock
 
 # Run one internal impl target while holding the per-user apply lock.
 define v3_locked

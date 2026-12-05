@@ -88,6 +88,24 @@ class HostOpenCode2Tests(unittest.TestCase):
         self.assertIn("@opencode/cli@2.4.2", result.stdout)
         self.assertEqual(list(self.home.iterdir()), [])
 
+    def test_check_rejects_cli_resolved_outside_private_prefix(self) -> None:
+        outside = Path(self.dir.name) / "outside-opencode"
+        marker = Path(self.dir.name) / "outside-cli-was-run"
+        outside.write_text(
+            "#!/usr/bin/env sh\n"
+            f"touch '{marker}'\n"
+            "printf '%s\\n' 'opencode v2.4.2'\n",
+            encoding="utf-8",
+        )
+        outside.chmod(0o755)
+        self.bin.parent.mkdir(parents=True)
+        self.bin.symlink_to(outside)
+
+        result = self._run(INSTALLER, "--check")
+
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(marker.exists(), "check must not execute an untrusted CLI")
+
     def test_launcher_isolates_xdg_and_overrides_and_preserves_args(self) -> None:
         self._cli()
         env = {**self.env, "OPENCODE_DB": "/tmp/v1.sqlite", "OPENCODE_CONFIG": "/tmp/v1-config.json", "OPENCODE_CONFIG_DIR": "/tmp/v1", "OPENCODE_CONFIG_CONTENT": "secret"}
@@ -369,6 +387,9 @@ class HostLegacyMigrationTests(unittest.TestCase):
         result = self._run(standard_launcher, "--version")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["args"], ["--standalone", "--version"])
+        self.legacy_bin.unlink()
+        result = self._run(standard_launcher, "--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_legacy_check_reports_targets_without_writes(self) -> None:
         self._seed_legacy()
