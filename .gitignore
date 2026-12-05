@@ -35,6 +35,7 @@ codex/memories/
 codex/shell_snapshots/
 codex/tmp/
 codex/.tmp/
+.tmp/
 codex/skills/.system/
 
 # OpenCode
