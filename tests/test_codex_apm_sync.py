@@ -188,16 +188,19 @@ def test_setup_codex_backs_up_a_conflicting_config_symlink(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(
-    "target",
+    "target, install_marker",
     [
-        "sync-antigravity",
-        "sync-antigravity-mcp",
-        "sync-codex-apm-mcp",
+        # V3-R2-F002: the Antigravity targets install through the isolated
+        # frozen replay runner instead of a direct apm install.
+        ("sync-antigravity", "sync_antigravity_mcp.py"),
+        ("sync-antigravity-mcp", "sync_antigravity_mcp.py"),
+        ("sync-codex-apm-mcp", "apm install"),
     ],
 )
 def test_apm_install_targets_seed_codex_config_first(
     tmp_path: Path,
     target: str,
+    install_marker: str,
 ) -> None:
     home = tmp_path / "home"
     global_config = home / ".codex" / "config.toml"
@@ -223,7 +226,11 @@ def test_apm_install_targets_seed_codex_config_first(
     assert result.returncode == 0, result.stderr
     seed_command = f'cp -p "{global_config}" "{apm_config}"'
     assert seed_command in result.stdout
-    assert result.stdout.index(seed_command) < result.stdout.index("apm install")
+    assert result.stdout.index(seed_command) < result.stdout.index(
+        install_marker)
+    if install_marker == "apm install":
+        assert "--frozen" in result.stdout, (
+            "the Codex MCP projection must stay a frozen replay")
 
 
 @pytest.mark.parametrize(
