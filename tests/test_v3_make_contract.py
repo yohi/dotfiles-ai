@@ -46,7 +46,14 @@ else:
 
 FAKE_CLI_OLD = FAKE_CLI.replace("opencode v2.4.2", "opencode v2.3.2")
 
-FAKE_UV = r"""#!/usr/bin/env bash
+_ANTIGRAVITY_FIXTURE_MCP = (
+    '{"mcpServers":{"fixture-antigravity-server":'
+    '{"command":"fixture-antigravity","args":["serve","--mcp"]}}}'
+)
+
+# The placeholder is replaced by the fixture artifact definition below so the
+# fake APM writer and the canonical-sync assertions share one source.
+_FAKE_UV_TEMPLATE = r"""#!/usr/bin/env bash
 set -uo pipefail
 printf '%s\n' "uv $*" >> "$V3_TRACE"
 if [[ "${1:-}" == "--version" ]]; then
@@ -72,6 +79,10 @@ if [[ "${1:-}" == "--version" ]]; then
     exit 0
 fi
 printf '%s\n' "apm $*" >> "$V3_TRACE"
+if [[ "${V3_FAIL_APM_ANTIGRAVITY:-0}" == "1" ]] && [[ " $* " == *" --target antigravity"* ]]; then
+    echo "fake apm: antigravity replay failed" >&2
+    exit 7
+fi
 if [[ "${1:-}" == "install" ]]; then
     prev=""
     root=""
@@ -84,6 +95,12 @@ if [[ "${1:-}" == "install" ]]; then
                 # fixture mirrors that with one local MCP entry so the sync's
                 # "no applicable assets" guard behaves as it would for real.
                 printf '%s\n' '{"mcp": {"servers": {"codegraph": {"type": "local", "command": ["codegraph", "serve", "--mcp"]}}}}' > "$root/opencode.json"
+            elif [[ " $* " == *" --only mcp"*" --target antigravity"* ]]; then
+                # A real APM writes the Antigravity project MCP output inside
+                # the staged root; the fixture mirrors that with one server
+                # entry (V3-R2-F002 canonical wiring).
+                mkdir -p "$root/.agents"
+                printf '%s\n' '@ANTIGRAVITY_FIXTURE_MCP@' > "$root/.agents/mcp_config.json"
             fi
         fi
         prev="$a"
@@ -124,6 +141,9 @@ if [[ "${1:-}" == "run" ]]; then
 fi
 exit 0
 """
+
+FAKE_UV = _FAKE_UV_TEMPLATE.replace(
+    "@ANTIGRAVITY_FIXTURE_MCP@", _ANTIGRAVITY_FIXTURE_MCP)
 
 FAKE_NPM = r"""#!/usr/bin/env bash
 set -uo pipefail
@@ -478,6 +498,10 @@ def _sync_fixture(tmp_path: Path, *home_dirs: str) -> Fixture:
     fixture = Fixture.create(tmp_path)
     managed = fixture.make("install-apm")
     assert managed.returncode == 0, managed.stdout + managed.stderr
+    # The Antigravity frozen replay (F-002) validates the package manifests in
+    # the repo-local apm_modules directory; the fixture mirrors its presence
+    # without the real package payloads (apm_modules is gitignored).
+    (fixture.repo / "apm_modules").mkdir(exist_ok=True)
     for rel in home_dirs:
         (fixture.home / rel).mkdir(parents=True)
     fixture.trace.unlink(missing_ok=True)
@@ -485,16 +509,25 @@ def _sync_fixture(tmp_path: Path, *home_dirs: str) -> Fixture:
 
 
 def test_sync_deploys_configured_optional_profiles(tmp_path: Path) -> None:
-    """F-003: the canonical sync restores the deployment responsibilities the
-    retired bulk-sync entry lost: the frozen Codex MCP replay for an existing
-    project output, APM user-scope deployment for installed Claude and
-    Antigravity profiles, and the shared Commands/SkillPort catalogs. Nothing
-    is activated for absent profiles and the lockfile is never rewritten."""
+    """F-003/F-002: the canonical sync restores the deployment responsibilities
+    the retired bulk-sync entry lost: the frozen Codex MCP replay for an
+    existing project output, the Antigravity frozen MCP replay plus the
+    link-only setup for a configured profile, APM user-scope deployment for
+    installed Claude, and the shared Commands/SkillPort catalogs. Nothing is
+    activated for absent profiles and the lockfile is never rewritten."""
     fixture = _sync_fixture(tmp_path, ".claude", ".gemini/antigravity-cli", ".codex")
     # Deployed Codex state: the profile exists and its project output already
     # holds a previously generated config (F-003 exercises the replay path).
     _seed_root(
         fixture.repo / ".codex/config.toml", 'name = "sync-e2e"\n')
+    # Deployed Antigravity state: a stale project MCP artifact plus lock bytes
+    # that the sync must refresh through the frozen replay without rewriting
+    # the lockfile.
+    _seed_root(
+        fixture.repo / ".agents/mcp_config.json",
+        '{"mcpServers":{"stale":{"command":"stale-server"}}}')
+    lock = fixture.repo / "apm.lock.yaml"
+    lock_before = lock.read_bytes()
     result = fixture.make("sync")
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -507,11 +540,32 @@ def test_sync_deploys_configured_optional_profiles(tmp_path: Path) -> None:
     assert _has(lines, "apm", "install", "--global", "--only", "mcp"), (
         "the configured Claude profile must be deployed through the APM "
         "user-scope install")
-    assert not _has(lines, "apm", "install", "--target", "antigravity"), (
-        "the Antigravity profile is linked only; no non-frozen APM install "
-        "is allowed on the canonical sync path")
     assert _has(lines, "skillport", "doc"), (
         "the SkillPort skill catalog must be regenerated by the canonical sync")
+
+    # F-002 wiring: the configured Antigravity profile regenerates its project
+    # MCP artifact through the isolated-stage frozen replay and links it.
+    antigravity_replay = _has(
+        lines, "apm", "install", "--frozen", "--only mcp", "--target antigravity")
+    assert antigravity_replay, (
+        "the configured Antigravity profile must regenerate its MCP artifact "
+        "through the frozen stage replay on the canonical sync path")
+    assert not _has(lines, "apm", "install --only mcp --target antigravity"), (
+        "no non-frozen Antigravity APM install may run on the canonical sync "
+        "path")
+    mcp_artifact = fixture.repo / ".agents/mcp_config.json"
+    assert mcp_artifact.read_text(encoding="utf-8") == (
+        _ANTIGRAVITY_FIXTURE_MCP + "\n"), (
+        "the stale Antigravity MCP artifact must actually be replaced by the "
+        f"frozen replay output; got {mcp_artifact.read_text(encoding='utf-8')}")
+    mcp_link = fixture.home / ".gemini/antigravity-cli/mcp_config.json"
+    assert mcp_link.is_symlink(), (
+        "the configured Antigravity profile must link the regenerated artifact")
+    assert mcp_link.resolve() == mcp_artifact.resolve()
+    assert mcp_link.read_text(encoding="utf-8") == _ANTIGRAVITY_FIXTURE_MCP + "\n", (
+        "the linked artifact must carry the regenerated servers")
+    assert lock.read_bytes() == lock_before, (
+        "the canonical sync must never rewrite the lockfile")
 
     # Deployed profile state, not just traces.
     assert (fixture.home / ".claude/CLAUDE.md").is_symlink(), (
@@ -557,6 +611,9 @@ def test_sync_skips_unconfigured_optional_profiles(tmp_path: Path) -> None:
         "sync must not create a Claude home for an unconfigured profile")
     assert not (fixture.home / ".gemini/antigravity-cli").exists(), (
         "sync must not activate an unconfigured Antigravity profile")
+    assert not _has(lines, "apm", "--target antigravity"), (
+        "an unconfigured Antigravity profile must not reach the frozen MCP "
+        "replay either")
     assert not (fixture.repo / "claude/settings.json").exists(), (
         "no Claude settings export without the profile")
     assert not any((fixture.repo / "claude/commands").glob("*.md") if (
@@ -566,6 +623,37 @@ def test_sync_skips_unconfigured_optional_profiles(tmp_path: Path) -> None:
     assert commands, "the fixture must carry the agent-commands catalog"
     assert (fixture.repo / "opencode/commands" / commands[0]).is_symlink(), (
         "approved OpenCode keeps its shared commands deployment")
+
+
+def test_sync_stops_when_the_antigravity_frozen_replay_fails(tmp_path: Path) -> None:
+    """F-002 wiring: the canonical sync is fail-closed around the configured
+    Antigravity profile: a failed frozen MCP replay skips the profile's link
+    step and every later deployment step."""
+    fixture = _sync_fixture(tmp_path, ".gemini/antigravity-cli")
+    fixture.env["V3_FAIL_APM_ANTIGRAVITY"] = "1"
+    lock = fixture.repo / "apm.lock.yaml"
+    lock_before = lock.read_bytes()
+
+    result = fixture.make("sync")
+
+    assert result.returncode != 0, (
+        "a failed Antigravity frozen replay must stop the canonical sync; "
+        f"got: {result.stdout + result.stderr}")
+    assert "ANTIGRAVITY_MCP_SYNC_STOP" in (result.stdout + result.stderr), (
+        result.stdout + result.stderr)
+    assert _has(
+        fixture.trace_lines(), "apm", "install", "--frozen",
+        "--target antigravity"), (
+        "the stop must come from the frozen Antigravity replay itself")
+    assert not (fixture.repo / ".agents/mcp_config.json").exists(), (
+        "a failed replay must not deploy any MCP artifact")
+    assert not (fixture.home
+                / ".gemini/antigravity-cli/mcp_config.json").exists(), (
+        "the profile link step must not run after a failed replay")
+    assert not _has(fixture.trace_lines(), "skillport", "doc"), (
+        "every later deployment step must be skipped after the failed replay")
+    assert lock.read_bytes() == lock_before, (
+        "the failed replay must not rewrite the lockfile")
 
 
 def test_sync_refuses_when_tracked_generated_file_is_dirty(tmp_path: Path) -> None:

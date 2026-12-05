@@ -62,15 +62,17 @@ sync-profiles: ## (sync 内部) 承認済み Host profile (OpenCode V2 / Codex) 
 	@# F-003: 設定済みの optional profile は既存の canonical ターゲットに委譲して
 	@# 配備する。判定 (sync_apm_all.py --print-profiles) が 0 を返した profile は
 	@# 有効化しない (install も新規作成もしない)。Claude は AGENTS.md 公認の
-	@# APM user-scope install を伴う setup-claude、Antigravity は link-only の
-	@# setup-antigravity (非 frozen install は canonical 経路に含めない)。
+	@# APM user-scope install を伴う setup-claude、Antigravity は V3-R2-F002 の
+	@# SSOT frozen stage replay (sync-antigravity-mcp) 成功後の link-only
+	@# setup-antigravity。replay 失敗時は && で後続配備へ進まない。
 	@if [ "$(V3_SYNC_CLAUDE)" = "1" ]; then \
 		$(MAKE) --no-print-directory setup-claude; \
 	else \
 		echo "  [SKIP] Claude: 未設定のため有効化しません"; \
 	fi
 	@if [ "$(V3_SYNC_ANTIGRAVITY)" = "1" ]; then \
-		$(MAKE) --no-print-directory setup-antigravity; \
+		$(MAKE) --no-print-directory sync-antigravity-mcp \
+			&& $(MAKE) --no-print-directory setup-antigravity; \
 	else \
 		echo "  [SKIP] Antigravity: 未設定のため有効化しません"; \
 	fi
