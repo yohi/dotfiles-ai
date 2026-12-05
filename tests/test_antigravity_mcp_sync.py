@@ -10,10 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import pathlib
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import importlib.util
@@ -257,14 +255,14 @@ def test_plan_keeps_the_frozen_antigravity_target_sync(tmp_path: Path) -> None:
         "name: dotfiles-ai\ntargets:\n  - opencode\n  - codex\n"
         "dependencies:\n  apm: [example]\n  mcp: [example]\n",
         encoding="utf-8")
-    original = module.REPO
-    module.REPO = repo
+    original = getattr(module, "REPO")
+    setattr(module, "REPO", repo)
     try:
         (tmp_path / "home" / ".gemini" / "antigravity-cli").mkdir(parents=True)
         steps, skipped = module.build_steps({"opencode", "codex"},
                                             tmp_path / "home")
     finally:
-        module.REPO = original
+        setattr(module, "REPO", original)
     names = [step.name for step in steps]
     assert "Antigravity: APM target sync" in names, (
         "the canonical plan keeps the Antigravity profile step")
