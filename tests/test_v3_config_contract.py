@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -347,19 +348,88 @@ def _ci_run_commands() -> list[str]:
     return commands
 
 
-_APM_INSTALL_RE = re.compile(r"\bapm\s+install\b")
+def _shell_invocations(command: str) -> list[list[str]]:
+    """Tokenize individual shell commands, excluding comments and continuations."""
+    invocations: list[list[str]] = []
+    pending = ""
+    for line in command.splitlines():
+        stripped = line.rstrip()
+        continued = stripped.endswith("\\")
+        pending += (stripped[:-1] if continued else line) + (" " if continued else "")
+        if continued:
+            continue
+        lexer = shlex.shlex(
+            pending, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        lexer.commenters = "#"
+        current: list[str] = []
+        for token in lexer:
+            if token and set(token) <= set(";&|"):
+                if current:
+                    invocations.append(current)
+                    current = []
+            else:
+                current.append(token)
+        if current:
+            invocations.append(current)
+        pending = ""
+    if pending:
+        lexer = shlex.shlex(pending, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        lexer.commenters = "#"
+        current = []
+        for token in lexer:
+            if token and set(token) <= set(";&|"):
+                if current:
+                    invocations.append(current)
+                    current = []
+            else:
+                current.append(token)
+        if current:
+            invocations.append(current)
+    return invocations
+
+
+def test_shell_invocations_ignore_comments_and_separate_adjacent_commands() -> None:
+    invocations = _shell_invocations(
+        "apm install # --frozen\n"
+        "--frozen; uv sync --locked\n"
+        "echo done"
+    )
+
+    assert invocations == [
+        ["apm", "install"],
+        ["--frozen"],
+        ["uv", "sync", "--locked"],
+        ["echo", "done"],
+    ]
+    apm_installs = [
+        invocation for invocation in invocations
+        if invocation[:2] == ["apm", "install"]
+    ]
+    assert apm_installs and all("--frozen" not in call for call in apm_installs)
 
 
 def test_frozen_stage_never_falls_back() -> None:
-    commands = _ci_run_commands()
-    installs = [cmd for cmd in commands if _APM_INSTALL_RE.search(cmd)]
+    invocations = [
+        invocation
+        for command in _ci_run_commands()
+        for invocation in _shell_invocations(command)
+    ]
+    installs = [
+        invocation for invocation in invocations
+        if any(invocation[index:index + 2] == ["apm", "install"]
+               for index in range(len(invocation) - 1))
+    ]
     assert installs, "CI must replay the APM stage install"
-    for cmd in installs:
-        assert re.search(r"--frozen\b", cmd), f"apm install must be frozen:\n{cmd}"
+    for invocation in installs:
+        assert "--frozen" in invocation, (
+            f"apm install must be frozen: {invocation}")
 
-    joined = "\n".join(commands)
+    tokens = [token for invocation in invocations for token in invocation]
+    joined = " ".join(tokens)
     for flag in _FORBIDDEN_FLAGS:
-        assert flag not in joined, (
+        assert flag not in tokens, (
             f"{flag} bypasses the frozen stage contract; the workflow must "
             "never fall back to a non-frozen or forced run"
         )
@@ -367,8 +437,15 @@ def test_frozen_stage_never_falls_back() -> None:
     # allowed to install APM.
     assert not re.search(r"apm-cli==[0-9]", joined), "APM version must come from apm.yml"
     assert "generate-config.py" in joined, "CI must read pinned versions from the SSOT"
-    for sync_cmd in [cmd for cmd in commands if re.search(r"\buv\s+sync\b", cmd)]:
-        assert re.search(r"--locked\b", sync_cmd), f"uv sync must be locked:\n{sync_cmd}"
+    syncs = [
+        invocation for invocation in invocations
+        if any(invocation[index:index + 2] == ["uv", "sync"]
+               for index in range(len(invocation) - 1))
+    ]
+    assert syncs, "CI must install Python dependencies with uv sync"
+    for invocation in syncs:
+        assert "--locked" in invocation, (
+            f"uv sync must be locked: {invocation}")
 
 
 def test_apm_approval_not_bypassed() -> None:
@@ -378,9 +455,14 @@ def test_apm_approval_not_bypassed() -> None:
     assert "|| true" not in text, "steps may not hide failed approval gates"
     assert "always()" not in text, "APM steps may not run unconditionally after failure"
 
-    joined = "\n".join(_ci_run_commands())
+    invocations = [
+        invocation
+        for command in _ci_run_commands()
+        for invocation in _shell_invocations(command)
+    ]
+    tokens = [token for invocation in invocations for token in invocation]
     for flag in _FORBIDDEN_FLAGS:
-        assert flag not in joined, f"{flag} bypasses APM approval/security gates"
+        assert flag not in tokens, f"{flag} bypasses APM approval/security gates"
 
 
 # ---------------------------------------------------------------------------
