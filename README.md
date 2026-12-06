@@ -35,8 +35,9 @@ AIエージェント（Claude Code, Gemini CLI, OpenCode, Codex）の設定・�
      具体的には以下のパスへ配備・同期されます：
      - **Claude Code**: `claude/commands/` (および
        `~/.claude/agent-commands/` 等へのシンボリックリンク)
-     - **OpenCode**: `opencode/commands/` (および
-       `~/.config/opencode/commands/` 等へのシンボリックリンク)
+      - **OpenCode**: `opencode/commands/` (旧 `~/.opencode/commands/` 互換
+        link、および V2 private 設定内の
+        `~/.config/opencode-v2/opencode/commands/` へのアダプタ)
      - **Gemini CLI**: `gemini/commands/` (TOML 形式に自動変換して配備)
      - **Cursor IDE**: `.cursor/rules/` (および
        `ide/cursor/commands/agent/` へのシンボリックリンク)
@@ -110,8 +111,9 @@ instruction file です。共通のスキル一覧が必要な場合は `agent-s
     全外部スキルをインストールします。
   - この操作は `make setup` 実行時にも自動で行われます。
 - **構成**: `.skillportrc` の `skills_dir` は `./.agents/skills` を指します。
-  `~/.skillport/skills`・`~/.opencode/skills`・`~/.claude/skills` は、
-  `.agents/skills/` への symlink アダプタです。
+  `~/.skillport/skills`・`~/.opencode/skills`・
+  `~/.config/opencode-v2/opencode/skills`・`~/.claude/skills` は、
+  APM snapshot 内の `.agents/skills/` を参照する symlink アダプタです。
 - **スキル配置**: `.agents/skills/` に外部 skill を集約。
   プロジェクト固有 skill は `.claude/skills/` に、
   グローバル自作 skill は `agent-skills/custom/` に配置。
@@ -183,12 +185,14 @@ APMは `.agents/mcp_config.json` を生成し、`setup-antigravity` が
 生成し、対応するグローバル設定へ同期します。
 
 - **Automated Flow**:
-  `make setup` -> `apm install` -> `make sync-mcp` -> `make setup-agents`。
+  初回は `make setup`、以後の再同期は `make sync` を実行します。
+  `make sync-mcp` は `make sync` への互換入口です。Gemini CLI の設定は
+  APM の標準同期対象外で、必要な場合は `make sync-gemini-codex` で個別に更新します。
 
 | エージェント | APMの設定スコープ | グローバル設定の接続 |
 | :--- | :--- | :--- |
 | Claude Code | ユーザー (`--global --target claude`) | APMが `.claude.json` を直接更新 |
-| OpenCode | プロジェクト `opencode.json` | `setup-opencode` が `~/.config/opencode/opencode.json` へリンク |
+| OpenCode V2 | APM stage → snapshot | `sync_apm.py` が `~/.config/opencode-v2/opencode/opencode.json` へ配備 (単一 writer) |
 | Codex | プロジェクト `.codex/config.toml` | `setup-codex` が `~/.codex/config.toml` へリンク |
 | Antigravity CLI | プロジェクト `.agents/mcp_config.json` | `setup-antigravity` がCLIの設定先へリンク |
 | Gemini CLI | 専用同期 | APM標準ターゲット外 |
@@ -216,7 +220,7 @@ APMは `.agents/mcp_config.json` を生成し、`setup-antigravity` が
 | ターゲット | 説明 |
 | :--- | :--- |
 | `make setup` | 全体のセットアップ |
-| `make apm-install` | APM インストール + 同期 |
+| `make apm-install` | v3 `make sync` への旧入口互換 (薄い委譲) |
 | `make setup-apm-env` | .env ファイルの雛形作成 |
 | `make sync-mcp` | MCP 設定の再生成と各エージェントへの反映 |
 | `make sync-codex-mcp` | Codex の MCP 設定を `apm.yml` から生成 |

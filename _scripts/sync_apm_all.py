@@ -10,6 +10,7 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -18,8 +19,11 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 SUPPORTED_TARGETS = frozenset({"opencode", "codex", "claude", "gemini", "antigravity"})
+# E-1/M-07: opencode/opencode.jsonc is an owner-edited tracked user asset with
+# no generator left in the repo, so it is deliberately absent from here: its
+# edits must not trip the tracked-generated protection.
 GENERATED_FILES = (
-    "opencode/opencode.jsonc", "opencode.json", "codex/config.toml",
+    "opencode.json", "codex/config.toml",
     "gemini/settings.json", "apm.lock.yaml",
 )
 TARGET_NOT_ENABLED = "not enabled in apm.yml targets"
@@ -61,7 +65,7 @@ def source_targets() -> set[str]:
 
 def paths(home: Path) -> dict[str, Path]:
     return {
-        "opencode": home / ".config/opencode",
+        "opencode": home / ".config/opencode-v2/opencode",
         "codex": home / ".codex",
         "host_v2": home / ".config/opencode-v2/opencode/opencode.json",
         "claude": home / ".claude",
@@ -92,17 +96,17 @@ def _add_standard_steps(
         Step("APM: compile declared standard targets", (apm, "compile")),
     ))
     if "opencode" in active:
-        if state["opencode"].is_dir() or (home / ".opencode").is_dir():
+        if state["opencode"].is_dir():
             steps.extend((
-                Step("OpenCode V1: link generated settings", mk("setup-opencode")),
-                Step("OpenCode V1: refresh meta prompt", mk("inject-meta-prompt-opencode")),
+                Step("OpenCode V2: link user config", mk("setup-opencode")),
+                Step("OpenCode V2: refresh meta prompt", mk("inject-meta-prompt-opencode")),
             ))
             agent_targets.add("opencode")
             skill_adapters.add("opencode")
         else:
-            skipped["OpenCode V1"] = "target enabled but no existing profile; not activated"
+            skipped["OpenCode V2"] = "target enabled but no existing profile; not activated"
     else:
-        skipped["OpenCode V1"] = TARGET_NOT_ENABLED
+        skipped["OpenCode V2"] = TARGET_NOT_ENABLED
 
     if "codex" in active:
         if state["codex"].is_dir():
@@ -171,7 +175,7 @@ def build_steps(targets: set[str], home: Path, apm: str = "apm") -> tuple[list[S
             targets, state, home, apm, steps, skipped, agent_targets, skill_adapters,
         )
     else:
-        skipped["OpenCode V1 / Codex"] = "neither target enabled in apm.yml"
+        skipped["OpenCode V2 / Codex"] = "neither target enabled in apm.yml"
 
     # Existing, configured Claude profiles are synchronized even though they
     # are managed through the separate APM user-scope target, not the root
@@ -254,6 +258,19 @@ def _check_host_v2_steps(steps: list[Step]) -> None:
             raise SyncStopped(f"Host V2 {item} --check rejected: {result.stderr.strip()}")
 
 
+def _lock_pass_fds() -> tuple[int, ...]:
+    """Keep Make's inherited apply-lock descriptor open in child writers."""
+    value = os.environ.get("DOTFILES_V3_LOCK_FD")
+    if value is None:
+        return ()
+    try:
+        descriptor = int(value)
+        os.fstat(descriptor)
+    except (OSError, ValueError) as exc:
+        raise SyncStopped("invalid inherited apply-lock descriptor") from exc
+    return (descriptor,)
+
+
 def preflight(targets: set[str], steps: list[Step], home: Path, apm: str) -> None:
     if not home.is_absolute() or not home.is_dir() or home.is_symlink():
         raise SyncStopped("HOME must be an existing, non-symlink absolute directory")
@@ -264,16 +281,68 @@ def preflight(targets: set[str], steps: list[Step], home: Path, apm: str) -> Non
     _check_host_v2_steps(steps)
 
 
+def print_profiles(targets: set[str], home: Path) -> int:
+    """Read-only configured-profile judgment for the canonical Make flow.
+
+    It reuses the same SSOT, ownership, and tracked-edit protection checks as
+    the bulk-sync planner with zero side effects and prints shell assignments
+    that the ``make sync`` chain consumes to deploy approved and configured
+    host profiles. Installs nothing, writes nothing, activates nothing that
+    is absent.
+    """
+    if not (REPO / "Makefile").is_file():
+        raise SyncStopped("repository Makefile missing")
+    protect_tracked_generated()
+    state = paths(home)
+    agent_targets: set[str] = set()
+    deploy_claude = state["claude"].is_dir() or (home / ".claude.json").is_file()
+    # Existing, configured Claude profiles are synchronized even though they
+    # are managed through the separate APM user-scope target; Antigravity is a
+    # distinct opt-in with its existing installation. Nothing is installed
+    # implicitly for absent profiles.
+    # E-2/M-08: opencode/codex are unconditional approved targets — the same
+    # sync provisions their repo-side shared catalogs, so the once-evaluated
+    # profile snapshot must not gate them on an existing home directory (the
+    # first sync on a fresh HOME would otherwise omit their deployment).
+    agent_targets.update(
+        target for target in ("opencode", "codex") if target in targets
+    )
+    agent_targets.update(
+        target for target in ("gemini",)
+        if target in targets and state[target].is_dir()
+    )
+    if deploy_claude:
+        agent_targets.add("claude")
+    else:
+        print("SKIPPED [Claude]: no existing profile; not activated", file=sys.stderr, flush=True)
+    deploy_antigravity = state["antigravity"].is_dir()
+    if not deploy_antigravity:
+        print("SKIPPED [Antigravity]: no existing profile; not activated", file=sys.stderr, flush=True)
+    targets_line = " ".join(sorted(agent_targets))
+    print(f"V3_SYNC_AGENT_TARGETS={shlex.quote(targets_line)}", flush=True)
+    print(f"V3_SYNC_CLAUDE={int(deploy_claude)}", flush=True)
+    print(f"V3_SYNC_ANTIGRAVITY={int(deploy_antigravity)}", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--check", action="store_true", help="read-only plan and compatibility checks")
     actions.add_argument("--apply", action="store_true", help="explicitly apply to enabled installed environments")
+    actions.add_argument("--print-profiles", action="store_true",
+                         help="read-only configured-profile judgment for make sync (prints shell assignments)")
     args = parser.parse_args(argv)
     home = Path(os.environ.get("HOME", ""))
     apm = os.environ.get("HOST_V2_APM_BIN", "apm")
     try:
         targets = source_targets()
+        if args.print_profiles:
+            if not home.is_absolute() or not home.is_dir() or home.is_symlink():
+                raise SyncStopped("HOME must be an existing, non-symlink absolute directory")
+            print(f"SSOT: apm.yml; enabled targets: {', '.join(sorted(targets))}",
+                  file=sys.stderr, flush=True)
+            return print_profiles(targets, home)
         steps, skipped = build_steps(targets, home, apm)
         print("SSOT: apm.yml; enabled targets:", ", ".join(sorted(targets)), flush=True)
         for name, why in skipped.items():
@@ -286,7 +355,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for i, step in enumerate(steps):
             print(f"RUN [{i+1}/{len(steps)}] {step.name}", flush=True)
-            proc = subprocess.run(step.command, cwd=REPO, check=False)
+            proc = subprocess.run(
+                step.command, cwd=REPO, check=False,
+                pass_fds=_lock_pass_fds(),
+            )
             if proc.returncode != 0:
                 print(f"FAILED [{step.name}]: exit={proc.returncode}", file=sys.stderr, flush=True)
                 print(f"PARTIAL: {i} completed; {len(steps)-i-1} NOT_RUN; no automatic rollback", file=sys.stderr, flush=True)

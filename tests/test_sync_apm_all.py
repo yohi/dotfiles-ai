@@ -40,7 +40,7 @@ class SyncAPMAllTests(unittest.TestCase):
         )
 
     def test_standard_plan_is_non_destructive_and_explicit(self):
-        (self.home/'.config/opencode').mkdir(parents=True)
+        (self.home/'.config/opencode-v2/opencode').mkdir(parents=True)
         (self.home/'.codex').mkdir()
         targets=mod.source_targets()
         steps, skipped=mod.build_steps(targets,self.home)
@@ -69,7 +69,7 @@ class SyncAPMAllTests(unittest.TestCase):
         command_steps=[command for command in commands if 'link-agent-commands' in command]
         self.assertEqual(len(command_steps),1)
         self.assertEqual(command_steps[0][-1],'AGENT_TARGETS=codex')
-        self.assertIn('OpenCode V1', skipped)
+        self.assertIn('OpenCode V2', skipped)
         adapters=[command for command in commands if 'setup-skill-adapters' in command]
         self.assertEqual(adapters,[])
         self.assertIn('SkillPort',skipped)

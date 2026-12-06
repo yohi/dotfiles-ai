@@ -1,25 +1,82 @@
-.PHONY: all install install-agents install-ides setup setup-agents setup-ides link clean-internal install-requirements lint init sync secrets status clean test clean-legacy configure-git-ignore doctor
+# ============================================================
+# main.mk: V3 公開入口 (all/install/setup/sync/update/update-lock/
+# check/check-updates/doctor/status) と直列 impl チェーン
+# ============================================================
 
-UV_VERSION ?= 0.11.19
+.PHONY: all install install-agents install-ides setup setup-agents setup-ides \
+        link clean-internal lint init sync update update-lock check check-updates \
+        secrets status clean configure-git-ignore doctor \
+        setup-impl update-impl sync-impl update-lock-impl \
+        install-apm-impl install-opencode-impl update-apm-impl update-opencode-impl \
+        sync-preflight sync-apm-stage sync-profiles
 
-# --- Standard Entry Points ---
-all: install setup ## [完全セットアップ] インストール、環境構築、エージェント/IDE/MCPの設定をすべて行う
+# --- Standard Entry Points (V3) ---
+all: setup ## [完全セットアップ] bootstrap、固定版インストール、SSOT 同期を一括実行する
 
-install: install-requirements install-agents install-ides ## Install all AI agents and IDE binaries
+install: install-apm install-opencode ## 固定版ツール (APM / OpenCode V2) のみをインストールする
 
-setup: install-requirements install-apm ## APMインストール、エージェント/IDE/MCP設定を一括適用
-	$(Q_ECHO) "🚀 APMによるエージェント設定の自動セットアップを実行中..."
-	@$(MAKE) sync-agents
-	@$(MAKE) setup-apm-env
-	@$(MAKE) sync-mcp
-	@$(MAKE) setup-agents
-	@$(MAKE) setup-ides
+init: setup ## [初回] 依存構築と初期設定
+
+setup: ## [初回構築] bootstrap → 固定版 install → sync を排他実行する
+	@$(call v3_locked,setup-impl)
+
+# --- Internal steps: F-003 (profile judgment) and F-005 (sync delegation) --
+# The sync chain is one serial recipe line: the read-only configured-profile
+# judgment (sync_apm_all.py --print-profiles) validates the SSOT and the
+# tracked generated files BEFORE the stage install, then the deployment gets
+# its judgment as command-line variables. A judgment failure stops all
+# follow-up steps.
+
+setup-impl:
+	@$(MAKE) --no-print-directory bootstrap
+	@$(MAKE) --no-print-directory setup-apm-env
+	@$(MAKE) --no-print-directory install-apm-impl
+	@$(MAKE) --no-print-directory install-opencode-impl
+	@$(MAKE) --no-print-directory sync-impl
 	$(Q_ECHO) "✅ dotfiles-ai の全設定が適用されました"
-sync: ## [更新] リポジトリを最新にし、エージェントを同期する
-	$(Q_ECHO) "🔄 リポジトリを最新に同期中..."
-	@git pull --rebase || (echo "❌ git pull --rebase に失敗しました"; exit 1)
-	@$(MAKE) sync-agents
 
+update: ## [明示更新] SSOT 固定版へ更新し、sync する (依存解決の暗黙 refresh なし)
+	@$(call v3_locked,update-impl)
+
+update-impl:
+	@$(MAKE) --no-print-directory bootstrap
+	@$(MAKE) --no-print-directory update-apm-impl
+	@$(MAKE) --no-print-directory update-opencode-impl
+	@$(MAKE) --no-print-directory sync-impl
+	$(Q_ECHO) "✅ dotfiles-ai の明示更新が完了しました"
+
+sync: ## [同期] frozen lockfile リプレイと設定配備 (ツールの暗黙更新・git pull なし)
+	@$(call v3_locked,sync-impl)
+
+sync-impl: sync-preflight
+	@v3_profiles=$$(.venv/bin/python -B _scripts/sync_apm_all.py --print-profiles) || exit 1; \
+	eval "$$v3_profiles"; \
+	{ $(MAKE) --no-print-directory sync-apm-stage && \
+	$(MAKE) --no-print-directory sync-profiles \
+		AGENT_TARGETS="$${V3_SYNC_AGENT_TARGETS:-}" \
+		V3_SYNC_CLAUDE="$${V3_SYNC_CLAUDE:-0}" \
+		V3_SYNC_ANTIGRAVITY="$${V3_SYNC_ANTIGRAVITY:-0}"; } && \
+	touch "$(REPO_ROOT)/.last_sync" && \
+	echo "✅ sync: SSOT からの同期が完了しました"
+
+update-lock: ## [lock 更新] isolated checkout (クリーンな作業木) でのみ apm.lock.yaml を明示更新する
+	@$(call v3_locked,update-lock-impl)
+
+check: doctor ## [整合確認] 読み取り専用の整合性確認・診断
+
+check-updates: ## [更新確認] 固定版と最新リリースの比較のみ (書込みなし)
+	@echo "🔍 固定版と最新リリースを確認中 (読み取り専用)..."
+	@echo "  apm-cli (pinned): $(APM_VERSION)"
+	@echo "  @opencode/cli (pinned): $(OPENCODE_CLI_VERSION)"
+	@LATEST=$$(npm show @opencode/cli version 2>/dev/null || echo unknown); \
+	echo "  @opencode/cli (latest): $$LATEST"; \
+	if [ -n "$(OPENCODE_CLI_VERSION)" ] && [ "$$LATEST" = "$(OPENCODE_CLI_VERSION)" ]; then \
+		echo "  ✅ OpenCode は固定版どおり最新です"; \
+	else \
+		echo "  ℹ️  更新が必要な場合は make update で明示適用してください (sync は更新しません)"; \
+	fi
+
+# --- Legacy component entries (setup/update の連鎖からは除外。単独実行用) ---
 install-agents:
 	$(Q_ECHO) "📦 dotfiles-ai エージェントバイナリをインストール中..."
 	$(MAKE) install-packages-claude-code
@@ -62,38 +119,14 @@ clean-internal:
 	-$(MAKE) uninstall-claude
 	-$(MAKE) uninstall-gemini
 	-$(MAKE) uninstall-codex
-	-$(MAKE) uninstall-opencode
 	-$(MAKE) uninstall-antigravity
 	-$(MAKE) uninstall-skillport
 	-$(MAKE) uninstall-mcp
 	-$(MAKE) uninstall-codegraph
 	-$(MAKE) uninstall-cursor FORCE=true
 	-$(MAKE) uninstall-vscode FORCE=true
-
-install-requirements:
-	@echo "📦 依存関係をインストール中..."
-	@if command -v uv >/dev/null 2>&1; then \
-		uv sync; \
-	else \
-		installer=$$(mktemp /tmp/uv-installer.XXXXXX.sh); \
-		checksums=$$(mktemp /tmp/uv-sha256.XXXXXX.sum); \
-		base_url="https://releases.astral.sh/github/uv/releases/download/$(UV_VERSION)"; \
-		if curl -fSL --retry 3 --retry-delay 2 --max-time 60 "$$base_url/uv-installer.sh" -o "$$installer" && \
-			curl -fSL --retry 3 --retry-delay 2 --max-time 60 "$$base_url/sha256.sum" -o "$$checksums" && \
-			expected=$$(grep ' uv-installer.sh$$' "$$checksums" | awk '{print $$1}') && \
-			actual=$$( (command -v sha256sum >/dev/null 2>&1 && sha256sum "$$installer" | cut -d" " -f1) || shasum -a 256 "$$installer" | cut -d" " -f1 ) && \
-			[ "$$actual" = "$$expected" ]; then \
-			sh "$$installer"; \
-			rm -f "$$installer" "$$checksums"; \
-			export PATH="$(HOME)/.local/bin:$(PATH)"; \
-			uv sync; \
-		else \
-			rm -f "$$installer" "$$checksums"; \
-			echo "❌ エラー: uv のインストールに失敗しました(ハッシュ検証エラーまたはダウンロード失敗)。"; \
-			echo "   手動で 'curl -LsSf https://astral.sh/uv/install.sh | sh' を実行してから再度お試しください。"; \
-			exit 1; \
-		fi; \
-	fi
+	@# NOTE: uninstall-opencode は旧 V1 ~/.opencode / ~/.config/opencode を削除する
+	@# ため、既存データ保全の契約上 clean 連鎖から除外した (V1 は管理対象外)。
 
 lint: ## Run Ruff and Mypy on .
 	@echo "🔍 . に対して Ruff と Mypy を実行中..."
@@ -105,8 +138,6 @@ lint: ## Run Ruff and Mypy on .
 
 # --- Workflow Guide Targets (Help Integration & Parent Compatibility) ---
 
-init: install ## [初回] 依存パッケージのインストールと初期設定
-
 secrets: ## [機密] BitワードenからAPIキー等の機密情報を取得 (このリポジトリでは未実装)
 	@echo "ℹ️  secrets: Bitwarden からの取得機能はこのリポジトリには実装されていません。"
 	@echo "   手動で .env や API キーを確認してください。"
@@ -116,13 +147,13 @@ status: ## [確認] 全コンポーネントの状態を一括表示
 	@git status -s
 	@echo ""
 	@echo "--- Agent Status ---"
-	@$(MAKE) -s check-skillport
 	@$(MAKE) -s check-opencode
 	@$(MAKE) -s check-claude
 	@$(MAKE) -s check-gemini
 	@$(MAKE) -s check-codex
 	@$(MAKE) -s check-antigravity
-	@$(MAKE) -s check-cursor-version
+	@# NOTE: check-skillport / check-cursor-version はネットワーク参照を含むため
+	@# status (読み取り専用・オフライン契約) の連鎖からは除外した。単独実行は可。
 	@echo ""
 	@echo "--- Action Required Check ---"
 	@$(MAKE) -s doctor
@@ -139,12 +170,12 @@ doctor: ## [診断] 設定の不備や同期が必要な箇所を特定し、解
 	LAST_SYNC_FILE="$(REPO_ROOT)/.last_sync"; \
 	if [ -f "$$LAST_SYNC_FILE" ]; then \
 		if [ -n "$$LATEST_SKILL" ] && [ "$$LATEST_SKILL" -nt "$$LAST_SYNC_FILE" ]; then \
-			echo "⚠️  [ACTION REQUIRED] スキルが変更されています。'make sync-agents' を実行してください。"; \
+			echo "⚠️  [ACTION REQUIRED] スキルが変更されています。'make sync' を実行してください。"; \
 		elif [ -n "$$LATEST_CMD" ] && [ "$$LATEST_CMD" -nt "$$LAST_SYNC_FILE" ]; then \
-			echo "⚠️  [ACTION REQUIRED] コマンドが変更されています。'make sync-agents' を実行してください。"; \
+			echo "⚠️  [ACTION REQUIRED] コマンドが変更されています。'make sync' を実行してください。"; \
 		fi; \
 	elif [ -n "$$LATEST_SKILL" ] || [ -n "$$LATEST_CMD" ]; then \
-		echo "⚠️  [ACTION REQUIRED] 同期が一度も実行されていません。'make sync-agents' を実行してください。"; \
+		echo "⚠️  [ACTION REQUIRED] 同期が一度も実行されていません。'make sync' を実行してください。"; \
 	fi
 	@# 4. Direct MCP runtime check
 	@missing_runtime=""; \
@@ -154,23 +185,23 @@ doctor: ## [診断] 設定の不備や同期が必要な箇所を特定し、解
 		fi; \
 	done; \
 	if [ -n "$$missing_runtime" ]; then \
-		echo "⚠️  [ACTION REQUIRED] Direct MCP runtime が見つかりません:$$missing_runtime。'make install-requirements' を実行してください。"; \
+		echo "⚠️  [ACTION REQUIRED] Direct MCP runtime が見つかりません:$$missing_runtime。'make setup' を実行してください。"; \
 	fi
 	@# 5. GitHub MCP server binary check
 	@if ! command -v github-mcp-server >/dev/null 2>&1; then \
 		echo "⚠️  [ACTION REQUIRED] github-mcp-server バイナリが見つかりません。'go install github.com/github/github-mcp-server/cmd/github-mcp-server@latest' を実行してください。"; \
 	fi
+	@# 6. Pinned version report (read-only)
+	@.venv/bin/python -B _scripts/generate-config.py --versions 2>/dev/null || true
 	$(Q_ECHO) "✅ 診断完了"
 
-clean: ## 生成されたアーティファクトとキャッシュを削除
+clean: ## 生成されたアーティファクトとキャッシュを削除 (既存データ・V1 領域は削除しない)
 	@echo "🧹 クリーンアップ中..."
 	@$(MAKE) -s clean-legacy 2>/dev/null || true
 	@$(MAKE) -s clean-sync-artifacts 2>/dev/null || true
 	@# _mk/main.mk の clean-internal を呼び出し
 	@$(MAKE) -s clean-internal 2>/dev/null || true
 	@rm -rf build/ dist/ *.pyc __pycache__ .ruff_cache .mypy_cache
-	@# ルートの不要な一時隠しフォルダやバグフォルダを完全削除
-	@rm -rf "$(REPO_ROOT)/.claude" "$(REPO_ROOT)/.gemini"
 	@echo "[i] Preserved runtime skills directory: $(RUNTIME_SKILLS_DIR)"
 	@# バグでできた特殊フォルダの削除（シングルクォートで変数展開を防ぐ）
 	@rm -rf '$(REPO_ROOT)/$$' '$(REPO_ROOT)/$${HOME}' '$(REPO_ROOT)/$${env:HOME}'

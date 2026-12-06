@@ -1,0 +1,380 @@
+// vim: ft=jsonc
+// dotfiles が所有する OpenCode V2 利用者設定 (tracked 資産)。
+// APM / MCP / model 層は apm.yml (SSOT) と host/opencode2/sync_apm.py の
+// canonical stage flow が単一 writer として配備する。このファイルは直接編集する。
+
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "sisyphus",
+  "shell": "bash",
+  "snapshot": true,
+
+  // --------------------------------------------------------------------------
+  // Agent - エージェント設定
+  // --------------------------------------------------------------------------
+  "agent": {
+    "title": {
+      "disable": true
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // [Plugin] - エコシステム設定
+  // --------------------------------------------------------------------------
+  // Sibyl is a V2 TUI plugin; configure it in the terminal cli.json, not here.
+  "plugins": [
+    "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2",
+    "oh-my-openagent@4.19.4",
+    "@nick-vi/opencode-type-inject@latest",
+    "@yohi/justice@6.0.0-rc.1",
+    "@yohi/akane@1.6.2",
+    "@yohi/chronos-gate@1.1.0",
+    "@yohi/cloudflare-ai-gateway-chatgpt@0.3.0",
+    "@yohi/herdr-opencode-child-panes@1.0.1"
+  ],
+  // --------------------------------------------------------------------------
+  // Permission - 権限とガードレール
+  // --------------------------------------------------------------------------
+  "permission": {
+    "*": "ask",
+    "todowrite": "allow",
+    "read": "allow",
+    "edit": "allow",
+    "glob": "allow",
+    "grep": "allow",
+    "task": "allow",
+    "skill": "allow",
+    "lsp": "allow",
+    "webfetch": "allow",
+    "websearch": "allow",
+    "skillport_*": "allow",
+    "mcp_skillport_*": "allow",
+    "mcp__skillport__*": "allow",
+    "skillport_load_skill": "allow",
+    "nexus_*": "allow",
+    "mcp_nexus_*": "allow",
+    "chronos-graph_*": "allow",
+    "mcp_chronos-graph_*": "allow",
+    "external_directory": "ask",
+    "doom_loop": "ask",
+    "bash": {
+      "*": "ask",
+      "ls*": "allow",
+      "cat*": "allow",
+      "head*": "allow",
+      "tail*": "allow",
+      "less*": "allow",
+      "more*": "allow",
+      "wc*": "allow",
+      "cut*": "allow",
+      "sort*": "allow",
+      "uniq*": "allow",
+      "tr*": "allow",
+      "column*": "allow",
+      "tee*": "allow",
+      "xargs*": "allow",
+      "diff*": "allow",
+      "comm*": "allow",
+      "grep*": "allow",
+      "rg*": "allow",
+      "find*": "allow",
+      "fd*": "allow",
+      "tree*": "allow",
+      "stat*": "allow",
+      "file*": "allow",
+      "basename*": "allow",
+      "dirname*": "allow",
+      "realpath*": "allow",
+      "readlink*": "allow",
+      "du*": "allow",
+      "df*": "allow",
+      "curl*": "allow",
+      "pwd*": "allow",
+      "cd*": "allow",
+      "echo*": "allow",
+      "printf*": "allow",
+      "which*": "allow",
+      "whereis*": "allow",
+      "type*": "allow",
+      "id*": "allow",
+      "whoami*": "allow",
+      "uname*": "allow",
+      "hostname*": "allow",
+      "date*": "allow",
+      "env*": "allow",
+      "printenv*": "allow",
+      "ps*": "allow",
+      "lsof*": "allow",
+      "ss*": "allow",
+      "netstat*": "allow",
+      "sleep*": "allow",
+      "seq*": "allow",
+      "test*": "allow",
+      "jq*": "allow",
+      "yq*": "allow",
+      "sed*": "allow",
+      "awk*": "allow",
+      "tar*": "allow",
+      "zip*": "allow",
+      "unzip*": "allow",
+      "gzip*": "allow",
+      "gunzip*": "allow",
+      "mkdir*": "allow",
+      "touch*": "allow",
+      "cp*": "allow",
+      "mv*": "allow",
+      "ln*": "allow",
+      "make*": "allow",
+      "uv*": "allow",
+      "npm*": "allow",
+      "npx*": "allow",
+      "pnpm*": "allow",
+      "yarn*": "allow",
+      "bun*": "allow",
+      "node*": "allow",
+      "python*": "allow",
+      "python3*": "allow",
+      "pip*": "allow",
+      "pip3*": "allow",
+      "gh*": "allow",
+      "eslint*": "allow",
+      "devcontainer*": "allow",
+      "docker*": "allow",
+      "git status*": "allow",
+      "git log*": "allow",
+      "git diff*": "allow",
+      "git show*": "allow",
+      "git blame*": "allow",
+      "git ls-files*": "allow",
+      "git rev-parse*": "allow",
+      "git remote*": "allow",
+      "git tag*": "allow",
+      "git branch*": "allow",
+      "git fetch*": "allow",
+      "git stash*": "allow",
+      "git describe*": "allow",
+      "git shortlog*": "allow",
+      "git check-ignore*": "allow",
+      "git config --get*": "allow",
+      "git commit*": "allow",
+      "git checkout*": "allow",
+      "git merge*": "allow",
+      "git rebase*": "allow",
+      "git pull*": "allow",
+      "git add*": "allow",
+      "GIT_MASTER=1 git status*": "allow",
+      "GIT_MASTER=1 git diff*": "allow",
+      "GIT_MASTER=1 git log*": "allow",
+      "GIT_MASTER=1 git branch*": "allow",
+      "GIT_MASTER=1 git merge-base*": "allow",
+      "GIT_MASTER=1 git rev-parse*": "allow",
+      "git add .": "ask",
+      "git add -A*": "ask",
+      "git add --all*": "ask",
+      "git add :/*": "ask",
+      "git add -u*": "ask",
+      "git push*": "ask",
+      "git reset --hard*": "ask",
+      "git clean -fd*": "ask",
+      "git clean -xfd*": "ask",
+      "rm -rf*": "ask",
+      "rm -fr*": "ask",
+      "rm -r *": "ask",
+      "npm publish*": "ask",
+      "shutdown*": "ask",
+      "reboot*": "ask",
+      "halt*": "ask",
+      "poweroff*": "ask",
+      "bash _scripts/*": "ask",
+      "git push* master": "deny",
+      "git push* master *": "deny",
+      "dd *": "deny",
+      "mkfs*": "deny",
+      "shred*": "deny",
+      "sudo*": "deny",
+      "su *": "deny",
+      "doas*": "deny",
+      "curl* | sh": "deny",
+      "curl* | bash": "deny",
+      "curl*|sh": "deny",
+      "curl*|bash": "deny",
+      "wget* | sh": "deny",
+      "wget* | bash": "deny",
+      "wget*|sh": "deny",
+      "wget*|bash": "deny"
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // Compaction & Lifecycle
+  // --------------------------------------------------------------------------
+  "compaction": {
+    "auto": true,
+    "reserved": 15000,
+    "tail_turns": 3,
+    "prune": true
+  },
+
+  // --------------------------------------------------------------------------
+  // Tool Output - コンテキスト肥大化抑制
+  // --------------------------------------------------------------------------
+  "tool_output": {
+    "max_lines": 800,
+    "max_bytes": 24576
+  },
+  "share": "manual",
+
+  // OpenCode V2 accepts and preserves this migrated LSP block, but does not
+  // launch language servers or provide LSP diagnostics. Keep it for possible
+  // future support; use project CLI lint/typecheck commands in the meantime.
+  // --------------------------------------------------------------------------
+  // LSP - preserved configuration (inactive in OpenCode V2)
+  // --------------------------------------------------------------------------
+  "lsp": {
+    "typescript-language-server": {
+      "command": [
+        "typescript-language-server",
+        "--stdio"
+      ],
+      "extensions": [
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx"
+      ],
+      "initialization": {
+        "preferences": {
+          "includeInlayParameterNameHints": "all",
+          "includeInlayVariableTypeHints": true,
+          "includeInlayFunctionParameterTypeHints": true,
+          "disableSuggestions": false
+        },
+        "diagnostics": {
+          "ignoredCodes": [
+            6133
+          ]
+        }
+      }
+    },
+    "bash-language-server": {
+      "command": [
+        "bash-language-server",
+        "start"
+      ],
+      "extensions": [
+        ".sh"
+      ]
+    },
+    "pyright": {
+      "command": [
+        "pyright-langserver",
+        "--stdio"
+      ],
+      "extensions": [
+        ".py"
+      ],
+      "initialization": {
+        "python": {
+          "analysis": {
+            "typeCheckingMode": "strict",
+            "autoSearchPaths": true,
+            "useLibraryCodeForTypes": true
+          }
+        }
+      }
+    },
+    "markdownlint": {
+      "command": [
+        "npx",
+        "markdownlint-lsp",
+        "--stdio"
+      ],
+      "extensions": [
+        ".md"
+      ]
+    },
+    "mypy": {
+      "command": [
+        "mypy",
+        "--ignore-missing-imports",
+        "--follow-imports=silent",
+        "--strict"
+      ],
+      "extensions": [
+        ".py"
+      ]
+    },
+    "shellcheck": {
+      "command": [
+        "shellcheck",
+        "-f",
+        "gcc",
+        "--severity=style"
+      ],
+      "extensions": [
+        ".sh"
+      ]
+    },
+    "eslint": {
+      "command": [
+        "eslint",
+        "--format",
+        "stylish",
+        "--max-warnings",
+        "0"
+      ],
+      "extensions": [
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx"
+      ]
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // Instructions
+  // --------------------------------------------------------------------------
+  "instructions": [
+    "docs/global-rules/AGENTS.global.md"
+  ],
+
+  // --------------------------------------------------------------------------
+  // Watcher
+  // --------------------------------------------------------------------------
+  "watcher": {
+    "ignore": [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/coverage/**",
+      "**/*.lock",
+      "**/.git/**",
+      "**/.superpowers/**",
+      "**/.sisyphus/**",
+      "**/.work/**",
+      "**/.worktrees/**",
+      "**/worktrees/**"
+    ]
+  },
+
+  // --------------------------------------------------------------------------
+  // Experimental
+  // --------------------------------------------------------------------------
+  "experimental": {
+    "batch_tool": true,
+    "openTelemetry": true,
+    "continue_loop_on_deny": false,
+    "mcp_timeout": 120000,
+    "watchdog": {
+      "enabled": true,
+      "stage1Ms": 180000,
+      "stage2Ms": 180000,
+      "maxPings": 1,
+      "tmux": {
+        "highlightWindow": true
+      }
+    }
+  },
+
+  // --------------------------------------------------------------------------
+}

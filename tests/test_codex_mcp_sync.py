@@ -1,5 +1,4 @@
 import importlib.util
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -16,18 +15,9 @@ generate_mcp = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(generate_mcp)
 
 
-def test_sync_mcp_runs_codex_mcp_generator() -> None:
-    result = subprocess.run(
-        ["make", "-n", "sync-mcp"],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-
-    assert "generate-gemini-codex-mcp.py --codex-only" in result.stdout
-
-
+# The real Make execution contract lives in test_v3_make_contract.py:
+# test_legacy_sync_entries_run_like_canonical_sync exercises the wrapped
+# recipe; make -n cannot see through v3_locked and gives false assurance.
 def test_setup_agents_applies_codex_configuration() -> None:
     makefile = (PROJECT_ROOT / "_mk" / "main.mk").read_text(encoding="utf-8")
 
@@ -89,13 +79,12 @@ def test_mcp_entries_skips_registry_string_entries() -> None:
     assert entries == [{"name": "codegraph", "command": "codegraph"}]
 
 
-def test_sync_mcp_normalizes_opencode_after_apm_install() -> None:
+def test_sync_mcp_does_not_deploy_opencode_config() -> None:
+    """v3: opencode config deployment belongs to host/opencode2/sync_apm.py
+    (canonical APM stage flow); make sync-mcp must not regenerate or link it."""
     makefile = (PROJECT_ROOT / "_mk" / "mcp.mk").read_text(encoding="utf-8")
 
-    apm_install_index = makefile.index("apm install --force")
-    sync_opencode_index = makefile.index("$(MAKE) sync-opencode")
-
-    assert sync_opencode_index > apm_install_index
+    assert "sync-opencode" not in makefile
 
 
 def test_codex_server_resolves_environment_placeholders_in_stdio_arguments(

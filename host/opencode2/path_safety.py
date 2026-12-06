@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 
-VERSION = "2.3.2"
+VERSION = "2.4.2"
 PRIVATE_ROOTS = (
     ".config/opencode-v2",
     ".local/share/opencode-v2",
@@ -103,6 +103,11 @@ def _validate_private_files(root: Path) -> None:
 
 
 def _validate_launcher_destinations(root: Path) -> None:
+    standard = check_chain(root, ".local/bin/opencode")
+    if standard.is_symlink():
+        fail(f"Host V2 launcher destination is a symlink: {standard}")
+    if standard.exists() and not standard.is_file():
+        fail(f"Host V2 launcher destination is not a regular file: {standard}")
     launcher = check_chain(root, ".local/bin/opencode2")
     if launcher.is_symlink():
         fail(f"Host V2 launcher destination is a symlink: {launcher}")
@@ -113,6 +118,18 @@ def _validate_launcher_destinations(root: Path) -> None:
         fail(f"Host V2 launcher helper destination is unsafe: {helper}")
 
 
+def _validate_legacy_prefixes(root: Path) -> None:
+    """Reject redirected (symlinked) opencode-v2-* private prefixes."""
+    opt = root / ".local" / "opt"
+    if not opt.is_dir():
+        return
+    for prefix in sorted(opt.glob("opencode-v2-*")):
+        if prefix.is_symlink():
+            fail(f"Host V2 private prefix is a symlink: {prefix}")
+        if prefix.exists() and not prefix.is_dir():
+            fail(f"Host V2 private prefix is not a directory: {prefix}")
+
+
 def validate_host_paths(home: Path) -> None:
     """Validate all dedicated roots and reject overlap with OpenCode V1."""
     root = absolute_home(home)
@@ -120,6 +137,7 @@ def validate_host_paths(home: Path) -> None:
     _validate_private_directories(root)
     _validate_private_files(root)
     _validate_launcher_destinations(root)
+    _validate_legacy_prefixes(root)
 
 
 def validate_cli(home: Path) -> Path:

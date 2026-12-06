@@ -19,7 +19,7 @@ MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 if args == ['--version']:
-    print(os.environ.get('FAKE_APM_VERSION', 'apm 0.37.0'))
+    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 0.39.1'))
     sys.exit()
 if os.environ.get('FAKE_APM_FAIL') == args[0]:
     sys.exit(25)
@@ -32,10 +32,10 @@ if 'x-variants:' in manifest or '&gpt_variants' in manifest or 'provider:' in ma
     sys.exit(43)
 if 'dependencies:' not in manifest or 'targets:' not in manifest:
     sys.exit(44)
-for required in ['greptileai/skills/skills/check-pr', 'greptileai/skills/skills/greploop']:
+for required in ['greptileai/skills//check-pr', 'greptileai/skills//greploop']:
     if required not in manifest:
         sys.exit(46)
-for forbidden in ['greptileai/skills//check-pr', 'greptileai/skills//greploop',
+for forbidden in ['greptileai/skills/skills/check-pr', 'greptileai/skills/skills/greploop',
                   'anthropics/claude-code//plugins/code-review']:
     if forbidden in manifest:
         sys.exit(47)
@@ -49,7 +49,10 @@ if args[0] == 'install':
     (root / 'opencode.json').write_text(json.dumps({'mcp':{'servers':{
         'example':{'type':'remote', 'url':'https://example.invalid/mcp', 'disabled':False},
         'codegraph':{'type':'local', 'command':['_scripts/codegraph-bootstrap.sh','serve','--mcp'],
-                     'cwd':'.', 'disabled':True}}}}))
+                     'cwd':'.', 'disabled':True},
+        'skillport':{'type':'local', 'command':['uvx','skillport-mcp'],
+                     'environment':{'SKILLPORT_SKILLS_DIR':'${env:SKILLPORT_SKILLS_DIR:-.agents/skills}'},
+                     'disabled':False}}}}))
 if args[0] == 'compile':
     (root / 'AGENTS.md').write_text('instructions')
 '''
@@ -82,6 +85,34 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse((self.home / '.local').exists())
 
+    def test_check_and_apply_reject_apm_version_different_from_manifest(self):
+        for action in ('--check', '--apply'):
+            with self.subTest(action=action):
+                result = self.run_cli(
+                    action,
+                    env={**self.env, 'FAKE_APM_VERSION': 'apm 0.37.0'},
+                )
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                if action == '--check':
+                    self.assertFalse((self.home / '.local').exists())
+                else:
+                    self.assertFalse(
+                        (self.home / '.local/share/opencode-v2/'
+                         'apm-host-snapshots').exists())
+
+    def test_apply_rejects_prerelease_runtime_against_stable_manifest_pin(self):
+        before = self.config.read_bytes()
+        result = self.run_cli(
+            '--apply',
+            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 0.39.1-rc.1'},
+        )
+
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('0.39.1-rc.1', result.stderr)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertFalse(
+            (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
+
     def test_initial_apply_disables_mcp_and_preserves_v1(self):
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode,0,result.stderr)
@@ -89,6 +120,10 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         self.assertTrue(obj['mcp']['servers']['example']['disabled'])
         self.assertEqual(obj['update'], 'disable')
+        self.assertEqual(
+            obj['mcp']['servers']['skillport']['environment']['SKILLPORT_SKILLS_DIR'],
+            '{env:HOME}/.config/opencode-v2/opencode/skills',
+        )
         for name in ['AGENTS.md','skills','commands']:
             self.assertTrue((self.config.parent / name).is_symlink())
         self.assertEqual((self.config.parent/'AGENTS.md').read_text(), 'instructions')
@@ -293,27 +328,33 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertNotIn('provider:', reduced)
         original_deps = yaml.safe_load(original)['dependencies']['apm']
         staged_deps = yaml.safe_load(reduced)['dependencies']['apm']
-        rewrites = {
-            'greptileai/skills//check-pr': 'greptileai/skills/skills/check-pr',
-            'greptileai/skills//greploop': 'greptileai/skills/skills/greploop',
-        }
+        self.assertEqual(
+            yaml.safe_load(reduced)['targets'],
+            yaml.safe_load(original)['targets'],
+        )
+        self.assertEqual(
+            yaml.safe_load(reduced)['executables'],
+            yaml.safe_load(original)['executables'],
+        )
         excluded = 'anthropics/claude-code//plugins/code-review'
         self.assertEqual(
             staged_deps,
-            [rewrites.get(dep, dep) for dep in original_deps if dep != excluded],
+            [dep for dep in original_deps if dep != excluded],
         )
         self.assertEqual(len(staged_deps), len(original_deps) - 1)
-        self.assertEqual(yaml.safe_load(reduced)['dependencies']['mcp'],
-                         yaml.safe_load(original)['dependencies']['mcp'])
+        self.assertEqual(
+            yaml.safe_load(reduced)['dependencies']['mcp'],
+            yaml.safe_load(original)['dependencies']['mcp'],
+        )
 
     def test_check_logs_only_explicit_host_dependency_changes(self):
         result = self.run_cli('--check')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('22 packages, 12 MCP entries', result.stdout)
-        self.assertEqual(result.stderr.count('APM_HOST_V2_REWRITE:'), 2)
+        self.assertEqual(result.stderr.count('APM_HOST_V2_REWRITE:'), 0)
         self.assertEqual(result.stderr.count('APM_HOST_V2_EXCLUDE:'), 1)
-        self.assertIn('greptileai/skills/skills/check-pr', result.stderr)
-        self.assertIn('greptileai/skills/skills/greploop', result.stderr)
+        self.assertNotIn('greptileai/skills/skills/check-pr', result.stderr)
+        self.assertNotIn('greptileai/skills/skills/greploop', result.stderr)
         self.assertIn('anthropics/claude-code//plugins/code-review', result.stderr)
         self.assertFalse((self.home / '.local').exists())
 
@@ -443,12 +484,14 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('cannot parse apm --version', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
-        self.assertFalse((self.home / '.local').exists())
+        self.assertFalse(
+            (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
 
     def test_old_apm_is_rejected(self):
         result = self.run_cli('--apply',env={**self.env,'FAKE_APM_VERSION':'apm 0.31.0'})
         self.assertNotEqual(result.returncode,0)
-        self.assertFalse((self.home/'.local').exists())
+        self.assertFalse(
+            (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
 
     def test_apm_failure_does_not_touch_v2(self):
         before=self.config.read_bytes()
@@ -522,6 +565,76 @@ class APMHostV2Tests(unittest.TestCase):
         result=self.run_cli('--check')
         self.assertNotEqual(result.returncode,0)
         self.assertFalse((self.home/'.local').exists())
+
+    def test_check_still_requires_installed_area(self):
+        self.config.unlink()
+        self.config.parent.rmdir()
+        (self.home/'.config/opencode-v2').rmdir()
+        result=self.run_cli('--check')
+        self.assertNotEqual(result.returncode,0)
+        self.assertFalse((self.home/'.config/opencode-v2').exists(),
+                         'the read-only check must not create the private area')
+
+    def test_apply_deploys_first_managed_config_on_validated_fresh_area(self):
+        # The --apply writer owns first deployment: after the read-only path
+        # validation passes, a missing private area and live config are
+        # created atomically (0600) instead of being pre-seeded unvalidated.
+        self.config.unlink()
+        self.config.parent.rmdir()
+        (self.home/'.config/opencode-v2').rmdir()
+        result=self.run_cli('--apply')
+        self.assertEqual(result.returncode,0,result.stderr)
+        obj = json.loads(self.config.read_text())
+        self.assertTrue(obj['mcp']['servers']['example']['disabled'])
+        self.assertTrue(obj['mcp']['servers']['codegraph']['disabled'])
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(
+            (self.config.parent/'apm-host-sync-state.json').is_file())
+        # The managed writer deploys the model slice on a fresh machine too.
+        self.assertTrue(obj['model'])
+        self.assertTrue(
+            (self.config.parent/'model-host-sync-state.json').is_file())
+        for name in ['AGENTS.md', 'skills', 'commands']:
+            self.assertTrue((self.config.parent/name).is_symlink())
+        self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
+        # The bootstrapped area keeps the normal repeat-apply contract.
+        self.assertEqual(self.run_cli('--apply').returncode, 0)
+
+    def test_apply_deploys_dual_receipts_and_managed_model_slice(self):
+        # F-002: the single managed writer deploys the rendered model slice
+        # and BOTH ownership receipts; sync_apm only builds the APM stage.
+        result = self.run_cli('--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        obj = json.loads(self.config.read_text())
+        self.assertTrue(obj['model'])
+        self.assertIsInstance(obj['providers'], dict)
+        self.assertIsInstance(obj['policies'], list)
+        fingerprint = hashlib.sha256(json.dumps(
+            {k: obj[k] for k in ('model', 'providers', 'policies')},
+            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        model_state = json.loads(
+            (self.config.parent / 'model-host-sync-state.json').read_text())
+        self.assertEqual(
+            model_state,
+            {'source': 'apm.yml:opencode_v2', 'managed_sha256': fingerprint},
+        )
+        # A repeat apply keeps both receipts valid and stays idempotent.
+        self.assertEqual(self.run_cli('--apply').returncode, 0)
+
+    def test_apply_rejects_symlinked_private_area_without_writes(self):
+        # The retired Make-layer seed wrote through redirected private roots
+        # before validation; the integrated writer must refuse instead.
+        self.config.unlink()
+        self.config.parent.rmdir()
+        private_root = self.home/'.config/opencode-v2'
+        private_root.rmdir()
+        outside = Path(self.tmp.name) / 'outside-config'
+        outside.mkdir()
+        private_root.symlink_to(outside, target_is_directory=True)
+        result=self.run_cli('--apply')
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertFalse((outside/'opencode').exists())
 
     def test_check_rejects_host_v2_config_root_redirect_to_v1(self):
         self.config.unlink()

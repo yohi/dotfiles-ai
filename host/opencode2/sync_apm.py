@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Stage Microsoft APM output for Host OpenCode V2 without touching V1."""
+"""Stage Microsoft APM output for Host OpenCode V2 without touching V1.
+
+The Host V2 live config is written by _scripts/generate-config.py only
+(design §119): this module builds and freezes the APM stage, then delegates
+the ownership merge, snapshot promotion, adapter swap and receipts to the
+managed writer CLI.
+"""
 from __future__ import annotations
 
 import argparse
@@ -8,12 +14,15 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
-import uuid
 from typing import NoReturn, cast
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
+from v3_apply_lock import apply_lock
 
 import yaml
 from path_safety import check_chain, validate_host_paths
@@ -21,12 +30,8 @@ from path_safety import check_chain, validate_host_paths
 REPO = Path(__file__).resolve().parents[2]
 REQUIRED_APM = (0, 37, 0)
 
-# APM 0.37 reads virtual subfolders relative to the repository root.
-# Keep source apm.yml immutable; adjust only the Host V2 stage manifest.
-HOST_V2_APM_PATH_REWRITES = {
-    "greptileai/skills//check-pr": "greptileai/skills/skills/check-pr",
-    "greptileai/skills//greploop": "greptileai/skills/skills/greploop",
-}
+# Keep dependency identities from source apm.yml unchanged: the committed lock
+# records these selections under APM's normalized package identity.
 HOST_V2_APM_EXCLUDED = {
     "anthropics/claude-code//plugins/code-review":
         "Claude Code plugin path is absent upstream; not a Host V2 skill",
@@ -37,12 +42,14 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 APM_SOURCE_FILE = "apm.yml"
+APM_LOCK_FILE = "apm.lock.yaml"
 OPENCODE_JSON_FILE = "opencode.json"
 PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
 APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
 APM_STATE_FILE = "apm-host-sync-state.json"
 APM_SNAPSHOT_ERROR = "APM snapshot is missing or outside the Host V2 private area"
 SKILLS_ADAPTER_PATH = ".agents/skills"
+SKILLS_OWNERSHIP_FILE = ".agents/.apm-runtime-skills.json"
 COMMANDS_ADAPTER_PATH = ".opencode/commands"
 AGENTS_FILE = "AGENTS.md"
 
@@ -126,19 +133,30 @@ def read_object(path: Path, *, root: Path) -> dict:
     return cast(dict, value)
 
 
-def apm_version(command: str) -> tuple[int, int, int]:
+def apm_version(command: str) -> str:
     proc = subprocess.run([command, "--version"], text=True, capture_output=True, timeout=15, check=True)
-    match = re.search(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?!\d)", proc.stdout + proc.stderr)
+    match = re.search(
+        r"(?<!\d)(\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)"
+        r"(?![0-9A-Za-z.-])",
+        proc.stdout + proc.stderr,
+    )
     if not match:
         stop("cannot parse apm --version")
-    version = (
-        int(match.group(1)),
-        int(match.group(2)),
-        int(match.group(3)),
-    )
-    if version < REQUIRED_APM:
+    version = match.group(1)
+    core = tuple(int(part) for part in version.split("-", 1)[0].split("."))
+    if core < REQUIRED_APM:
         stop("APM 0.37.0 or newer is required; upgrade it separately, not via this script")
     return version
+
+
+def expected_apm_version() -> str:
+    """Read the pinned APM version through the shared strict manifest contract."""
+    contract = runpy.run_path(str(REPO / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](REPO / APM_SOURCE_FILE)
+    pinned = contract["read_versions"](manifest)["apm"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", pinned):
+        stop("the Host V2 APM pin must be a stable X.Y.Z version")
+    return cast(str, pinned)
 
 
 def _load_apm_source() -> dict:
@@ -154,23 +172,15 @@ def _load_apm_source() -> dict:
     return parsed
 
 
-def _remap_apm_packages(packages: list) -> list:
-    remapped = []
+def _project_apm_packages(packages: list) -> list:
+    projected = []
     for dependency in packages:
         if isinstance(dependency, str) and dependency in HOST_V2_APM_EXCLUDED:
             print(f"APM_HOST_V2_EXCLUDE: {dependency} "
                   f"({HOST_V2_APM_EXCLUDED[dependency]})", file=sys.stderr)
             continue
-        if isinstance(dependency, str) and dependency in HOST_V2_APM_PATH_REWRITES:
-            corrected = HOST_V2_APM_PATH_REWRITES[dependency]
-            if corrected in packages or corrected in remapped:
-                stop(f"ambiguous duplicate Host V2 dependency: {corrected}")
-            print(f"APM_HOST_V2_REWRITE: {dependency} -> {corrected}",
-                  file=sys.stderr)
-            remapped.append(corrected)
-        else:
-            remapped.append(dependency)
-    return remapped
+        projected.append(dependency)
+    return projected
 
 
 def _render_apm_manifest(manifest: dict) -> str:
@@ -191,30 +201,56 @@ def prepare_apm_manifest() -> tuple[dict, str, list[str]]:
     packages, servers = dependencies.get("apm"), dependencies.get("mcp")
     if not isinstance(packages, list) or not isinstance(servers, list):
         stop("APM SSOT must contain dependencies.apm and dependencies.mcp lists")
+    targets = parsed.get("targets")
+    if (not isinstance(targets, list)
+            or not all(isinstance(target, str) and target for target in targets)
+            or "opencode" not in targets):
+        stop("APM SSOT targets must include opencode")
+    executables = parsed.get("executables")
+    if executables is not None and not isinstance(executables, dict):
+        stop("APM SSOT executables policy must be a mapping")
     if not packages and not servers:
         stop("APM SSOT has no dependencies to synchronize")
     if any(not isinstance(item, (str, dict)) for item in [*packages, *servers]):
         stop("APM SSOT dependencies contain an unsupported entry")
     if not isinstance(parsed.get("name"), str) or not parsed["name"]:
         stop("APM SSOT name is missing")
-    # Repair the two confirmed Greptile monorepo paths for APM 0.37. Exclude
-    # the confirmed non-existent Claude Code-only plugin reference. Do not
-    # silently filter any other dependency; preserve remaining entries exactly.
-    remapped_packages = _remap_apm_packages(packages)
-    if not remapped_packages and not servers:
+    # Exclude only the confirmed non-existent Claude Code-only plugin
+    # reference. Preserve every other dependency identity exactly so the
+    # committed lock matches the projected frozen manifest.
+    projected_packages = _project_apm_packages(packages)
+    if not projected_packages and not servers:
         stop("Host V2 manifest would have no dependencies")
     manifest = {
         "name": parsed["name"],
         "version": str(parsed.get("version", "1.0.0")),
-        "targets": ["opencode"],
-        "dependencies": {"apm": remapped_packages, "mcp": servers},
+        # Preserve the committed lock's full manifest target contract. The
+        # --target opencode install/compile options still limit stage outputs.
+        "targets": targets,
+        "dependencies": {"apm": projected_packages, "mcp": servers},
     }
+    if executables is not None:
+        manifest["executables"] = executables
     rendered = _render_apm_manifest(manifest)
     return manifest, rendered, host_plugins
 
 
 def stage_apm_source(stage: Path, rendered: str) -> None:
     (stage / APM_SOURCE_FILE).write_text(rendered, encoding="utf-8")
+    # --frozen reads the committed lock beside the manifest: --root redirects
+    # lock writes only, so the stage must hold the repo's lock verbatim.
+    lock = REPO / APM_LOCK_FILE
+    if not lock.is_file():
+        stop("missing apm.lock.yaml; run the APM lock step before --frozen sync")
+    shutil.copyfile(lock, stage / APM_LOCK_FILE)
+    # APM verifies locked deployed files with `git check-ignore` against the
+    # deploy root; the stage is outside the repo, so the repo's gitignore
+    # contract needs a bare git worktree beside the staged files. The
+    # worktree is process scaffolding and is removed before promotion.
+    if not (REPO / ".gitignore").is_file():
+        stop("missing .gitignore; the stage replays the repo ignore contract")
+    shutil.copyfile(REPO / ".gitignore", stage / ".gitignore")
+    subprocess.run(["git", "init", "-q"], cwd=stage, check=True)
     # APM compiles local primitives from cwd/.apm, not from --root. Copy only
     # approved instruction sources; never follow symlinks or copy credentials.
     source = REPO / ".apm/instructions"
@@ -232,6 +268,236 @@ def stage_apm_source(stage: Path, rendered: str) -> None:
                     or item.stat().st_size > 256 * 1024):
                 stop("unsafe local APM instruction primitive")
             shutil.copyfile(item, target / item.name)
+
+
+def normalize_host_v2_stage(stage: Path) -> None:
+    """Adapt APM's unconverted SkillPort default to the private V2 adapter."""
+    config_path = stage / OPENCODE_JSON_FILE
+    config = read_object(config_path, root=stage)
+    mcp = config.get("mcp")
+    servers = mcp.get("servers") if isinstance(mcp, dict) else None
+    skillport = servers.get("skillport") if isinstance(servers, dict) else None
+    environment = (
+        skillport.get("environment") if isinstance(skillport, dict) else None)
+    if not isinstance(environment, dict):
+        return
+
+    source_value = "${env:SKILLPORT_SKILLS_DIR:-.agents/skills}"
+    private_adapter = f"{{env:HOME}}/{PRIVATE_CONFIG_DIR}/skills"
+    if environment.get("SKILLPORT_SKILLS_DIR") != source_value:
+        return
+    environment["SKILLPORT_SKILLS_DIR"] = private_adapter
+    config_path.write_text(
+        json.dumps(config, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _validate_skill_tree(root: Path) -> None:
+    for current, directories, files in os.walk(root, followlinks=False):
+        for name in (*directories, *files):
+            if (Path(current) / name).is_symlink():
+                stop(f"symlinked APM skill content is unsafe: {Path(current) / name}")
+
+
+def _runtime_skill_ownership() -> set[str]:
+    adapters = REPO / ".agents"
+    receipt = REPO / SKILLS_OWNERSHIP_FILE
+    if adapters.is_symlink() or (adapters.exists() and not adapters.is_dir()):
+        stop(f"shared runtime skills path is unsafe: {adapters}")
+    if not receipt.exists() and not receipt.is_symlink():
+        return set()
+    if receipt.is_symlink() or not receipt.is_file():
+        stop(f"shared runtime skills ownership receipt is unsafe: {receipt}")
+    try:
+        value = json.loads(receipt.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        stop("cannot read shared runtime skills ownership receipt")
+    names = value.get("skills") if isinstance(value, dict) else None
+    if (not isinstance(value, dict) or set(value) != {"skills"}
+            or not isinstance(names, list)
+            or any(not isinstance(name, str) or not name
+                   or Path(name).name != name or name in (".", "..")
+                   for name in names)
+            or len(names) != len(set(names))):
+        stop("shared runtime skills ownership receipt is invalid")
+    return set(names)
+
+
+def _previous_snapshot_skill_names(home: Path) -> set[str]:
+    """Recover the prior APM-owned skill set when upgrading from no receipt."""
+    private = home / PRIVATE_CONFIG_DIR
+    state_path = private / APM_STATE_FILE
+    if not state_path.exists() and not state_path.is_symlink():
+        return set()
+    state = read_object(state_path, root=private)
+    snapshot_text = state.get("snapshot")
+    snapshot_root = home / APM_SNAPSHOT_DIR
+    if not isinstance(snapshot_text, str) or not snapshot_text:
+        stop("APM snapshot identity is missing")
+    snapshot = Path(snapshot_text)
+    if (not snapshot.is_absolute() or snapshot.parent != snapshot_root
+            or not snapshot.name.startswith("snapshot-")):
+        stop(APM_SNAPSHOT_ERROR)
+    check_chain(home, snapshot.relative_to(home).as_posix())
+    staged_root = snapshot / SKILLS_ADAPTER_PATH
+    if not staged_root.exists() and not staged_root.is_symlink():
+        return set()
+    if staged_root.is_symlink() or not staged_root.is_dir():
+        stop("previous APM snapshot skills path is unsafe")
+    names: set[str] = set()
+    for source in staged_root.iterdir():
+        if (source.is_symlink() or not source.is_dir()
+                or source.name in ("", ".", "..")):
+            stop(f"invalid previous APM skill directory: {source}")
+        _validate_skill_tree(source)
+        names.add(source.name)
+    return names
+
+
+def refresh_runtime_skills(
+    stage: Path, *, previously_managed: set[str] | None = None,
+) -> None:
+    """Refresh staged skills and remove only entries with APM ownership."""
+    staged_root = stage / SKILLS_ADAPTER_PATH
+    if staged_root.is_symlink() or (staged_root.exists() and not staged_root.is_dir()):
+        stop("staged APM skills path is unsafe")
+    staged_skills = (
+        sorted(staged_root.iterdir(), key=lambda item: item.name)
+        if staged_root.is_dir() else []
+    )
+    for source in staged_skills:
+        if (source.is_symlink() or not source.is_dir()
+                or source.name in ("", ".", "..")):
+            stop(f"invalid staged APM skill directory: {source}")
+        _validate_skill_tree(source)
+
+    adapters = REPO / ".agents"
+    runtime = REPO / SKILLS_ADAPTER_PATH
+    receipt = REPO / SKILLS_OWNERSHIP_FILE
+    for path in (adapters, runtime):
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            stop(f"shared runtime skills path is unsafe: {path}")
+    old_managed = _runtime_skill_ownership()
+    if previously_managed:
+        old_managed.update(previously_managed)
+    new_managed = {source.name for source in staged_skills}
+    stale_managed = old_managed - new_managed
+    for source in staged_skills:
+        dest = runtime / source.name
+        if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+            stop(f"unsafe shared runtime skill destination: {dest}")
+    for name in stale_managed:
+        dest = runtime / name
+        if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+            stop(f"unsafe stale shared runtime skill destination: {dest}")
+        stale_backup_candidate = runtime / (
+            f".removed-{name}-{os.getpid()}-{sorted(stale_managed).index(name)}")
+        if stale_backup_candidate.exists() or stale_backup_candidate.is_symlink():
+            stop("runtime skill removal backup path already exists: "
+                 f"{stale_backup_candidate}")
+
+    runtime.mkdir(parents=True, exist_ok=True)
+    prepared: list[tuple[Path, Path, Path | None]] = []
+    promoted: list[tuple[Path, Path | None]] = []
+    removed: list[tuple[Path, Path]] = []
+    try:
+        for index, source in enumerate(staged_skills):
+            dest = runtime / source.name
+            temp = Path(tempfile.mkdtemp(
+                prefix=f".refresh-{source.name}-", dir=runtime))
+            prepared_backup = (
+                runtime / f".previous-{source.name}-{os.getpid()}-{index}"
+                if dest.exists() else None
+            )
+            prepared.append((temp, dest, prepared_backup))
+            shutil.copytree(source, temp, symlinks=False, dirs_exist_ok=True)
+        for _, _, prior_backup in prepared:
+            if prior_backup is not None and (
+                    prior_backup.exists() or prior_backup.is_symlink()):
+                stop(f"runtime skill backup path already exists: {prior_backup}")
+        for prepared_temp, dest, prior_backup in prepared:
+            if prior_backup is not None:
+                os.replace(dest, prior_backup)
+            try:
+                os.replace(prepared_temp, dest)
+            except OSError:
+                if prior_backup is not None and prior_backup.exists():
+                    os.replace(prior_backup, dest)
+                raise
+            promoted.append((dest, prior_backup))
+        for index, name in enumerate(sorted(stale_managed)):
+            dest = runtime / name
+            if not dest.exists():
+                continue
+            stale_backup = runtime / f".removed-{name}-{os.getpid()}-{index}"
+            os.replace(dest, stale_backup)
+            removed.append((dest, stale_backup))
+        fd, temp_receipt = tempfile.mkstemp(
+            prefix=".apm-runtime-skills-", dir=adapters)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"skills": sorted(new_managed)}, stream, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temp_receipt, 0o600)
+            os.replace(temp_receipt, receipt)
+        finally:
+            if os.path.lexists(temp_receipt):
+                os.unlink(temp_receipt)
+    except OSError as exc:
+        for promoted_dest, promoted_backup in reversed(promoted):
+            try:
+                if promoted_dest.exists():
+                    shutil.rmtree(promoted_dest)
+                if promoted_backup is not None and promoted_backup.exists():
+                    os.replace(promoted_backup, promoted_dest)
+            except OSError as rollback_error:
+                print(
+                    "APM_HOST_V2_WARNING: runtime rollback failed; "
+                    f"preserved backup {promoted_backup}: {rollback_error}",
+                    file=sys.stderr,
+                )
+        for removed_dest, removed_backup in reversed(removed):
+            try:
+                if removed_backup.exists():
+                    os.replace(removed_backup, removed_dest)
+            except OSError as rollback_error:
+                print(
+                    "APM_HOST_V2_WARNING: runtime rollback failed; "
+                    f"preserved backup {removed_backup}: {rollback_error}",
+                    file=sys.stderr,
+                )
+        stop(f"cannot atomically refresh shared runtime skills: {exc}")
+    else:
+        for _, _, promoted_backup in prepared:
+            if promoted_backup is not None and promoted_backup.exists():
+                try:
+                    shutil.rmtree(promoted_backup)
+                except OSError as exc:
+                    print(f"APM_HOST_V2_WARNING: preserved runtime backup {promoted_backup}: {exc}",
+                          file=sys.stderr)
+        for _, removed_backup in removed:
+            if removed_backup.exists():
+                try:
+                    shutil.rmtree(removed_backup)
+                except OSError as exc:
+                    print(f"APM_HOST_V2_WARNING: preserved runtime backup {removed_backup}: {exc}",
+                          file=sys.stderr)
+    finally:
+        for prepared_temp, _, prepared_backup in prepared:
+            if prepared_temp.exists():
+                shutil.rmtree(prepared_temp)
+            if prepared_backup is not None and prepared_backup.exists():
+                # A backup left behind means rollback/removal itself failed;
+                # preserve it for manual recovery rather than deleting it.
+                print(f"APM_HOST_V2_WARNING: preserved runtime backup {prepared_backup}",
+                      file=sys.stderr)
+        for _, removed_backup in removed:
+            if removed_backup.exists():
+                print(f"APM_HOST_V2_WARNING: preserved runtime backup {removed_backup}",
+                      file=sys.stderr)
 
 
 def destination_ok(dest: Path, prior: dict | None, name: str) -> None:
@@ -306,13 +572,32 @@ def validate_receipt(
     _validate_receipt_snapshot(home, prior, servers)
 
 
-def preflight(home: Path) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
-    """Run all read-only Host V2 ownership, adapter, and SSOT checks."""
+def preflight(
+    home: Path, *, allow_missing_config: bool = False,
+) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
+    """Run the Host V2 ownership, adapter, and SSOT checks.
+
+    With ``allow_missing_config`` (the --apply writer) a validated fresh
+    machine is bootstrapped: the read-only path validation happens first, and
+    only then the missing private area is created and the missing live
+    config is treated as empty so the atomic writer deploys it. The
+    read-only --check keeps requiring an installed, non-symlinked area.
+    """
     validate_host_paths(home)
     private = home / PRIVATE_CONFIG_DIR
+    config_path = private / OPENCODE_JSON_FILE
+    if allow_missing_config and (not private.is_dir() or private.is_symlink()):
+        # check_chain rejected every symlink and V1 overlap above, so this
+        # leaf is either absent or absent under absent real directories.
+        private.mkdir(parents=True)
     if not private.is_dir() or private.is_symlink():
         stop("V2 private configuration directory is unsafe")
-    config = read_object(private / OPENCODE_JSON_FILE, root=private)
+    if config_path.exists() or config_path.is_symlink():
+        config = read_object(config_path, root=private)
+    elif allow_missing_config:
+        config = {}
+    else:
+        stop("missing or unsafe regular JSON file")
     mcp = config.get("mcp", {})
     if not isinstance(mcp, dict) or not isinstance(mcp.get("servers", {}), dict):
         stop("V2 MCP configuration is not an mcp.servers mapping")
@@ -434,11 +719,44 @@ def refresh_codegraph_mcp(home: Path) -> None:
     print("All MCP enablement flags preserved; no index initialization or network calls.")
 
 
-def apply(apm: str, home: Path) -> None:
-    config, mcp, old_servers, _, _, rendered, host_plugins = preflight(home)
-    private = home / PRIVATE_CONFIG_DIR
-    config_path = private / OPENCODE_JSON_FILE
-    state_path = private / APM_STATE_FILE
+def _run_managed_writer(
+    stage: Path, home: Path, version: str,
+) -> None:
+    """Delegate the live V2 config write to the single managed writer CLI.
+
+    Design §119: _scripts/generate-config.py is the only Host V2 writer of
+    the private opencode.json; it owns the ownership merge, the snapshot
+    promotion, the adapter swap, and both receipts. sync_apm only builds and
+    freezes the APM stage that the writer consumes via the pre-validated
+    --target host --apply --stage PATH contract.
+    """
+    generator = REPO / "_scripts" / "generate-config.py"
+    if generator.is_symlink() or not generator.is_file():
+        stop("managed Host V2 writer is missing or unsafe")
+    command = [
+        sys.executable, "-B", str(generator), "--target", "host", "--apply",
+        "--stage", str(stage), "--home", str(home),
+        "--apm-version", version,
+    ]
+    lock_fd = os.environ.get("DOTFILES_V3_LOCK_FD")
+    try:
+        pass_fds = (int(lock_fd),) if lock_fd is not None else ()
+    except ValueError:
+        stop("invalid shared apply lock descriptor; refusing to write")
+    result = subprocess.run(
+        command, cwd=REPO, text=True, capture_output=True, check=False,
+        pass_fds=pass_fds,
+    )
+    if result.stdout:
+        sys.stdout.write(result.stdout)
+    if result.returncode != 0:
+        stop(f"managed Host V2 writer failed: {result.stderr.strip()}")
+
+
+def apply(apm: str, home: Path, version: str) -> None:
+    _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
+    previously_managed = _runtime_skill_ownership()
+    previously_managed.update(_previous_snapshot_skill_names(home))
 
     # APM's --root redirects project package, MCP and lockfile outputs to stage.
     # The seed forces native V2 mcp.servers layout rather than legacy V1 mcp.
@@ -446,89 +764,29 @@ def apply(apm: str, home: Path) -> None:
     snapshots = home / APM_SNAPSHOT_DIR
     snapshots.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=snapshots))
-    promoted = False
     try:
         stage_apm_source(stage, rendered)
         (stage / ".opencode").mkdir()
         (stage / OPENCODE_JSON_FILE).write_text('{"mcp":{"servers":{}}}\n', encoding="utf-8")
-        for args in (["install", "--root", str(stage), "--target", "opencode"],
+        for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
                      ["compile", "--root", str(stage), "--target", "opencode"]):
             # --root redirects writes only; it cannot redirect manifest input.
             subprocess.run([apm, *args], cwd=stage, check=True)
-        generated = read_object(stage / OPENCODE_JSON_FILE, root=stage)
-        source_mcp = generated.get("mcp")
-        if not isinstance(source_mcp, dict) or not isinstance(source_mcp.get("servers"), dict):
-            stop("APM did not produce native V2 mcp.servers")
-        raw_servers = source_mcp["servers"]
-        servers = {}
-        for name, settings in raw_servers.items():
-            if not isinstance(name, str) or not name or not isinstance(settings, dict):
-                stop("invalid APM MCP server declaration")
-            if settings.get("type") not in ("local", "remote"):
-                stop(f"unsupported MCP type in APM output: {name}")
-            # Preserve the Owner-selected state of previously deployed MCPs.
-            # APM owns executable/transport/args; resync never resets choices.
-            previous = old_servers.get(name)
-            if previous is not None and not isinstance(previous, dict):
-                stop(f"invalid previously deployed MCP server: {name}")
-            disabled = previous.get("disabled", True) if previous is not None else True
-            if not isinstance(disabled, bool):
-                stop(f"invalid MCP disabled state: {name}")
-            # Source documents a strict hold on the shared Cloudflare Portal.
-            if name == "cf-mcp-portal":
-                disabled = True
-            servers[name] = {**settings, "disabled": disabled}
-        # Existing user-defined V2 settings are retained; imported tools are
-        # disabled until the human owner explicitly chooses which to activate.
-        config["mcp"] = {**mcp, "servers": servers}
-        config["plugins"] = host_plugins
-        asset_paths = {
-            "skills": stage / SKILLS_ADAPTER_PATH,
-            "commands": stage / COMMANDS_ADAPTER_PATH,
-            AGENTS_FILE: stage / AGENTS_FILE,
-        }
-        present = {name: path for name, path in asset_paths.items()
-                   if path.is_dir() and not path.is_symlink()
-                   or path.is_file() and not path.is_symlink()}
-        if not present and not servers:
-            stop("APM produced no applicable Host V2 assets")
-        for name in ("skills", "commands", AGENTS_FILE):
-            if name not in present and (private / name).is_symlink():
-                stop(f"previous APM adapter is missing from new output: {name}")
-        snapshot = snapshots / f"snapshot-{uuid.uuid4().hex}"
-        stage.rename(snapshot)
-        promoted = True
-        state = {"snapshot": str(snapshot), "mcp_sha256": json_hash(servers),
-                 "plugins_sha256": json_hash(host_plugins),
-                 "apm_version": apm_version(apm), "source": APM_SOURCE_FILE}
-        # No partial generated files are exposed until the APM pipeline and
-        # validation have succeeded. Adapter swaps and config are per-file atomic.
-        for name in present:
-            src_rel = {
-                "skills": SKILLS_ADAPTER_PATH,
-                "commands": COMMANDS_ADAPTER_PATH,
-                AGENTS_FILE: AGENTS_FILE,
-            }[name]
-            dest = private / name
-            link = private / f".apm-{name}-{uuid.uuid4().hex}"
-            os.symlink(snapshot / src_rel, link)
-            os.replace(link, dest)
-        for target, data in ((config_path, config), (state_path, state)):
-            fd, tmp = tempfile.mkstemp(prefix=".apm-sync-", dir=private)
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                    json.dump(data, stream, indent=2, ensure_ascii=False)
-                    stream.write("\n")
-                os.chmod(tmp, 0o600)
-                os.replace(tmp, target)
-            finally:
-                if os.path.exists(tmp):
-                    os.unlink(tmp)
-        print(f"APM Host V2 applied: {len(present)} adapters, {len(servers)} disabled MCP servers")
-        print("Restart opencode2. Review MCP entries before enabling any server.")
+        normalize_host_v2_stage(stage)
+        # The staged git worktree exists only to back APM's deployed-file
+        # gitignore check while APM runs; it is not part of the snapshot.
+        shutil.rmtree(stage / ".git", ignore_errors=True)
+        # Ownership merge, snapshot promotion, adapter swap and both receipts
+        # belong to the single managed writer, not to this stage builder.
+        _run_managed_writer(stage, home, version)
+        # Refresh only after the managed writer has validated and published
+        # the stage. The prior snapshot/receipt identify stale owned skills;
+        # unrelated runtime entries remain untouched.
+        refresh_runtime_skills(stage, previously_managed=previously_managed)
     finally:
-        if not promoted:
-            shutil.rmtree(stage, ignore_errors=True)
+        # The stage was either consumed into the snapshot by the writer or is
+        # abandoned after a failure; it is unpublished process scaffolding.
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 def main() -> int:
@@ -545,13 +803,14 @@ def main() -> int:
     validate_host_paths(home)
     if not (REPO / APM_SOURCE_FILE).is_file():
         stop("run from the dotfiles-ai checkout")
-    if args.refresh_codegraph:
-        refresh_codegraph_mcp(home)
-        return 0
-    apm = os.environ.get("HOST_V2_APM_BIN", "apm")
-    version = apm_version(apm)
-    print(f"APM {'.'.join(map(str, version))}; source={REPO / 'apm.yml'}; target=opencode")
     if args.check:
+        apm = os.environ.get("HOST_V2_APM_BIN", "apm")
+        version = apm_version(apm)
+        expected_version = expected_apm_version()
+        if version != expected_version:
+            stop(f"APM version {version} does not match the manifest pin "
+                 f"{expected_version}")
+        print(f"APM {version}; source={REPO / 'apm.yml'}; target=opencode")
         manifest, rendered, host_plugins = preflight(home)[4:]
         print(f"CHECK_ONLY: APM-only manifest valid; "
               f"{len(manifest['dependencies']['apm'])} packages, "
@@ -560,7 +819,18 @@ def main() -> int:
               f"normalized SHA-256={hashlib.sha256(rendered.encode()).hexdigest()}")
         print("No files changed; this does not resolve or execute dependencies.")
         return 0
-    apply(apm, home)
+    with apply_lock(home):
+        if args.refresh_codegraph:
+            refresh_codegraph_mcp(home)
+            return 0
+        apm = os.environ.get("HOST_V2_APM_BIN", "apm")
+        version = apm_version(apm)
+        expected_version = expected_apm_version()
+        if version != expected_version:
+            stop(f"APM version {version} does not match the manifest pin "
+                 f"{expected_version}")
+        print(f"APM {version}; source={REPO / 'apm.yml'}; target=opencode")
+        apply(apm, home, version)
     return 0
 
 

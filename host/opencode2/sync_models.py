@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+from types import ModuleType
 from typing import NoReturn, cast
 
-import yaml
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
+from v3_apply_lock import apply_lock
+
 from path_safety import check_chain, validate_host_paths
 
 REPO = Path(__file__).resolve().parents[2]
@@ -223,21 +227,35 @@ def _cloudflare_provider(catalog: dict, provider: str) -> dict:
     return builder(source)
 
 
-def _load_source_config() -> tuple[dict, dict, dict]:
-    source = REPO / "apm.yml"
-    if source.is_symlink() or not source.is_file() or source.stat().st_size > 2 * 1024 * 1024:
-        stop("source apm.yml must be a regular file <= 2 MiB")
-    try:
-        root = yaml.safe_load(source.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        stop(f"invalid source apm.yml: {exc}")
-    if not isinstance(root, dict):
-        stop("APM manifest is not a mapping")
-    selected = root.get("opencode_v2")
-    catalog = root.get("provider")
-    if not isinstance(selected, dict) or not isinstance(catalog, dict):
-        stop("APM V2 model selection or catalog missing")
-    return root, selected, catalog
+_SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "_scripts"
+
+
+def _v3_config_module() -> ModuleType:
+    """Load the single V3 config entrypoint (generate-config.py) by path.
+
+    The script location is derived from this file at import time so an
+    overridden REPO (tests) still reads its own apm.yml for the manifest.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "_v3_generate_config", _SCRIPTS_DIR / "generate-config.py")
+    if spec is None or spec.loader is None:
+        stop("cannot load the V3 config entrypoint")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def expected_config() -> dict:
+    """Managed slice rendered from the SSOT by the single V3 entrypoint.
+
+    The conversion chain (built-in whitelists, Cloudflare providers, default
+    model and policies) lives in _scripts/generate-config.py, which reuses
+    the converters below; this wrapper only projects the managed keys.
+    """
+    module = _v3_config_module()
+    rendered = module.render_opencode_config(
+        module.load_manifest(REPO / "apm.yml"), "host")
+    return {key: rendered[key] for key in MANAGED_KEYS}
 
 
 def _validate_model_selection(selected: dict) -> tuple[list[str], str]:
@@ -282,30 +300,6 @@ def _validate_selected_models(ids: list[str], catalog: dict, builtins: dict) -> 
             custom_catalog = catalog.get(CUSTOM)
             if not isinstance(custom_catalog, dict) or name not in custom_catalog.get("models", {}):
                 stop(f"V2 model missing from Custom provider catalog: {model}")
-
-
-def expected_config() -> dict:
-    root, selected, catalog = _load_source_config()
-    ids, default = _validate_model_selection(selected)
-    _validate_sandbox_provider_selection(selected)
-    enabled = _str_list(root.get("enabled_providers"), "enabled_providers")
-    if set(enabled) != set(PROVIDERS) or len(enabled) != len(PROVIDERS):
-        stop("Host V2 provider parity scope changed; explicit owner decision required")
-    builtins = _builtin_providers(catalog)
-    _validate_selected_models(ids, catalog, builtins)
-    providers = dict(builtins)
-    providers["ollama-cloud"] = {}  # Native V2 catalog; V1 does not define a whitelist.
-    for provider in (UNIFIED, CUSTOM, OCTG):
-        providers[provider] = _cloudflare_provider(catalog, provider)
-    return {
-        "model": default,
-        "providers": providers,
-        "policies": [
-            {"action": "provider.use", "resource": "*", "effect": "deny"},
-            *({"action": "provider.use", "resource": p, "effect": "allow"} for p in enabled),
-            {"action": "provider.use", "resource": CLAUDE_AGENT_PROVIDER, "effect": "allow"},
-        ],
-    }
 
 
 def target(home: Path) -> tuple[Path, Path]:
@@ -354,19 +348,25 @@ def main(argv: list[str] | None = None) -> int:
     home = Path(os.environ.get("HOME", ""))
     if not home.is_absolute() or not home.is_dir():
         stop("HOME must be an existing absolute directory")
-    validate_host_paths(home)
-    expected = expected_config()
-    current, config_path, state_path = preflight(home, expected)
-    print(f"Host V2 model={expected['model']}; providers={len(expected['providers'])}; "
-          f"custom models={len(expected['providers'][CUSTOM]['models'])}")
     if args.check:
+        validate_host_paths(home)
+        expected = expected_config()
+        current, _, _ = preflight(home, expected)
+        print(f"Host V2 model={expected['model']}; providers={len(expected['providers'])}; "
+              f"custom models={len(expected['providers'][CUSTOM]['models'])}")
         print("CHECK_ONLY: Host V2 settings are compatible; no changes made")
         return 0
-    updated = {**current, **expected}
-    state = {"source": "apm.yml:opencode_v2", "managed_sha256": fingerprint(expected)}
-    atomic_json(config_path, updated)
-    atomic_json(state_path, state)
-    print("Host V2 provider/model parity configured. Separate authentication is required for each provider; no credentials were copied.")
+    with apply_lock(home):
+        validate_host_paths(home)
+        expected = expected_config()
+        current, config_path, state_path = preflight(home, expected)
+        print(f"Host V2 model={expected['model']}; providers={len(expected['providers'])}; "
+              f"custom models={len(expected['providers'][CUSTOM]['models'])}")
+        updated = {**current, **expected}
+        state = {"source": "apm.yml:opencode_v2", "managed_sha256": fingerprint(expected)}
+        atomic_json(config_path, updated)
+        atomic_json(state_path, state)
+        print("Host V2 provider/model parity configured. Separate authentication is required for each provider; no credentials were copied.")
     return 0
 
 
