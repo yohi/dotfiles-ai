@@ -797,7 +797,17 @@ def test_runtime_skill_seed_refuses_an_unpinned_apm_version(
     """A-5: the one-time root seed must fail closed when the runtime APM
     executable does not match the manifest pin."""
     fixture = Fixture.create(tmp_path)
+    # Install the fixture APM first so the guard observes a runtime that
+    # drifts from the SSOT pin after a managed install. Without this step the
+    # refusal path would depend on an ambient system APM that CI runners lack.
+    managed = fixture.make("install-apm")
+    assert managed.returncode == 0, managed.stdout + managed.stderr
+
+    # The runtime APM drifts below the SSOT pin while the fake executable
+    # stays installed: exactly the path shadow / drift case the guard exists
+    # for (A-2's sibling contract at seed time).
     fixture.env["V3_APM_PIN"] = "0.37.0"
+    fixture.trace.unlink(missing_ok=True)
 
     result = fixture.make("seed-runtime-skills")
 
