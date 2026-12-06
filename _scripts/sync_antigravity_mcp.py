@@ -42,13 +42,13 @@ STAGE_PREFIX = ".antigravity-mcp-stage-"
 # Version token used for the raw pin comparison, including prerelease and
 # build metadata.
 _SEMVER_TOKEN = (
-    r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
-    r"(?:-(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
-    r"(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?"
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"(?:-(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+    r"(?:\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 )
 _VERSION_TOKEN = re.compile(
-    rf"(?<![0-9A-Za-z.+-])({_SEMVER_TOKEN})(?![0-9A-Za-z.+-])")
+    rf"(?<![\w.+-])({_SEMVER_TOKEN})(?![\w.+-])")
 _PIN_TOKEN = re.compile(_SEMVER_TOKEN)
 
 

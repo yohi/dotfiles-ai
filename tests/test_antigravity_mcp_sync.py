@@ -514,6 +514,56 @@ def test_apm_replay_rejects_v_prefixed_runtime_version(tmp_path: Path) -> None:
     assert not (fixture.repo / ".agents").exists()
 
 
+def test_apm_replay_rejects_unicode_runtime_version_digits(
+        tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": "apm 1٠.39.1"})
+
+    assert result.returncode != 0
+    assert "not detected" in result.stderr.lower()
+    assert not (fixture.repo / ".agents").exists()
+
+
+def test_apm_replay_rejects_unicode_digit_adjacent_to_runtime_version(
+        tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": "apm 0.39.1٠"})
+
+    assert result.returncode != 0
+    assert "not detected" in result.stderr.lower()
+    assert not (fixture.repo / ".agents").exists()
+
+
+def test_apm_replay_rejects_unicode_pin_digits_before_probing(
+        tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    manifest = (fixture.repo / "apm.yml").read_text(encoding="utf-8")
+    (fixture.repo / "apm.yml").write_text(
+        manifest.replace("0.39.1", "1٠.39.1"), encoding="utf-8")
+
+    result = fixture.run()
+
+    assert result.returncode != 0
+    assert "valid x-versions.apm pin" in result.stderr
+    assert not fixture.trace.exists(), "an invalid Unicode pin is rejected first"
+    assert not (fixture.repo / ".agents").exists()
+
+
+def test_apm_replay_rejects_unicode_prerelease_pin_digits_before_probing(
+        tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    manifest = (fixture.repo / "apm.yml").read_text(encoding="utf-8")
+    (fixture.repo / "apm.yml").write_text(
+        manifest.replace("0.39.1", "0.39.1-alpha.1٠"), encoding="utf-8")
+
+    result = fixture.run()
+
+    assert result.returncode != 0
+    assert "valid x-versions.apm pin" in result.stderr
+    assert not fixture.trace.exists()
+    assert not (fixture.repo / ".agents").exists()
+
+
 def test_plan_keeps_the_frozen_antigravity_target_sync(tmp_path: Path) -> None:
     """Regression guard: the canonical plan still contains the Antigravity
     profile step whose target now performs the frozen MCP replay."""
