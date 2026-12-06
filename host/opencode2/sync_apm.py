@@ -49,6 +49,7 @@ APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
 APM_STATE_FILE = "apm-host-sync-state.json"
 APM_SNAPSHOT_ERROR = "APM snapshot is missing or outside the Host V2 private area"
 SKILLS_ADAPTER_PATH = ".agents/skills"
+SKILLS_OWNERSHIP_FILE = ".agents/.apm-runtime-skills.json"
 COMMANDS_ADAPTER_PATH = ".opencode/commands"
 AGENTS_FILE = "AGENTS.md"
 
@@ -299,16 +300,72 @@ def _validate_skill_tree(root: Path) -> None:
                 stop(f"symlinked APM skill content is unsafe: {Path(current) / name}")
 
 
-def refresh_runtime_skills(stage: Path) -> None:
-    """Atomically refresh only APM skills emitted by the frozen stage."""
-    staged_root = stage / SKILLS_ADAPTER_PATH
+def _runtime_skill_ownership() -> set[str]:
+    adapters = REPO / ".agents"
+    receipt = REPO / SKILLS_OWNERSHIP_FILE
+    if adapters.is_symlink() or (adapters.exists() and not adapters.is_dir()):
+        stop(f"shared runtime skills path is unsafe: {adapters}")
+    if not receipt.exists() and not receipt.is_symlink():
+        return set()
+    if receipt.is_symlink() or not receipt.is_file():
+        stop(f"shared runtime skills ownership receipt is unsafe: {receipt}")
+    try:
+        value = json.loads(receipt.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        stop("cannot read shared runtime skills ownership receipt")
+    names = value.get("skills") if isinstance(value, dict) else None
+    if (not isinstance(value, dict) or set(value) != {"skills"}
+            or not isinstance(names, list)
+            or any(not isinstance(name, str) or not name
+                   or Path(name).name != name or name in (".", "..")
+                   for name in names)
+            or len(names) != len(set(names))):
+        stop("shared runtime skills ownership receipt is invalid")
+    return set(names)
+
+
+def _previous_snapshot_skill_names(home: Path) -> set[str]:
+    """Recover the prior APM-owned skill set when upgrading from no receipt."""
+    private = home / PRIVATE_CONFIG_DIR
+    state_path = private / APM_STATE_FILE
+    if not state_path.exists() and not state_path.is_symlink():
+        return set()
+    state = read_object(state_path, root=private)
+    snapshot_text = state.get("snapshot")
+    snapshot_root = home / APM_SNAPSHOT_DIR
+    if not isinstance(snapshot_text, str) or not snapshot_text:
+        stop("APM snapshot identity is missing")
+    snapshot = Path(snapshot_text)
+    if (not snapshot.is_absolute() or snapshot.parent != snapshot_root
+            or not snapshot.name.startswith("snapshot-")):
+        stop(APM_SNAPSHOT_ERROR)
+    check_chain(home, snapshot.relative_to(home).as_posix())
+    staged_root = snapshot / SKILLS_ADAPTER_PATH
     if not staged_root.exists() and not staged_root.is_symlink():
-        return
+        return set()
     if staged_root.is_symlink() or not staged_root.is_dir():
+        stop("previous APM snapshot skills path is unsafe")
+    names: set[str] = set()
+    for source in staged_root.iterdir():
+        if (source.is_symlink() or not source.is_dir()
+                or source.name in ("", ".", "..")):
+            stop(f"invalid previous APM skill directory: {source}")
+        _validate_skill_tree(source)
+        names.add(source.name)
+    return names
+
+
+def refresh_runtime_skills(
+    stage: Path, *, previously_managed: set[str] | None = None,
+) -> None:
+    """Refresh staged skills and remove only entries with APM ownership."""
+    staged_root = stage / SKILLS_ADAPTER_PATH
+    if staged_root.is_symlink() or (staged_root.exists() and not staged_root.is_dir()):
         stop("staged APM skills path is unsafe")
-    staged_skills = sorted(staged_root.iterdir(), key=lambda item: item.name)
-    if not staged_skills:
-        return
+    staged_skills = (
+        sorted(staged_root.iterdir(), key=lambda item: item.name)
+        if staged_root.is_dir() else []
+    )
     for source in staged_skills:
         if (source.is_symlink() or not source.is_dir()
                 or source.name in ("", ".", "..")):
@@ -317,71 +374,129 @@ def refresh_runtime_skills(stage: Path) -> None:
 
     adapters = REPO / ".agents"
     runtime = REPO / SKILLS_ADAPTER_PATH
+    receipt = REPO / SKILLS_OWNERSHIP_FILE
     for path in (adapters, runtime):
         if path.is_symlink() or (path.exists() and not path.is_dir()):
             stop(f"shared runtime skills path is unsafe: {path}")
+    old_managed = _runtime_skill_ownership()
+    if previously_managed:
+        old_managed.update(previously_managed)
+    new_managed = {source.name for source in staged_skills}
+    stale_managed = old_managed - new_managed
     for source in staged_skills:
         dest = runtime / source.name
         if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
             stop(f"unsafe shared runtime skill destination: {dest}")
+    for name in stale_managed:
+        dest = runtime / name
+        if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+            stop(f"unsafe stale shared runtime skill destination: {dest}")
+        stale_backup_candidate = runtime / (
+            f".removed-{name}-{os.getpid()}-{sorted(stale_managed).index(name)}")
+        if stale_backup_candidate.exists() or stale_backup_candidate.is_symlink():
+            stop("runtime skill removal backup path already exists: "
+                 f"{stale_backup_candidate}")
 
     runtime.mkdir(parents=True, exist_ok=True)
     prepared: list[tuple[Path, Path, Path | None]] = []
     promoted: list[tuple[Path, Path | None]] = []
+    removed: list[tuple[Path, Path]] = []
     try:
         for index, source in enumerate(staged_skills):
             dest = runtime / source.name
             temp = Path(tempfile.mkdtemp(
                 prefix=f".refresh-{source.name}-", dir=runtime))
-            backup = (
+            prepared_backup = (
                 runtime / f".previous-{source.name}-{os.getpid()}-{index}"
                 if dest.exists() else None
             )
-            prepared.append((temp, dest, backup))
+            prepared.append((temp, dest, prepared_backup))
             shutil.copytree(source, temp, symlinks=False, dirs_exist_ok=True)
-        for _, _, backup in prepared:
-            if backup is not None and (backup.exists() or backup.is_symlink()):
-                stop(f"runtime skill backup path already exists: {backup}")
-        for temp, dest, backup in prepared:
-            if backup is not None:
-                os.replace(dest, backup)
+        for _, _, prior_backup in prepared:
+            if prior_backup is not None and (
+                    prior_backup.exists() or prior_backup.is_symlink()):
+                stop(f"runtime skill backup path already exists: {prior_backup}")
+        for prepared_temp, dest, prior_backup in prepared:
+            if prior_backup is not None:
+                os.replace(dest, prior_backup)
             try:
-                os.replace(temp, dest)
+                os.replace(prepared_temp, dest)
             except OSError:
-                if backup is not None and backup.exists():
-                    os.replace(backup, dest)
+                if prior_backup is not None and prior_backup.exists():
+                    os.replace(prior_backup, dest)
                 raise
-            promoted.append((dest, backup))
+            promoted.append((dest, prior_backup))
+        for index, name in enumerate(sorted(stale_managed)):
+            dest = runtime / name
+            if not dest.exists():
+                continue
+            stale_backup = runtime / f".removed-{name}-{os.getpid()}-{index}"
+            os.replace(dest, stale_backup)
+            removed.append((dest, stale_backup))
+        fd, temp_receipt = tempfile.mkstemp(
+            prefix=".apm-runtime-skills-", dir=adapters)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"skills": sorted(new_managed)}, stream, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temp_receipt, 0o600)
+            os.replace(temp_receipt, receipt)
+        finally:
+            if os.path.lexists(temp_receipt):
+                os.unlink(temp_receipt)
     except OSError as exc:
-        for dest, backup in reversed(promoted):
+        for promoted_dest, promoted_backup in reversed(promoted):
             try:
-                if dest.exists():
-                    shutil.rmtree(dest)
-                if backup is not None and backup.exists():
-                    os.replace(backup, dest)
+                if promoted_dest.exists():
+                    shutil.rmtree(promoted_dest)
+                if promoted_backup is not None and promoted_backup.exists():
+                    os.replace(promoted_backup, promoted_dest)
             except OSError as rollback_error:
                 print(
                     "APM_HOST_V2_WARNING: runtime rollback failed; "
-                    f"preserved backup {backup}: {rollback_error}",
+                    f"preserved backup {promoted_backup}: {rollback_error}",
+                    file=sys.stderr,
+                )
+        for removed_dest, removed_backup in reversed(removed):
+            try:
+                if removed_backup.exists():
+                    os.replace(removed_backup, removed_dest)
+            except OSError as rollback_error:
+                print(
+                    "APM_HOST_V2_WARNING: runtime rollback failed; "
+                    f"preserved backup {removed_backup}: {rollback_error}",
                     file=sys.stderr,
                 )
         stop(f"cannot atomically refresh shared runtime skills: {exc}")
     else:
-        for _, _, backup in prepared:
-            if backup is not None and backup.exists():
+        for _, _, promoted_backup in prepared:
+            if promoted_backup is not None and promoted_backup.exists():
                 try:
-                    shutil.rmtree(backup)
+                    shutil.rmtree(promoted_backup)
                 except OSError as exc:
-                    print(f"APM_HOST_V2_WARNING: preserved runtime backup {backup}: {exc}",
+                    print(f"APM_HOST_V2_WARNING: preserved runtime backup {promoted_backup}: {exc}",
+                          file=sys.stderr)
+        for _, removed_backup in removed:
+            if removed_backup.exists():
+                try:
+                    shutil.rmtree(removed_backup)
+                except OSError as exc:
+                    print(f"APM_HOST_V2_WARNING: preserved runtime backup {removed_backup}: {exc}",
                           file=sys.stderr)
     finally:
-        for temp, _, backup in prepared:
-            if temp.exists():
-                shutil.rmtree(temp)
-            if backup is not None and backup.exists():
+        for prepared_temp, _, prepared_backup in prepared:
+            if prepared_temp.exists():
+                shutil.rmtree(prepared_temp)
+            if prepared_backup is not None and prepared_backup.exists():
                 # A backup left behind means rollback/removal itself failed;
                 # preserve it for manual recovery rather than deleting it.
-                print(f"APM_HOST_V2_WARNING: preserved runtime backup {backup}",
+                print(f"APM_HOST_V2_WARNING: preserved runtime backup {prepared_backup}",
+                      file=sys.stderr)
+        for _, removed_backup in removed:
+            if removed_backup.exists():
+                print(f"APM_HOST_V2_WARNING: preserved runtime backup {removed_backup}",
                       file=sys.stderr)
 
 
@@ -640,6 +755,8 @@ def _run_managed_writer(
 
 def apply(apm: str, home: Path, version: str) -> None:
     _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
+    previously_managed = _runtime_skill_ownership()
+    previously_managed.update(_previous_snapshot_skill_names(home))
 
     # APM's --root redirects project package, MCP and lockfile outputs to stage.
     # The seed forces native V2 mcp.servers layout rather than legacy V1 mcp.
@@ -659,13 +776,13 @@ def apply(apm: str, home: Path, version: str) -> None:
         # The staged git worktree exists only to back APM's deployed-file
         # gitignore check while APM runs; it is not part of the snapshot.
         shutil.rmtree(stage / ".git", ignore_errors=True)
-        # The private Host V2 adapter remains snapshot-backed. The shared
-        # runtime is refreshed only from skills actually emitted by this
-        # successful frozen replay; unrelated runtime entries are untouched.
-        refresh_runtime_skills(stage)
         # Ownership merge, snapshot promotion, adapter swap and both receipts
         # belong to the single managed writer, not to this stage builder.
         _run_managed_writer(stage, home, version)
+        # Refresh only after the managed writer has validated and published
+        # the stage. The prior snapshot/receipt identify stale owned skills;
+        # unrelated runtime entries remain untouched.
+        refresh_runtime_skills(stage, previously_managed=previously_managed)
     finally:
         # The stage was either consumed into the snapshot by the writer or is
         # abandoned after a failure; it is unpublished process scaffolding.

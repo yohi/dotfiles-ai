@@ -483,6 +483,81 @@ def test_runtime_skill_refresh_rolls_back_earlier_skills_on_later_failure(
     assert (runtime / "beta/SKILL.md").read_text(encoding="utf-8") == "old:beta\n"
 
 
+def test_runtime_skill_refresh_removes_stale_owned_skills_only(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sync_apm = _sync_apm()
+    repo = tmp_path / "repo"
+    stage = tmp_path / "stage"
+    runtime = repo / ".agents/skills"
+    old_managed = runtime / "old-apm-skill"
+    old_managed.mkdir(parents=True)
+    (old_managed / "SKILL.md").write_text("old managed\n", encoding="utf-8")
+    custom = runtime / "owner-custom"
+    custom.mkdir()
+    (custom / "notes.md").write_text("keep custom\n", encoding="utf-8")
+    (repo / ".agents/.apm-runtime-skills.json").write_text(
+        '{"skills":["old-apm-skill"]}\n', encoding="utf-8")
+    new_managed = stage / ".agents/skills/new-apm-skill"
+    new_managed.mkdir(parents=True)
+    (new_managed / "SKILL.md").write_text("new managed\n", encoding="utf-8")
+    monkeypatch.setattr(sync_apm, "REPO", repo)
+
+    sync_apm.refresh_runtime_skills(stage)
+
+    assert not old_managed.exists()
+    assert (runtime / "new-apm-skill/SKILL.md").read_text(
+        encoding="utf-8") == "new managed\n"
+    assert (custom / "notes.md").read_text(encoding="utf-8") == "keep custom\n"
+    assert json.loads(
+        (repo / ".agents/.apm-runtime-skills.json").read_text(
+            encoding="utf-8")
+    ) == {"skills": ["new-apm-skill"]}
+
+
+def test_apply_validates_host_stage_before_refreshing_shared_skills(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sync_apm = _sync_apm()
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+    home.mkdir()
+    runtime = repo / ".agents/skills"
+    installed = runtime / "test-skill"
+    installed.mkdir(parents=True)
+    (installed / "SKILL.md").write_text("installed-old\n", encoding="utf-8")
+    stage_skills = {
+        "root": ".agents/skills/test-skill",
+        "file": ".agents/skills/test-skill/SKILL.md",
+    }
+    monkeypatch.setattr(sync_apm, "REPO", repo)
+    monkeypatch.setattr(
+        sync_apm, "preflight",
+        lambda *_args, **_kwargs: ({}, {}, {}, [], {}, "manifest", []))
+    monkeypatch.setattr(sync_apm, "stage_apm_source", lambda *_args: None)
+
+    def run_fake_apm(command, *, cwd, check):
+        stage = Path(cwd)
+        (stage / stage_skills["file"]).parent.mkdir(parents=True, exist_ok=True)
+        (stage / stage_skills["file"]).write_text(
+            "staged-new\n", encoding="utf-8")
+        (stage / "opencode.json").write_text(
+            '{"mcp":{"servers":[]}}\n', encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(sync_apm.subprocess, "run", run_fake_apm)
+
+    def reject_invalid_host_stage(stage, _home, _version):
+        assert json.loads((stage / "opencode.json").read_text(
+            encoding="utf-8"))["mcp"]["servers"] == []
+        raise RuntimeError("invalid Host stage")
+
+    monkeypatch.setattr(sync_apm, "_run_managed_writer", reject_invalid_host_stage)
+    with pytest.raises(RuntimeError, match="invalid Host stage"):
+        sync_apm.apply("fake-apm", home, "0.39.1")
+
+    assert (installed / "SKILL.md").read_text(
+        encoding="utf-8") == "installed-old\n"
+
+
 def test_frozen_stage_never_falls_back() -> None:
     invocations = [
         invocation
