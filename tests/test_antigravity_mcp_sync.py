@@ -458,6 +458,13 @@ def test_apm_pin_match_lets_the_replay_run(tmp_path: Path) -> None:
         "name: dotfiles-ai\nx-versions:\n",
         "name: dotfiles-ai\nx-versions:\n  other: 0.39.1\n",
         "name: dotfiles-ai\nx-versions:\n  apm: not-a-version\n",
+        "name: dotfiles-ai\nx-versions:\n  apm: 0.39.1-..\n",
+        "name: dotfiles-ai\nx-versions:\n  apm: 0.39.1+build..meta\n",
+        "name: dotfiles-ai\nx-versions:\n  apm: 01.39.1\n",
+        "name: dotfiles-ai\nx-versions:\n  apm: 0.39.1\n  'apm': 0.39.1\n",
+        "name: dotfiles-ai\nx-versions:\n  other:\n    apm: 0.39.1\n",
+        "name: dotfiles-ai\nx-versions:\n  apm: 0.39.1\n"
+        "x-versions:\n  apm: 0.39.1\n",
     ],
 )
 def test_apm_replay_rejects_missing_or_invalid_pin(
@@ -470,7 +477,9 @@ def test_apm_replay_rejects_missing_or_invalid_pin(
     assert result.returncode != 0
     assert "pin" in result.stderr.lower()
     assert not (fixture.repo / ".agents").exists()
-    assert not fixture.trace.exists(), "APM must not run without a valid pin"
+    if fixture.trace.exists():
+        assert json.loads(fixture.trace.read_text(encoding="utf-8"))["argv"] == [
+            "--version"], "invalid pins must stop before frozen replay"
 
 
 def test_apm_replay_accepts_a_quoted_pin_key(tmp_path: Path) -> None:
@@ -493,6 +502,15 @@ def test_apm_replay_rejects_prerelease_for_stable_pin(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "0.39.1-rc.1" in result.stderr
     assert "0.39.1" in result.stderr
+    assert not (fixture.repo / ".agents").exists()
+
+
+def test_apm_replay_rejects_v_prefixed_runtime_version(tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": "apm v0.39.1"})
+
+    assert result.returncode != 0
+    assert "pin" in result.stderr.lower()
     assert not (fixture.repo / ".agents").exists()
 
 

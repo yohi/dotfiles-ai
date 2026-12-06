@@ -41,11 +41,15 @@ MODULES = "apm_modules"
 STAGE_PREFIX = ".antigravity-mcp-stage-"
 # Version token used for the raw pin comparison, including prerelease and
 # build metadata.
+_SEMVER_TOKEN = (
+    r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+    r"(?:-(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+    r"(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
 _VERSION_TOKEN = re.compile(
-    r"(?<![0-9A-Za-z.+-])v?(\d+\.\d+\.\d+"
-    r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?![0-9A-Za-z.+-])")
-_PIN_TOKEN = re.compile(
-    r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
+    rf"(?<![0-9A-Za-z.+-])({_SEMVER_TOKEN})(?![0-9A-Za-z.+-])")
+_PIN_TOKEN = re.compile(_SEMVER_TOKEN)
 
 
 def stop(message: str) -> NoReturn:
@@ -89,19 +93,32 @@ def _manifest_pin(repo: Path) -> str:
         text = (repo / MANIFEST).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         stop(f"the APM SSOT is not readable as text: {exc}")
-    block = re.search(
+    blocks = list(re.finditer(
         r"^(?:x-versions|['\"]x-versions['\"]):[ \t]*(?:#.*)?\n"
-        r"((?:[ \t]+[^\n]*(?:\n|$))*)", text, re.MULTILINE)
-    if block is None:
-        stop("the APM SSOT is missing the required x-versions pin block")
-    entry = re.search(
-        r"^[ \t]+(?:apm|['\"]apm['\"]):[ \t]*"
-        r"(?:(['\"])(.*?)\1|([^#\s][^#]*?))[ \t]*(?:#.*)?$",
-        block.group(1), re.MULTILINE)
-    if entry is None:
-        stop("the APM SSOT must declare a valid x-versions.apm pin")
-    value = entry.group(2) if entry.group(2) is not None else entry.group(3)
-    if value is None or _PIN_TOKEN.fullmatch(value) is None:
+        r"((?:[ \t]+[^\n]*(?:\n|$))*)", text, re.MULTILINE))
+    if len(blocks) != 1:
+        stop("the APM SSOT must declare exactly one x-versions pin block")
+    block_text = blocks[0].group(1)
+    mapping_lines = [
+        line for line in block_text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if not mapping_lines:
+        stop("the APM SSOT must declare exactly one x-versions.apm pin")
+    entry_indent = min(
+        len(line) - len(line.lstrip(" \t")) for line in mapping_lines)
+    entries = [
+        entry for entry in re.finditer(
+        r"^([ \t]+)(?:apm|['\"]apm['\"]):[ \t]*"
+        r"(?:(['\"])(.*?)\2|([^#\s][^#]*?))[ \t]*(?:#.*)?$",
+        block_text, re.MULTILINE)
+        if len(entry.group(1)) == entry_indent
+    ]
+    if len(entries) != 1:
+        stop("the APM SSOT must declare exactly one x-versions.apm pin")
+    entry = entries[0]
+    value = entry.group(3) if entry.group(3) is not None else entry.group(4)
+    if value is None or _PIN_TOKEN.fullmatch(value.strip()) is None:
         stop("the APM SSOT must declare a valid x-versions.apm pin")
     return value.strip()
 
