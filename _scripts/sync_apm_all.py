@@ -258,6 +258,19 @@ def _check_host_v2_steps(steps: list[Step]) -> None:
             raise SyncStopped(f"Host V2 {item} --check rejected: {result.stderr.strip()}")
 
 
+def _lock_pass_fds() -> tuple[int, ...]:
+    """Keep Make's inherited apply-lock descriptor open in child writers."""
+    value = os.environ.get("DOTFILES_V3_LOCK_FD")
+    if value is None:
+        return ()
+    try:
+        descriptor = int(value)
+        os.fstat(descriptor)
+    except (OSError, ValueError) as exc:
+        raise SyncStopped("invalid inherited apply-lock descriptor") from exc
+    return (descriptor,)
+
+
 def preflight(targets: set[str], steps: list[Step], home: Path, apm: str) -> None:
     if not home.is_absolute() or not home.is_dir() or home.is_symlink():
         raise SyncStopped("HOME must be an existing, non-symlink absolute directory")
@@ -342,7 +355,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for i, step in enumerate(steps):
             print(f"RUN [{i+1}/{len(steps)}] {step.name}", flush=True)
-            proc = subprocess.run(step.command, cwd=REPO, check=False)
+            proc = subprocess.run(
+                step.command, cwd=REPO, check=False,
+                pass_fds=_lock_pass_fds(),
+            )
             if proc.returncode != 0:
                 print(f"FAILED [{step.name}]: exit={proc.returncode}", file=sys.stderr, flush=True)
                 print(f"PARTIAL: {i} completed; {len(steps)-i-1} NOT_RUN; no automatic rollback", file=sys.stderr, flush=True)

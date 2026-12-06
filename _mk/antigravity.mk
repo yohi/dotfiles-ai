@@ -63,10 +63,10 @@ sync-antigravity: sync-codex-apm-seed ## Antigravity用の設定を生成して�
 
 # A-1: MCP 生成 runner は compile と同じ APM 呼び出し ($APM_COMMAND) と同一の
 # APM root ($ANTIGRAVITY_APM_ROOT) を使用する。ただし make 変数 APM_COMMAND の
-# 既定値 ("apm") を runner に押し付けない: 既定値と等しいときは空で渡し、runner
+# 既定値 ("apm") を runner に押し付けない: Makefile の既定値だけ空で渡し、runner
 # 側の HOST_V2_APM_BIN フォールバック (オフライン契約テストの harness 差し込み)
-# を維持する。origin は ?= 既定値を file と区別できないため、値を比較する。
-ANTIGRAVITY_RUNNER_APM_COMMAND = $(if $(filter apm,$(APM_COMMAND)),,$(APM_COMMAND))
+# を維持する。値ではなく origin を見て、明示指定された "apm" は保持する。
+ANTIGRAVITY_RUNNER_APM_COMMAND = $(if $(filter file,$(origin APM_COMMAND)),,$(APM_COMMAND))
 
 # F-002: Antigravity の MCP は apm.yml SSOT の frozen stage replay のみから
 # 再生成する (lock 不変・--force なし・検証済み成果物のみ配備)。

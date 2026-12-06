@@ -113,6 +113,9 @@ def test_sync_antigravity_mcp_exports_apm_command_and_root() -> None:
         "an explicitly set APM_COMMAND (origin != default) must reach the "
         "runner verbatim, arguments included")
     assert 'ANTIGRAVITY_APM_ROOT="/tmp/custom-apm-root"' in custom
+    explicit_default = _make_dry("sync-antigravity-mcp", "APM_COMMAND=apm")
+    assert 'APM_COMMAND="apm"' in explicit_default, (
+        "an explicit APM_COMMAND=apm must not be mistaken for Make's default")
 
 
 def test_sync_antigravity_replaces_full_install_with_frozen_replay() -> None:
@@ -447,6 +450,50 @@ def test_apm_pin_match_lets_the_replay_run(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert fixture.deploy_path().read_bytes() == FAKE_PROJECT_CONFIG
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        "name: dotfiles-ai\nx-versions:\n",
+        "name: dotfiles-ai\nx-versions:\n  other: 0.39.1\n",
+        "name: dotfiles-ai\nx-versions:\n  apm: not-a-version\n",
+    ],
+)
+def test_apm_replay_rejects_missing_or_invalid_pin(
+        tmp_path: Path, manifest: str) -> None:
+    fixture = ReplayFixture(tmp_path)
+    (fixture.repo / "apm.yml").write_text(manifest, encoding="utf-8")
+
+    result = fixture.run()
+
+    assert result.returncode != 0
+    assert "pin" in result.stderr.lower()
+    assert not (fixture.repo / ".agents").exists()
+    assert not fixture.trace.exists(), "APM must not run without a valid pin"
+
+
+def test_apm_replay_accepts_a_quoted_pin_key(tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    manifest = (fixture.repo / "apm.yml").read_text(encoding="utf-8")
+    (fixture.repo / "apm.yml").write_text(
+        manifest.replace("x-versions:", '"x-versions":')
+        .replace("  apm:", '  "apm":'), encoding="utf-8")
+
+    result = fixture.run()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert fixture.deploy_path().read_bytes() == FAKE_PROJECT_CONFIG
+
+
+def test_apm_replay_rejects_prerelease_for_stable_pin(tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": "apm 0.39.1-rc.1"})
+
+    assert result.returncode != 0
+    assert "0.39.1-rc.1" in result.stderr
+    assert "0.39.1" in result.stderr
+    assert not (fixture.repo / ".agents").exists()
 
 
 def test_plan_keeps_the_frozen_antigravity_target_sync(tmp_path: Path) -> None:

@@ -530,8 +530,14 @@ def _run_managed_writer(
         "--stage", str(stage), "--home", str(home),
         "--apm-version", version,
     ]
+    lock_fd = os.environ.get("DOTFILES_V3_LOCK_FD")
+    try:
+        pass_fds = (int(lock_fd),) if lock_fd is not None else ()
+    except ValueError:
+        stop("invalid shared apply lock descriptor; refusing to write")
     result = subprocess.run(
         command, cwd=REPO, text=True, capture_output=True, check=False,
+        pass_fds=pass_fds,
     )
     if result.stdout:
         sys.stdout.write(result.stdout)

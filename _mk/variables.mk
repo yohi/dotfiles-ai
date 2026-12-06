@@ -44,7 +44,7 @@ V3_LOCK := $(V3_LOCK_DIR)/apply.$(shell id -u).lock
 
 # Run one internal impl target while holding the per-user apply lock.
 define v3_locked
-bash -c 'set -e -o pipefail; mkdir -p "$(V3_LOCK_DIR)" || { echo "❌ 排他ロック用ディレクトリを作成できません: $(V3_LOCK_DIR)" >&2; exit 1; }; exec 9>>"$(V3_LOCK)"; if ! flock -n 9; then echo "❌ 排他ロックを拒否しました: 別の dotfiles-ai 適用処理 (setup/update/sync/update-lock) が実行中です ($(V3_LOCK))" >&2; exit 1; fi; DOTFILES_V3_LOCK_HELD=1 $(MAKE) --no-print-directory $(1);'
+bash -c 'set -e -o pipefail; mkdir -p "$(V3_LOCK_DIR)" || { echo "❌ 排他ロック用ディレクトリを作成できません: $(V3_LOCK_DIR)" >&2; exit 1; }; exec 9>>"$(V3_LOCK)"; if ! flock -n 9; then echo "❌ 排他ロックを拒否しました: 別の dotfiles-ai 適用処理 (setup/update/sync/update-lock) が実行中です ($(V3_LOCK))" >&2; exit 1; fi; DOTFILES_V3_LOCK_FD=9 $(MAKE) --no-print-directory $(1);'
 endef
 
 # Helper for conditional echo

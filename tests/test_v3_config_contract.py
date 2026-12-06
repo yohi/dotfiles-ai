@@ -747,7 +747,8 @@ class TestMergeHostOwnership:
 
 
 def _run_gc(*args: str, home: Path | None = None,
-            extra_env: dict | None = None) -> subprocess.CompletedProcess:
+            extra_env: dict | None = None,
+            pass_fds: tuple[int, ...] = ()) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     if home is not None:
         env["HOME"] = str(home)
@@ -756,6 +757,7 @@ def _run_gc(*args: str, home: Path | None = None,
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
         cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False,
+        pass_fds=pass_fds,
     )
 
 
@@ -829,7 +831,8 @@ class TestGenerateConfigCliTask3:
             result = subprocess.run(
                 command, cwd=REPO_ROOT,
                 env={**os.environ, "HOME": str(home),
-                     "HOST_V2_APM_BIN": "/nonexistent/apm"},
+                     "HOST_V2_APM_BIN": "/nonexistent/apm",
+                     "DOTFILES_V3_LOCK_HELD": "1"},
                 capture_output=True, text=True, check=False,
             )
         finally:
@@ -946,7 +949,9 @@ class TestGenerateConfigCliTask3:
         try:
             result = _run_gc(
                 "--target", "host", "--apply", "--stage", str(stage),
-                home=home, extra_env={"DOTFILES_V3_LOCK_HELD": "1"})
+                home=home, extra_env={
+                    "DOTFILES_V3_LOCK_FD": str(descriptor),
+                }, pass_fds=(descriptor,))
         finally:
             os.close(descriptor)
         assert result.returncode == 0, result.stderr

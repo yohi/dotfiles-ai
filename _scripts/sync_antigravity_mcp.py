@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NoReturn
 
 REPO_DEFAULT = Path(__file__).resolve().parents[1]
 MANIFEST = "apm.yml"
@@ -38,12 +39,16 @@ LOCK = "apm.lock.yaml"
 IGNORE = ".gitignore"
 MODULES = "apm_modules"
 STAGE_PREFIX = ".antigravity-mcp-stage-"
-# Version token used for the raw pin comparison (x-versions.apm is expected
-# to be a plain semver string).
-_VERSION_TOKEN = re.compile(r"\d+\.\d+\.\d+")
+# Version token used for the raw pin comparison, including prerelease and
+# build metadata.
+_VERSION_TOKEN = re.compile(
+    r"(?<![0-9A-Za-z.+-])v?(\d+\.\d+\.\d+"
+    r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?![0-9A-Za-z.+-])")
+_PIN_TOKEN = re.compile(
+    r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
 
 
-def stop(message: str):
+def stop(message: str) -> NoReturn:
     print(f"ANTIGRAVITY_MCP_SYNC_STOP: {message}", file=sys.stderr, flush=True)
     raise SystemExit(1)
 
@@ -78,23 +83,27 @@ def _apm() -> list[str]:
     return [host] if host else ["apm"]
 
 
-def _manifest_pin(repo: Path) -> str | None:
-    """The ``apm`` entry of the SSOT's ``x-versions`` block, parsed inline
-    with a small regex (no host imports, no YAML dependency). Returns None
-    when the SSOT declares no APM pin, in which case nothing is enforced."""
+def _manifest_pin(repo: Path) -> str:
+    """Read and validate the required ``x-versions.apm`` SSOT pin."""
     try:
         text = (repo / MANIFEST).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         stop(f"the APM SSOT is not readable as text: {exc}")
     block = re.search(
-        r"^x-versions:[ \t]*\n((?:[ \t]+[^\n]*\n?)*)", text, re.MULTILINE)
+        r"^(?:x-versions|['\"]x-versions['\"]):[ \t]*(?:#.*)?\n"
+        r"((?:[ \t]+[^\n]*(?:\n|$))*)", text, re.MULTILINE)
     if block is None:
-        return None
-    entry = re.search(r"^[ \t]+apm:[ \t]*[\"']?([^\"'\s]+)[\"']?[ \t]*$",
-                      block.group(1), re.MULTILINE)
+        stop("the APM SSOT is missing the required x-versions pin block")
+    entry = re.search(
+        r"^[ \t]+(?:apm|['\"]apm['\"]):[ \t]*"
+        r"(?:(['\"])(.*?)\1|([^#\s][^#]*?))[ \t]*(?:#.*)?$",
+        block.group(1), re.MULTILINE)
     if entry is None:
-        return None
-    return entry.group(1)
+        stop("the APM SSOT must declare a valid x-versions.apm pin")
+    value = entry.group(2) if entry.group(2) is not None else entry.group(3)
+    if value is None or _PIN_TOKEN.fullmatch(value) is None:
+        stop("the APM SSOT must declare a valid x-versions.apm pin")
+    return value.strip()
 
 
 def _verify_apm_version(repo: Path, apm: list[str]) -> None:
@@ -102,8 +111,6 @@ def _verify_apm_version(repo: Path, apm: list[str]) -> None:
     x-versions.apm pin (raw string compare) before any staging or replay,
     stopping fail-closed on mismatch."""
     pin = _manifest_pin(repo)
-    if pin is None:
-        return
     result = subprocess.run([*apm, "--version"], cwd=repo, text=True,
                             capture_output=True, check=False)
     if result.returncode != 0:
@@ -111,7 +118,7 @@ def _verify_apm_version(repo: Path, apm: list[str]) -> None:
         stop(f"the APM version probe failed (exit={result.returncode}); "
              "refusing to replay without a verifiable APM version")
     token = _VERSION_TOKEN.search(result.stdout)
-    executed = token.group(0) if token else None
+    executed = token.group(1) if token else None
     if executed != pin:
         stop(f"the APM version in use ({executed or 'not detected'}) does not "
              f"match the SSOT x-versions pin ({pin}); install the pinned "
