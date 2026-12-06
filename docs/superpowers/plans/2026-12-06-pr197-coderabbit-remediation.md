@@ -103,4 +103,4 @@
 
 - [x] Run targeted tests for all six findings.
 - [x] Run `GIT_MASTER=1 CI=1 make test` and `GIT_MASTER=1 git diff --check`.
-- [ ] Confirm the worktree is clean, then push `feature/v3-native-simplification`.
+- [x] Confirm the worktree is clean, then push `feature/v3-native-simplification`.
