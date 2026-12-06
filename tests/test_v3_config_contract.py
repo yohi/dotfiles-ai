@@ -8,6 +8,7 @@ here. The isolated APM 0.39.1 stage evidence (apm install --frozen / audit
 from __future__ import annotations
 
 import copy
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -154,13 +155,46 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
     with pytest.raises(mod.ManifestContractError):
         mod.load_manifest(big)
 
-    # The loader and reader are read-only: beyond the fixtures the test itself
-    # created, no backup, temp, or state file may have appeared anywhere.
     fixtures = {"good/apm.yml", "link.yml", "big.yml"} | {
         f"invalid/{label.replace(chr(32), '-')}.yml" for label in invalid_text
     }
     actual = {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file()}
     assert actual == fixtures, "load_manifest/read_versions must not write files"
+
+
+def test_manifest_rejects_duplicate_nested_mapping_keys(tmp_path: Path) -> None:
+    mod = _module()
+    manifest = tmp_path / "nested-duplicate.yml"
+    manifest.write_text(
+        _minimal_manifest(extra=(
+            "x-opencode:\n"
+            "  host:\n"
+            '    default_model: "first/model"\n'
+            '    default_model: "second/model"\n'
+        )),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(mod.ManifestContractError, match="declares.*twice"):
+        mod.load_manifest(manifest)
+
+
+def test_bootstrap_rejects_single_quoted_duplicate_x_versions_header(
+        tmp_path: Path,
+) -> None:
+    mod = _module()
+    manifest = tmp_path / "single-quoted-duplicate.yml"
+    manifest.write_text(
+        _minimal_manifest()
+        + "'x-versions':\n"
+        '  apm: "0.39.1"\n'
+        '  opencode: "2.4.2"\n'
+        '  uv: "0.11.19"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(mod.ManifestContractError, match="exactly one x-versions"):
+        mod._bootstrap_versions(manifest)
 
 
 # ---------------------------------------------------------------------------
@@ -752,6 +786,15 @@ def _seed_apm_state(private: Path, state: dict) -> None:
         json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
 
+def _hold_apply_lock(home: Path):
+    lock_dir = home / ".local/state/dotfiles-ai-v3"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock = lock_dir / f"apply.{os.getuid()}.lock"
+    descriptor = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return descriptor
+
+
 def _seed_stage(root: Path, servers: dict, *, agents: str | None = "agents-seed") -> Path:
     stage = root / "stage"
     stage.mkdir()
@@ -763,6 +806,39 @@ def _seed_stage(root: Path, servers: dict, *, agents: str | None = "agents-seed"
 
 
 class TestGenerateConfigCliTask3:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            [sys.executable, str(SCRIPT), "--target", "host", "--apply",
+             "--stage", "/missing/stage"],
+            [sys.executable, str(REPO_ROOT / "host/opencode2/sync_apm.py"),
+             "--apply"],
+            [sys.executable, str(REPO_ROOT / "host/opencode2/sync_apm.py"),
+             "--refresh-codegraph"],
+            [sys.executable, str(REPO_ROOT / "host/opencode2/sync_models.py"),
+             "--apply"],
+        ],
+    )
+    def test_public_writers_refuse_a_held_shared_apply_lock(
+            self, command: list[str], tmp_path: Path,
+    ) -> None:
+        home = tmp_path / "home"
+        home.mkdir()
+        descriptor = _hold_apply_lock(home)
+        try:
+            result = subprocess.run(
+                command, cwd=REPO_ROOT,
+                env={**os.environ, "HOME": str(home),
+                     "HOST_V2_APM_BIN": "/nonexistent/apm"},
+                capture_output=True, text=True, check=False,
+            )
+        finally:
+            os.close(descriptor)
+
+        assert result.returncode != 0, result.stdout
+        assert "another apply/sync is running" in result.stderr.lower(), (
+            f"writer did not refuse the shared lock: {result.stderr}")
+
     def test_host_apply_rechecks_an_empty_existing_config(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -784,6 +860,28 @@ class TestGenerateConfigCliTask3:
         with pytest.raises(mod.ConfigContractError, match="changed during the apply"):
             mod._host_apply(args)
 
+    def test_host_check_rejects_raw_env_reference_in_retained_live_fields(
+            self, tmp_path: Path,
+    ) -> None:
+        mod = _module()
+        rendered = _rendered(mod, "host")
+        home = tmp_path / "home"
+        _seed_home(home, config={
+            "$schema": "https://opencode.ai/config.json",
+            "update": "disable",
+            "instructions": ["${env:MY_RULES}"],
+            "model": rendered["model"],
+            "providers": rendered["providers"],
+            "policies": rendered["policies"],
+            "mcp": {"servers": {}},
+            "plugins": [],
+        })
+
+        result = _run_gc("--target", "host", "--check", home=home)
+
+        assert result.returncode != 0, result.stdout
+        assert "raw ${env:}" in result.stderr
+
     def test_check_does_not_modify_files(self, tmp_path: Path) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
@@ -801,7 +899,7 @@ class TestGenerateConfigCliTask3:
         assert _tree(home) == before, "--check must not create or touch files"
         assert not (home / ".local").exists(), "--check must not mkdir"
 
-        sandbox_check = _run_gc("--target", "sandbox", "--check")
+        sandbox_check = _run_gc("--target", "sandbox", "--check", home=home)
         assert sandbox_check.returncode == 0, sandbox_check.stderr
         assert _tree(home) == before
 
@@ -844,8 +942,13 @@ class TestGenerateConfigCliTask3:
             LIVE_SERVERS, plugins, snapshot=str(seeded_snapshot)))
 
         stage = _seed_stage(tmp_path, STAGED_SERVERS)
-        result = _run_gc("--target", "host", "--apply", "--stage", str(stage),
-                         home=home)
+        descriptor = _hold_apply_lock(home)
+        try:
+            result = _run_gc(
+                "--target", "host", "--apply", "--stage", str(stage),
+                home=home, extra_env={"DOTFILES_V3_LOCK_HELD": "1"})
+        finally:
+            os.close(descriptor)
         assert result.returncode == 0, result.stderr
 
         config = json.loads((private / "opencode.json").read_text())
@@ -923,6 +1026,31 @@ class TestGenerateConfigCliTask3:
         repeat = _run_gc("--target", "host", "--apply", "--stage", str(stage),
                          home=home)
         assert repeat.returncode == 0, repeat.stderr
+
+    def test_host_apply_rejects_stage_symlinks_escaping_the_stage(
+            self, tmp_path: Path,
+    ) -> None:
+        home = tmp_path / "home"
+        home.mkdir()
+        stage = _seed_stage(tmp_path, STAGED_SERVERS)
+        outside = tmp_path / "outside-secret"
+        outside.write_text("must not be copied", encoding="utf-8")
+        deep = stage / ".opencode"
+        deep.mkdir()
+        (deep / "external-link").symlink_to(outside)
+
+        result = _run_gc(
+            "--target", "host", "--apply", "--stage", str(stage),
+            "--apm-version", EXPECTED_VERSIONS["apm"], home=home)
+
+        assert result.returncode != 0, result.stdout
+        assert "symlink" in result.stderr.lower()
+        snapshots = home / ".local/share/opencode-v2/apm-host-snapshots"
+        assert not list(snapshots.glob("snapshot-*")) if snapshots.exists() else True
+        assert not any(
+            path.read_text(encoding="utf-8") == "must not be copied"
+            for path in home.rglob("*") if path.is_file() and not path.is_symlink()
+        )
 
     def test_sandbox_render_writes_isolated_deterministic_output(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

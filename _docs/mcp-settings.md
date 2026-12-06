@@ -23,7 +23,7 @@ Claude CodeはAPMユーザースコープを使うため、グローバル同期
 | クライアント | APM出力 / 設定先 | グローバル同期 |
 | :--- | :--- | :--- |
 | Claude Code | `~/.claude.json` または `$CLAUDE_CONFIG_DIR/.claude.json` | APMがユーザースコープで更新。既存の他設定を保持 |
-| OpenCode V2 MCP | `~/.config/opencode-v2/opencode/opencode.json` (APM stage → snapshot 経由) | `sync_apm.py` が単一 writer で配備 (import は全 `disabled: true`) |
+| OpenCode V2 MCP | `~/.config/opencode-v2/opencode/opencode.json` (APM stage → snapshot 経由) | `sync_apm.py` が単一 writer で配備 (新規 import は `disabled: true`) |
 | OpenCode profile | `opencode/opencode.jsonc` (tracked 資産) | 所有者が直接編集 (生成 target は廃止) |
 | Codex CLI | プロジェクト `.codex/config.toml` | `setup-codex` が `~/.codex/config.toml` からリンク |
 | Antigravity CLI | プロジェクト `.agents/mcp_config.json` | `setup-antigravity` が `~/.gemini/antigravity-cli/mcp_config.json` からリンク |
@@ -37,6 +37,11 @@ APMがMCP部分を更新して他のCodex設定を保持します。OpenCode設�
 既定値付きの `${env:VAR:-default}` はAPMでは未変換です。Host V2はsnapshotの
 生成後にSkillPortの既定値をprivate skills adapterへ正規化しますが、
 他のAPM出力先ではこの形式を使わないでください。
+
+Host V2では、新規に取り込むMCPサーバーは `disabled: true` で配備し、
+receiptが一致する既存サーバーの `disabled` 選択は強制無効化対象を除いて保持します。
+このマージは `host/opencode2/sync_apm.py` ではなく
+`_scripts/generate-config.py` の `merge_host_config` が行います。
 
 ## サーバー一覧
 

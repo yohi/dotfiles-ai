@@ -19,8 +19,11 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 SUPPORTED_TARGETS = frozenset({"opencode", "codex", "claude", "gemini", "antigravity"})
+# E-1/M-07: opencode/opencode.jsonc is an owner-edited tracked user asset with
+# no generator left in the repo, so it is deliberately absent from here: its
+# edits must not trip the tracked-generated protection.
 GENERATED_FILES = (
-    "opencode/opencode.jsonc", "opencode.json", "codex/config.toml",
+    "opencode.json", "codex/config.toml",
     "gemini/settings.json", "apm.lock.yaml",
 )
 TARGET_NOT_ENABLED = "not enabled in apm.yml targets"
@@ -284,8 +287,15 @@ def print_profiles(targets: set[str], home: Path) -> int:
     # are managed through the separate APM user-scope target; Antigravity is a
     # distinct opt-in with its existing installation. Nothing is installed
     # implicitly for absent profiles.
+    # E-2/M-08: opencode/codex are unconditional approved targets — the same
+    # sync provisions their repo-side shared catalogs, so the once-evaluated
+    # profile snapshot must not gate them on an existing home directory (the
+    # first sync on a fresh HOME would otherwise omit their deployment).
     agent_targets.update(
-        target for target in ("opencode", "codex", "gemini")
+        target for target in ("opencode", "codex") if target in targets
+    )
+    agent_targets.update(
+        target for target in ("gemini",)
         if target in targets and state[target].is_dir()
     )
     if deploy_claude:

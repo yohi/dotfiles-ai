@@ -4,7 +4,7 @@
 
 SKILL_ADAPTERS ?= opencode claude skillport
 
-.PHONY: setup-skill-adapters check-skill-adapters sync-skills-to-agents
+.PHONY: seed-runtime-skills setup-skill-adapters check-skill-adapters sync-skills-to-agents
 
 define link_skill_adapter
 	@if [ -e "$(1)" ] && [ ! -L "$(1)" ]; then \
@@ -16,6 +16,37 @@ define link_skill_adapter
 	ln -sfn "$(RUNTIME_SKILLS_DIR)" "$(1)"; \
 	echo "[+] Linked $(1) -> $(RUNTIME_SKILLS_DIR)"
 endef
+
+# Seed the gitignored shared runtime once on a fresh checkout. Existing
+# runtimes are intentionally not refreshed here; that remains an owner
+# decision. The root install is frozen and guarded by the manifest pin.
+seed-runtime-skills: ## Seed the shared skill runtime only when it is absent
+	@if [ -d "$(RUNTIME_SKILLS_DIR)" ]; then \
+		echo "[SKIP] Shared runtime skills already exist"; \
+	else \
+		if [ -e "$(RUNTIME_SKILLS_DIR)" ] || [ -L "$(RUNTIME_SKILLS_DIR)" ]; then \
+			echo "❌ Runtime skills path exists but is not a directory: $(RUNTIME_SKILLS_DIR)"; \
+			exit 1; \
+		fi; \
+		if [ -z "$(APM_PINNED_VERSION)" ] || [ "$(APM_VERSION)" != "$(APM_PINNED_VERSION)" ]; then \
+			echo "❌ APM_VERSION must match the apm.yml pin ($(APM_PINNED_VERSION)) before seeding runtime skills"; \
+			exit 1; \
+		fi; \
+		if ! command -v apm >/dev/null 2>&1; then \
+			echo "❌ APM が見つかりません。先に 'make install-apm' を実行してください"; \
+			exit 1; \
+		fi; \
+		if [ "$(call v3_apm_detect_version)" != "$(APM_PINNED_VERSION)" ]; then \
+			echo "❌ APM 版が固定版 ($(APM_PINNED_VERSION)) と一致しません。runtime skills を seed しません"; \
+			exit 1; \
+		fi; \
+		echo "🌱 共有 skills runtime を pinned frozen install で初回 seed 中..."; \
+		apm install --frozen; \
+		if [ ! -d "$(RUNTIME_SKILLS_DIR)" ]; then \
+			echo "❌ frozen APM install 後も runtime skills が見つかりません: $(RUNTIME_SKILLS_DIR)"; \
+			exit 1; \
+		fi; \
+	fi
 
 setup-skill-adapters: ## Link native skill directories to .agents/skills
 	@if [ ! -d "$(RUNTIME_SKILLS_DIR)" ]; then \

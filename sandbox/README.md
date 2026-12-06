@@ -14,7 +14,8 @@
 - **受渡し**: 選別済み設定とレビュー済みソースのみを渡し、変更結果はホストでレビュー後に明示的に採用する。
 
 既存の `make setup`、`make sync-mcp` には接続しません。
-`opencode/opencode.jsonc` とルート`opencode.json`は生成物なので編集しません。
+`opencode/opencode.jsonc` は追跡された所有者編集資産なので直接編集します。
+ルートの `opencode.json` は存在せず、生成物ではありません。
 
 Unified Runtimeのユーザー設定は`apm.yml`の`opencode_v2`、`x-oc2-agents`、
 `x-oc2-plugins`、`x-oc2-phase4`、`x-oc2-mcp`、`x-oc2-assets`、

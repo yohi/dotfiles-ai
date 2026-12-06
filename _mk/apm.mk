@@ -80,6 +80,12 @@ update-lock-impl: ## (内部) apm install --no-frozen で apm.lock.yaml を更�
 		echo "❌ APM が見つかりません。先に 'make install-apm' を実行してください"; \
 		exit 1; \
 	fi
+	@# A-2: update-lock は lock を書き換える唯一の入口のため、runtime 版が SSOT
+	@# 固定版からずれていれば暗黙更新せず書込み前に停止する。
+	@if [ "$(call v3_apm_detect_version)" != "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM 版が固定版 ($(APM_PINNED_VERSION)) と一致しません ($$(apm --version 2>/dev/null))。update-lock は lock を書き換える唯一の入口のため暗黙更新しません。'make update-apm' を実行してください"; \
+		exit 1; \
+	fi
 	@if [ -n "$$(git status --porcelain)" ]; then \
 		echo "❌ update-lock は isolated checkout (未コミット変更のない作業木) でのみ実行できます:"; \
 		git status --porcelain | head -10; \

@@ -20,11 +20,10 @@
 
   // --------------------------------------------------------------------------
   // [Plugin] - エコシステム設定
-    // [Plugin]
   // --------------------------------------------------------------------------
-  "plugin": [
+  // Sibyl is a V2 TUI plugin; configure it in the terminal cli.json, not here.
+  "plugins": [
     "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2",
-    "file://{env:HOME}/program/private/sibyl/dist/server.js",
     "oh-my-openagent@4.19.4",
     "@nick-vi/opencode-type-inject@latest",
     "@yohi/justice@6.0.0-rc.1",
@@ -225,8 +224,11 @@
   },
   "share": "manual",
 
+  // OpenCode V2 accepts and preserves this migrated LSP block, but does not
+  // launch language servers or provide LSP diagnostics. Keep it for possible
+  // future support; use project CLI lint/typecheck commands in the meantime.
   // --------------------------------------------------------------------------
-  // LSP - 言語サーバー設定
+  // LSP - preserved configuration (inactive in OpenCode V2)
   // --------------------------------------------------------------------------
   "lsp": {
     "typescript-language-server": {
@@ -334,7 +336,7 @@
   // Instructions
   // --------------------------------------------------------------------------
   "instructions": [
-    "global-rules/AGENTS.global.md"
+    "docs/global-rules/AGENTS.global.md"
   ],
 
   // --------------------------------------------------------------------------

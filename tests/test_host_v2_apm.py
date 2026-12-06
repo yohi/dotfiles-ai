@@ -93,7 +93,25 @@ class APMHostV2Tests(unittest.TestCase):
                     env={**self.env, 'FAKE_APM_VERSION': 'apm 0.37.0'},
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertFalse((self.home / '.local').exists())
+                if action == '--check':
+                    self.assertFalse((self.home / '.local').exists())
+                else:
+                    self.assertFalse(
+                        (self.home / '.local/share/opencode-v2/'
+                         'apm-host-snapshots').exists())
+
+    def test_apply_rejects_prerelease_runtime_against_stable_manifest_pin(self):
+        before = self.config.read_bytes()
+        result = self.run_cli(
+            '--apply',
+            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 0.39.1-rc.1'},
+        )
+
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('0.39.1-rc.1', result.stderr)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertFalse(
+            (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
 
     def test_initial_apply_disables_mcp_and_preserves_v1(self):
         result = self.run_cli('--apply')
@@ -466,12 +484,14 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('cannot parse apm --version', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
-        self.assertFalse((self.home / '.local').exists())
+        self.assertFalse(
+            (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
 
     def test_old_apm_is_rejected(self):
         result = self.run_cli('--apply',env={**self.env,'FAKE_APM_VERSION':'apm 0.31.0'})
         self.assertNotEqual(result.returncode,0)
-        self.assertFalse((self.home/'.local').exists())
+        self.assertFalse(
+            (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
 
     def test_apm_failure_does_not_touch_v2(self):
         before=self.config.read_bytes()

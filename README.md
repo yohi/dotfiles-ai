@@ -35,9 +35,9 @@ AIエージェント（Claude Code, Gemini CLI, OpenCode, Codex）の設定・�
      具体的には以下のパスへ配備・同期されます：
      - **Claude Code**: `claude/commands/` (および
        `~/.claude/agent-commands/` 等へのシンボリックリンク)
-     - **OpenCode**: `opencode/commands/` (旧 `~/.opencode/commands/` 互換
-       link、および V2 private 設定内
-       `~/.config/opencode-v2/opencode/.opencode/commands/` へのアダプタ)
+      - **OpenCode**: `opencode/commands/` (旧 `~/.opencode/commands/` 互換
+        link、および V2 private 設定内の
+        `~/.config/opencode-v2/opencode/commands/` へのアダプタ)
      - **Gemini CLI**: `gemini/commands/` (TOML 形式に自動変換して配備)
      - **Cursor IDE**: `.cursor/rules/` (および
        `ide/cursor/commands/agent/` へのシンボリックリンク)
@@ -111,9 +111,9 @@ instruction file です。共通のスキル一覧が必要な場合は `agent-s
     全外部スキルをインストールします。
   - この操作は `make setup` 実行時にも自動で行われます。
 - **構成**: `.skillportrc` の `skills_dir` は `./.agents/skills` を指します。
-  `~/.skillport/skills`・`~/.opencode/skills`（V2 では
-  `~/.config/opencode-v2/opencode/.agents/skills` アダプタ）・
-  `~/.claude/skills` は、`.agents/skills/` への symlink アダプタです。
+  `~/.skillport/skills`・`~/.opencode/skills`・
+  `~/.config/opencode-v2/opencode/skills`・`~/.claude/skills` は、
+  APM snapshot 内の `.agents/skills/` を参照する symlink アダプタです。
 - **スキル配置**: `.agents/skills/` に外部 skill を集約。
   プロジェクト固有 skill は `.claude/skills/` に、
   グローバル自作 skill は `agent-skills/custom/` に配置。

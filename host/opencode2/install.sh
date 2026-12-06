@@ -154,7 +154,7 @@ if [[ "$action" == '--check' ]]; then
   check_failures=0
   pinned_deployed=0
   check_one() {
-    local dest="$1" kind="$2" digest="$3" label="$4" mode="$5"
+    local dest="$1" source="$2" kind="$3" digest="$4" label="$5" mode="$6" expected_mode="$7"
     if [[ ! -e "$dest" && ! -L "$dest" ]]; then
       return 0
     fi
@@ -183,20 +183,32 @@ if [[ "$action" == '--check' ]]; then
     fi
     if [[ "$pin" != "$version" ]]; then
       printf 'check: %s pins %s but the SSOT pins %s; run host/opencode2/install.sh --install to update: %s\n' \
-        "$label" "$pin" "$version" "$dest" >&2
+          "$label" "$pin" "$version" "$dest" >&2
+      check_failures=1
+      return 0
+    fi
+    if ! cmp -s "$source" "$dest"; then
+      printf 'check: %s has body drift despite the correct pinned version; run host/opencode2/install.sh --install to repair: %s\n' \
+        "$label" "$dest" >&2
+      check_failures=1
+      return 0
+    fi
+    if [[ "$expected_mode" == 0755 && ! -x "$dest" ]]; then
+      printf 'check: %s is missing its executable mode; run host/opencode2/install.sh --install to repair: %s\n' \
+        "$label" "$dest" >&2
       check_failures=1
       return 0
     fi
     pinned_deployed=1
   }
-  check_one "$launcher_target" launcher "$legacy_launcher_digest" \
-    "opencode (standard name)" refuse || check_failures=1
-  check_one "$launcher_compat_target" launcher "$legacy_launcher_digest" \
-    "opencode2 launcher (compatibility name)" preserve || check_failures=1
-  check_one "$helper_target" helper "$legacy_helper_digest" \
-    "opencode2 path helper (compatibility name)" preserve || check_failures=1
-  check_one "$helper_compat_target" helper "$legacy_helper_digest" \
-    "path helper (standard name)" refuse || check_failures=1
+  check_one "$launcher_target" "$launcher_source" launcher "$legacy_launcher_digest" \
+    "opencode (standard name)" refuse 0755 || check_failures=1
+  check_one "$launcher_compat_target" "$launcher_source" launcher "$legacy_launcher_digest" \
+    "opencode2 launcher (compatibility name)" preserve 0755 || check_failures=1
+  check_one "$helper_target" "$helper_source" helper "$legacy_helper_digest" \
+    "opencode2 path helper (compatibility name)" preserve 0644 || check_failures=1
+  check_one "$helper_compat_target" "$helper_source" helper "$legacy_helper_digest" \
+    "path helper (standard name)" refuse 0644 || check_failures=1
   if [[ -L "$prefix" || (-e "$prefix" && ! -d "$prefix") ]]; then
     printf 'check: V2 prefix is not a directory: %s\n' "$prefix" >&2
     check_failures=1
@@ -392,13 +404,14 @@ deploy_file() {
       ( set -C; cat -- "$source" > "$target" )
       chmod "$mode" -- "$target"
       ;;
-    current|legacy) : ;;
+    current) chmod "$mode" -- "$target" ;;
+    legacy) : ;;
     managed:*)
       local old="${state#managed:}"
       local staged="$target.opencode-v2-tmp.$$"
       cat -- "$source" > "$staged"
+      chmod "$mode" -- "$staged"
       mv -f -- "$staged" "$target"
-      chmod "$mode" -- "$target"
       printf 'install: updated the pinned %s (%s -> %s)\n' "$label" "$old" "$version"
       ;;
     *)

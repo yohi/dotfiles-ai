@@ -56,6 +56,7 @@ sync-impl: sync-preflight
 		AGENT_TARGETS="$${V3_SYNC_AGENT_TARGETS:-}" \
 		V3_SYNC_CLAUDE="$${V3_SYNC_CLAUDE:-0}" \
 		V3_SYNC_ANTIGRAVITY="$${V3_SYNC_ANTIGRAVITY:-0}"; } && \
+	touch "$(REPO_ROOT)/.last_sync" && \
 	echo "✅ sync: SSOT からの同期が完了しました"
 
 update-lock: ## [lock 更新] isolated checkout (クリーンな作業木) でのみ apm.lock.yaml を明示更新する

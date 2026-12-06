@@ -21,6 +21,9 @@ import sys
 import tempfile
 from typing import NoReturn, cast
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
+from v3_apply_lock import apply_lock
+
 import yaml
 from path_safety import check_chain, validate_host_paths
 
@@ -129,27 +132,30 @@ def read_object(path: Path, *, root: Path) -> dict:
     return cast(dict, value)
 
 
-def apm_version(command: str) -> tuple[int, int, int]:
+def apm_version(command: str) -> str:
     proc = subprocess.run([command, "--version"], text=True, capture_output=True, timeout=15, check=True)
-    match = re.search(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?!\d)", proc.stdout + proc.stderr)
+    match = re.search(
+        r"(?<!\d)(\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)"
+        r"(?![0-9A-Za-z.-])",
+        proc.stdout + proc.stderr,
+    )
     if not match:
         stop("cannot parse apm --version")
-    version = (
-        int(match.group(1)),
-        int(match.group(2)),
-        int(match.group(3)),
-    )
-    if version < REQUIRED_APM:
+    version = match.group(1)
+    core = tuple(int(part) for part in version.split("-", 1)[0].split("."))
+    if core < REQUIRED_APM:
         stop("APM 0.37.0 or newer is required; upgrade it separately, not via this script")
     return version
 
 
-def expected_apm_version() -> tuple[int, int, int]:
+def expected_apm_version() -> str:
     """Read the pinned APM version through the shared strict manifest contract."""
     contract = runpy.run_path(str(REPO / "_scripts/generate-config.py"))
     manifest = contract["load_manifest"](REPO / APM_SOURCE_FILE)
     pinned = contract["read_versions"](manifest)["apm"]
-    return tuple(int(part) for part in pinned.split("."))  # type: ignore[return-value]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", pinned):
+        stop("the Host V2 APM pin must be a stable X.Y.Z version")
+    return cast(str, pinned)
 
 
 def _load_apm_source() -> dict:
@@ -506,7 +512,7 @@ def refresh_codegraph_mcp(home: Path) -> None:
 
 
 def _run_managed_writer(
-    stage: Path, home: Path, version: tuple[int, int, int],
+    stage: Path, home: Path, version: str,
 ) -> None:
     """Delegate the live V2 config write to the single managed writer CLI.
 
@@ -522,7 +528,7 @@ def _run_managed_writer(
     command = [
         sys.executable, "-B", str(generator), "--target", "host", "--apply",
         "--stage", str(stage), "--home", str(home),
-        "--apm-version", ".".join(str(part) for part in version),
+        "--apm-version", version,
     ]
     result = subprocess.run(
         command, cwd=REPO, text=True, capture_output=True, check=False,
@@ -533,7 +539,7 @@ def _run_managed_writer(
         stop(f"managed Host V2 writer failed: {result.stderr.strip()}")
 
 
-def apply(apm: str, home: Path, version: tuple[int, int, int]) -> None:
+def apply(apm: str, home: Path, version: str) -> None:
     _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
 
     # APM's --root redirects project package, MCP and lockfile outputs to stage.
@@ -577,17 +583,14 @@ def main() -> int:
     validate_host_paths(home)
     if not (REPO / APM_SOURCE_FILE).is_file():
         stop("run from the dotfiles-ai checkout")
-    if args.refresh_codegraph:
-        refresh_codegraph_mcp(home)
-        return 0
-    apm = os.environ.get("HOST_V2_APM_BIN", "apm")
-    version = apm_version(apm)
-    expected_version = expected_apm_version()
-    if version != expected_version:
-        stop(f"APM version {'.'.join(map(str, version))} does not match "
-             f"the manifest pin {'.'.join(map(str, expected_version))}")
-    print(f"APM {'.'.join(map(str, version))}; source={REPO / 'apm.yml'}; target=opencode")
     if args.check:
+        apm = os.environ.get("HOST_V2_APM_BIN", "apm")
+        version = apm_version(apm)
+        expected_version = expected_apm_version()
+        if version != expected_version:
+            stop(f"APM version {version} does not match the manifest pin "
+                 f"{expected_version}")
+        print(f"APM {version}; source={REPO / 'apm.yml'}; target=opencode")
         manifest, rendered, host_plugins = preflight(home)[4:]
         print(f"CHECK_ONLY: APM-only manifest valid; "
               f"{len(manifest['dependencies']['apm'])} packages, "
@@ -596,7 +599,18 @@ def main() -> int:
               f"normalized SHA-256={hashlib.sha256(rendered.encode()).hexdigest()}")
         print("No files changed; this does not resolve or execute dependencies.")
         return 0
-    apply(apm, home, version)
+    with apply_lock(home):
+        if args.refresh_codegraph:
+            refresh_codegraph_mcp(home)
+            return 0
+        apm = os.environ.get("HOST_V2_APM_BIN", "apm")
+        version = apm_version(apm)
+        expected_version = expected_apm_version()
+        if version != expected_version:
+            stop(f"APM version {version} does not match the manifest pin "
+                 f"{expected_version}")
+        print(f"APM {version}; source={REPO / 'apm.yml'}; target=opencode")
+        apply(apm, home, version)
     return 0
 
 

@@ -88,6 +88,44 @@ class HostOpenCode2Tests(unittest.TestCase):
         self.assertIn("@opencode/cli@2.4.2", result.stdout)
         self.assertEqual(list(self.home.iterdir()), [])
 
+    def test_check_rejects_non_executable_managed_launcher(self) -> None:
+        self._cli()
+        launcher = self.home / ".local/bin/opencode"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_bytes(LAUNCHER.read_bytes())
+        launcher.chmod(0o644)
+
+        result = self._run(INSTALLER, "--check")
+
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("executable", result.stderr.lower())
+
+    def test_install_repairs_managed_launcher_mode_without_changing_content(self) -> None:
+        self._cli()
+        launcher = self.home / ".local/bin/opencode"
+        launcher.parent.mkdir(parents=True)
+        content = LAUNCHER.read_bytes()
+        launcher.write_bytes(content)
+        launcher.chmod(0o644)
+
+        result = self._run(INSTALLER, "--install")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(launcher.read_bytes(), content)
+        self.assertEqual(launcher.stat().st_mode & 0o777, 0o755)
+
+    def test_check_rejects_body_drift_with_a_correct_managed_pin(self) -> None:
+        self._cli()
+        launcher = self.home / ".local/bin/opencode"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_bytes(LAUNCHER.read_bytes() + b"\n# body drift\n")
+        launcher.chmod(0o755)
+
+        result = self._run(INSTALLER, "--check")
+
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("drift", result.stderr.lower())
+
     def test_check_rejects_cli_resolved_outside_private_prefix(self) -> None:
         outside = Path(self.dir.name) / "outside-opencode"
         marker = Path(self.dir.name) / "outside-cli-was-run"

@@ -24,6 +24,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,6 +38,9 @@ LOCK = "apm.lock.yaml"
 IGNORE = ".gitignore"
 MODULES = "apm_modules"
 STAGE_PREFIX = ".antigravity-mcp-stage-"
+# Version token used for the raw pin comparison (x-versions.apm is expected
+# to be a plain semver string).
+_VERSION_TOKEN = re.compile(r"\d+\.\d+\.\d+")
 
 
 def stop(message: str):
@@ -44,12 +49,73 @@ def stop(message: str):
 
 
 def _repo() -> Path:
-    """The repository root, overridable for offline contract tests."""
-    override = os.environ.get("ANTIGRAVITY_MCP_REPO", "")
+    """The APM root (SSOT, committed lock, installed modules).
+
+    A-1: ANTIGRAVITY_APM_ROOT — the root the explicit antigravity compile
+    uses — is honored here so the MCP replay and the compile share one root;
+    ANTIGRAVITY_MCP_REPO (the offline test harness seam) keeps precedence,
+    and the script-parent default only applies without any override."""
+    override = (os.environ.get("ANTIGRAVITY_MCP_REPO", "")
+                or os.environ.get("ANTIGRAVITY_APM_ROOT", ""))
     repo = Path(override) if override else REPO_DEFAULT
     if not repo.is_absolute() or not repo.is_dir():
-        stop("ANTIGRAVITY_MCP_REPO must be an existing absolute directory")
+        stop("the APM root override (ANTIGRAVITY_MCP_REPO / "
+             "ANTIGRAVITY_APM_ROOT) must be an existing absolute directory")
     return repo
+
+
+def _apm() -> list[str]:
+    """A-1: the APM invocation for the replay — the same one the compile
+    resolves: $APM_COMMAND (shlex-split, may carry arguments) wins, then the
+    Host V2 harness override $HOST_V2_APM_BIN, then plain ``apm``."""
+    explicit = os.environ.get("APM_COMMAND", "").strip()
+    if explicit:
+        try:
+            return shlex.split(explicit)
+        except ValueError as exc:
+            stop(f"APM_COMMAND must be a shlex-parsable command string: {exc}")
+    host = os.environ.get("HOST_V2_APM_BIN", "")
+    return [host] if host else ["apm"]
+
+
+def _manifest_pin(repo: Path) -> str | None:
+    """The ``apm`` entry of the SSOT's ``x-versions`` block, parsed inline
+    with a small regex (no host imports, no YAML dependency). Returns None
+    when the SSOT declares no APM pin, in which case nothing is enforced."""
+    try:
+        text = (repo / MANIFEST).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        stop(f"the APM SSOT is not readable as text: {exc}")
+    block = re.search(
+        r"^x-versions:[ \t]*\n((?:[ \t]+[^\n]*\n?)*)", text, re.MULTILINE)
+    if block is None:
+        return None
+    entry = re.search(r"^[ \t]+apm:[ \t]*[\"']?([^\"'\s]+)[\"']?[ \t]*$",
+                      block.group(1), re.MULTILINE)
+    if entry is None:
+        return None
+    return entry.group(1)
+
+
+def _verify_apm_version(repo: Path, apm: list[str]) -> None:
+    """A-1: inline pin verification — the executed APM must match the SSOT's
+    x-versions.apm pin (raw string compare) before any staging or replay,
+    stopping fail-closed on mismatch."""
+    pin = _manifest_pin(repo)
+    if pin is None:
+        return
+    result = subprocess.run([*apm, "--version"], cwd=repo, text=True,
+                            capture_output=True, check=False)
+    if result.returncode != 0:
+        print(result.stderr, file=sys.stderr, end="", flush=True)
+        stop(f"the APM version probe failed (exit={result.returncode}); "
+             "refusing to replay without a verifiable APM version")
+    token = _VERSION_TOKEN.search(result.stdout)
+    executed = token.group(0) if token else None
+    if executed != pin:
+        stop(f"the APM version in use ({executed or 'not detected'}) does not "
+             f"match the SSOT x-versions pin ({pin}); install the pinned "
+             "version before regenerating the Antigravity MCP config")
 
 
 def _regular_file(path: Path, label: str) -> None:
@@ -77,15 +143,21 @@ def _stage(repo: Path) -> Path:
     parent = repo / ".tmp"
     parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=STAGE_PREFIX, dir=parent))
-    (stage / ".agents").mkdir()
-    shutil.copyfile(manifest, stage / MANIFEST)
-    shutil.copyfile(lock, stage / LOCK)
-    shutil.copyfile(ignore, stage / IGNORE)
-    # APM validates locked deployed files with `git check-ignore` against the
-    # deploy root: a bare worktree beside the staged files replays the repo
-    # ignore contract (the same scaffolding the Host V2 stage uses).
-    subprocess.run(["git", "init", "-q"], cwd=stage, check=True)
-    os.symlink(modules.resolve(), stage / MODULES)
+    # E-3/M-21: from this point the stage directory must never leak: every
+    # staging failure (copy, git init, symlink) removes it before raising.
+    try:
+        (stage / ".agents").mkdir()
+        shutil.copyfile(manifest, stage / MANIFEST)
+        shutil.copyfile(lock, stage / LOCK)
+        shutil.copyfile(ignore, stage / IGNORE)
+        # APM validates locked deployed files with `git check-ignore` against the
+        # deploy root: a bare worktree beside the staged files replays the repo
+        # ignore contract (the same scaffolding the Host V2 stage uses).
+        subprocess.run(["git", "init", "-q"], cwd=stage, check=True)
+        os.symlink(modules.resolve(), stage / MODULES)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
     return stage
 
 
@@ -110,11 +182,14 @@ def _deploy(repo: Path, source: Path) -> None:
 
 def main() -> int:
     repo = _repo()
-    apm = os.environ.get("HOST_V2_APM_BIN", "apm")
+    apm = _apm()
+    # A-1: the pin check runs before any staging so a wrong-version APM can
+    # neither replay nor deploy.
+    _verify_apm_version(repo, apm)
     stage = _stage(repo)
     lock_bytes = (repo / LOCK).read_bytes()
     try:
-        command = [apm, "install", "--frozen", "--only", "mcp",
+        command = [*apm, "install", "--frozen", "--only", "mcp",
                    "--target", "antigravity", "--root", str(stage)]
         result = subprocess.run(command, cwd=stage, text=True,
                                 capture_output=True, check=False)

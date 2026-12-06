@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import fcntl
 import json
+import hashlib
 import os
 import shutil
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -106,6 +108,12 @@ if [[ "${1:-}" == "install" ]]; then
         prev="$a"
     done
     if [[ " $* " == *" --frozen"* ]]; then
+        if [[ -z "$root" ]]; then
+            root="."
+            # Root-level frozen install is the one-time fresh-checkout seed
+            # for the gitignored shared skill runtime.
+            mkdir -p .agents/skills
+        fi
         # Real APM reads the lock beside the manifest (--root redirects the
         # writes only) and verifies locked deployed files with `git
         # check-ignore` against that root: the frozen stage must hold the
@@ -220,6 +228,13 @@ class Fixture:
     # -- construction -----------------------------------------------------
     @classmethod
     def create(cls, tmp_path: Path) -> "Fixture":
+        """Copy the worktree while isolating HOME and user-installed tools.
+
+        The fixture removes real ``~``-scoped executables from PATH, redirects
+        HOME/XDG roots, strips OPENCODE_* and other host overrides, shares only
+        the project ``.venv`` symlink, and propagates this environment to Make
+        and every child process.
+        """
         root = tmp_path / "fixture"
         repo = root / "repo"
         home = root / "home"
@@ -231,10 +246,14 @@ class Fixture:
 
         # Snapshot the current working tree (tracked + non-ignored untracked
         # files) so the fixture exercises the tree under test, not HEAD.
-        file_list = subprocess.run(
+        listed_files = subprocess.run(
             ["git", "ls-files", "-co", "--exclude-standard", "-z"],
             cwd=REPO_ROOT, check=True, capture_output=True,
         ).stdout
+        file_list = b"\0".join(
+            entry for entry in listed_files.split(b"\0")
+            if entry and os.path.lexists(REPO_ROOT / os.fsdecode(entry))
+        ) + b"\0"
         bundle = subprocess.run(
             ["tar", "--null", "-T", "-", "-cf", "-"],
             cwd=REPO_ROOT, input=file_list, check=True, capture_output=True,
@@ -316,6 +335,7 @@ class Fixture:
         for key in list(env):
             if key.startswith("OPENCODE_") or key in (
                 "AGENT_MODE", "OPCODE_LATEST_TAG", "HOST_V2_APM_BIN",
+                "ANTIGRAVITY_MCP_REPO",
             ):
                 env.pop(key)
         return cls(root=root, repo=repo, home=home, fakebin=fakebin,
@@ -324,6 +344,7 @@ class Fixture:
     # -- helpers ----------------------------------------------------------
     def make(self, *targets: str, jobs: int | None = None,
              timeout: int = 300) -> subprocess.CompletedProcess:
+        """Run Make with the isolated fixture environment inherited by children."""
         argv = ["make", "--no-print-directory"]
         if jobs is not None:
             argv.append(f"-j{jobs}")
@@ -351,10 +372,41 @@ class Fixture:
             for p in self.home.rglob("*")
         }
 
+    def home_file_hashes(self) -> dict[str, str]:
+        """Hash readable HOME files (following fixture-owned deployment links)."""
+        return {
+            str(path.relative_to(self.home)): hashlib.sha256(
+                path.read_bytes()).hexdigest()
+            for path in self.home.rglob("*") if path.is_file()
+        }
+
     def lock_path(self) -> Path:
         uid = os.getuid()
         return (self.home / ".local/state/dotfiles-ai-v3"
                 / f"apply.{uid}.lock")
+
+
+def test_fixture_create_ignores_tracked_files_deleted_in_worktree(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "deleted.txt").write_text("tracked then deleted\n", encoding="utf-8")
+    (source / "kept.txt").write_text("kept\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+    subprocess.run(
+        ["git", "add", "deleted.txt", "kept.txt"], cwd=source, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+         "commit", "-q", "-m", "fixture"],
+        cwd=source, check=True,
+    )
+    (source / "deleted.txt").unlink()
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", source)
+
+    fixture = Fixture.create(tmp_path / "created")
+
+    assert not (fixture.repo / "deleted.txt").exists()
+    assert (fixture.repo / "kept.txt").read_text(encoding="utf-8") == "kept\n"
 
 
 # -- trace assertion helpers ---------------------------------------------
@@ -373,6 +425,36 @@ def _index(lines: list[str], tool: str, *needles: str) -> int | None:
 
 def _has(lines: list[str], tool: str, *needles: str) -> bool:
     return _index(lines, tool, *needles) is not None
+
+
+def _nonfrozen_antigravity_installs(lines: list[str]) -> list[str]:
+    """Return every APM install targeting Antigravity without --frozen."""
+    violations = []
+    for line in lines:
+        try:
+            argv = shlex.split(line)
+        except ValueError:
+            continue
+        if (argv and argv[0] == "apm" and "install" in argv
+                and any(argv[i:i + 2] == ["--target", "antigravity"]
+                        for i in range(len(argv) - 1))
+                and "--frozen" not in argv):
+            violations.append(line)
+    return violations
+
+
+def _uses_retired_mcp_generator(lines: list[str]) -> bool:
+    return any("_scripts/generate-gemini-codex-mcp.py" in line for line in lines)
+
+
+def test_trace_guards_detect_reordered_antigravity_and_generator_calls() -> None:
+    malicious = [
+        "apm install --target antigravity --root /tmp/stage",
+        "uv run python /repo/_scripts/generate-gemini-codex-mcp.py",
+    ]
+
+    assert _nonfrozen_antigravity_installs(malicious) == [malicious[0]]
+    assert _uses_retired_mcp_generator(malicious)
 
 
 # -- 1. setup = bootstrap -> install-apm -> install-opencode -> sync ------
@@ -521,14 +603,18 @@ def _sync_fixture(tmp_path: Path, *home_dirs: str) -> Fixture:
     return fixture
 
 
-def test_sync_deploys_configured_optional_profiles(tmp_path: Path) -> None:
+def test_sync_deploys_configured_optional_profiles(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """F-003/F-002: the canonical sync restores the deployment responsibilities
     the retired bulk-sync entry lost: the frozen Codex MCP replay for an
     existing project output, the Antigravity frozen MCP replay plus the
     link-only setup for a configured profile, APM user-scope deployment for
     installed Claude, and the shared Commands/SkillPort catalogs. Nothing is
     activated for absent profiles and the lockfile is never rewritten."""
+    monkeypatch.setenv("ANTIGRAVITY_MCP_REPO", "/external/antigravity-repo")
     fixture = _sync_fixture(tmp_path, ".claude", ".gemini/antigravity-cli", ".codex")
+    assert "ANTIGRAVITY_MCP_REPO" not in fixture.env
+    assert not (fixture.repo / "opencode/commands/code-review.md").is_symlink()
     # Deployed Codex state: the profile exists and its project output already
     # holds a previously generated config (F-003 exercises the replay path).
     _seed_root(
@@ -563,9 +649,9 @@ def test_sync_deploys_configured_optional_profiles(tmp_path: Path) -> None:
     assert antigravity_replay, (
         "the configured Antigravity profile must regenerate its MCP artifact "
         "through the frozen stage replay on the canonical sync path")
-    assert not _has(lines, "apm", "install --only mcp --target antigravity"), (
+    assert not _nonfrozen_antigravity_installs(lines), (
         "no non-frozen Antigravity APM install may run on the canonical sync "
-        "path")
+        f"path; found {_nonfrozen_antigravity_installs(lines)}")
     mcp_artifact = fixture.repo / ".agents/mcp_config.json"
     assert mcp_artifact.read_text(encoding="utf-8") == (
         _ANTIGRAVITY_FIXTURE_MCP + "\n"), (
@@ -594,14 +680,13 @@ def test_sync_deploys_configured_optional_profiles(tmp_path: Path) -> None:
 
     # Shared Commands / Codex skill files are deployed again for the agents
     # whose profiles exist.
-    commands = sorted(p.name for p in (fixture.repo / "agent-commands").glob("*.md"))
-    assert commands, "the fixture must carry the shared agent-commands catalog"
-    first = commands[0]
-    assert (fixture.repo / "claude/commands" / first).is_symlink(), (
+    command = "code-review.md"
+    assert (fixture.repo / "agent-commands" / command).is_file()
+    assert (fixture.repo / "claude/commands" / command).is_symlink(), (
         "shared commands must be deployed to the configured Claude profile")
-    assert (fixture.repo / "opencode/commands" / first).is_symlink(), (
+    assert (fixture.repo / "opencode/commands" / command).is_symlink(), (
         "shared commands must be deployed to the approved OpenCode profile")
-    assert (fixture.repo / "codex/skills" / first).is_file(), (
+    assert (fixture.repo / "codex/skills" / command).is_file(), (
         "shared commands must be regenerated as Codex skill files")
 
     # The env skeleton belongs to setup, not to sync.
@@ -612,7 +697,9 @@ def test_sync_deploys_configured_optional_profiles(tmp_path: Path) -> None:
 def test_sync_skips_unconfigured_optional_profiles(tmp_path: Path) -> None:
     """F-003: absent optional profiles are never activated by the sync: no
     Claude setup, no Antigravity links, no commands for them, and no settings
-    export generation. Approved targets (opencode/codex) keep deploying."""
+    export generation. Approved targets (opencode/codex) are unconditional:
+    the first sync on a fresh HOME (E-2) still deploys their repo-side
+    shared command/skill catalogs without creating their profiles."""
     fixture = _sync_fixture(tmp_path)
     result = fixture.make("sync")
 
@@ -636,6 +723,88 @@ def test_sync_skips_unconfigured_optional_profiles(tmp_path: Path) -> None:
     assert commands, "the fixture must carry the agent-commands catalog"
     assert (fixture.repo / "opencode/commands" / commands[0]).is_symlink(), (
         "approved OpenCode keeps its shared commands deployment")
+    # E-2/M-08: opencode/codex are unconditional approved targets — the
+    # shared catalogs deploy on the FIRST sync even when no home profile
+    # exists yet (the profile snapshot is judged once and reused for the
+    # deployment step, so a directory check must not gate them).
+    assert (fixture.repo / "codex/skills" / commands[0]).is_file(), (
+        "the first sync must deploy the shared Codex skill catalog without "
+        "a pre-existing ~/.codex profile")
+
+
+def test_sync_antigravity_seeds_missing_runtime_skills_only_once(
+        tmp_path: Path) -> None:
+    """A-5: a fresh checkout has no gitignored .agents/skills runtime.
+    sync-antigravity must seed it with a pinned root-level frozen install
+    before linking adapters; a pre-existing runtime must never be refreshed."""
+    fixture = _sync_fixture(tmp_path, ".gemini/antigravity-cli")
+    runtime_skills = fixture.repo / ".agents/skills"
+    assert not runtime_skills.exists()
+
+    first = fixture.make("sync-antigravity")
+
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert runtime_skills.is_dir(), "the first sync must seed shared skills"
+    first_install = [
+        line for line in fixture.trace_lines()
+        if line.startswith("apm install --frozen")
+    ]
+    assert any("--root" not in line for line in first_install), (
+        "initial shared-runtime seed must be a root install, not a stage install")
+
+    (runtime_skills / "owner-marker").write_text("preserve\n", encoding="utf-8")
+    fixture.trace.unlink(missing_ok=True)
+    second = fixture.make("sync-antigravity")
+
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert (runtime_skills / "owner-marker").read_text(encoding="utf-8") == (
+        "preserve\n"), "a pre-existing shared runtime must not be rewritten"
+    assert not any(
+        line.startswith("apm install --frozen") and "--root" not in line
+        for line in fixture.trace_lines()
+    ), "a pre-existing runtime must skip the one-time root seed"
+
+
+def test_runtime_skill_seed_refuses_an_unpinned_apm_version(
+        tmp_path: Path) -> None:
+    """A-5: the one-time root seed must fail closed when the runtime APM
+    executable does not match the manifest pin."""
+    fixture = Fixture.create(tmp_path)
+    fixture.env["V3_APM_PIN"] = "0.37.0"
+
+    result = fixture.make("seed-runtime-skills")
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "固定版" in (result.stdout + result.stderr), (
+        "the seed refusal must identify the pin mismatch")
+    assert not (fixture.repo / ".agents/skills").exists()
+    assert not any(
+        line.startswith("apm install") for line in fixture.trace_lines()), (
+        "a mismatched runtime must not reach the root-level install")
+
+
+def test_sync_updates_last_sync_only_after_full_success(
+        tmp_path: Path) -> None:
+    """A-7: doctor must recognize a successful canonical sync, while a later
+    failed sync must not replace the success marker."""
+    fixture = _sync_fixture(tmp_path, ".gemini/antigravity-cli")
+    result = fixture.make("sync")
+    marker = fixture.repo / ".last_sync"
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert marker.is_file(), "a completed canonical sync must write .last_sync"
+    doctor = fixture.make("doctor")
+    assert "同期が一度も実行されていません" not in (
+        doctor.stdout + doctor.stderr), (
+        "doctor must not report that sync never ran after a successful sync")
+    marker_bytes = marker.read_bytes()
+
+    fixture.env["V3_FAIL_APM_ANTIGRAVITY"] = "1"
+    failed = fixture.make("sync")
+
+    assert failed.returncode != 0, failed.stdout + failed.stderr
+    assert marker.read_bytes() == marker_bytes, (
+        "a failed sync must not refresh the last-success marker")
 
 
 def test_sync_stops_when_the_antigravity_frozen_replay_fails(tmp_path: Path) -> None:
@@ -672,9 +841,23 @@ def test_sync_stops_when_the_antigravity_frozen_replay_fails(tmp_path: Path) -> 
 def test_sync_refuses_when_tracked_generated_file_is_dirty(tmp_path: Path) -> None:
     """F-003: the canonical sync keeps the sync_apm_all.py tracked-edit
     protection and runs it before any install or deployment, refusing to
-    overwrite unsaved edits to generated tracked files."""
+    overwrite unsaved edits to generated tracked files (E-1: the SSOT lock
+    remains a protected generated asset)."""
     fixture = _sync_fixture(tmp_path)
-    dirty = fixture.repo / "opencode/opencode.jsonc"
+    # The real repository tracks apm.lock.yaml even though .gitignore lists
+    # it (the lock was added against the rule); mirror that tracked-ignored
+    # state in the fixture so edits appear in `git diff` as they do for real.
+    subprocess.run(
+        ["git", "add", "-f", "apm.lock.yaml"], cwd=fixture.repo, check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
+         "-c", "user.email=fixture@example.invalid",
+         "commit", "-q", "-m", "track the committed lock"],
+        cwd=fixture.repo, check=True, capture_output=True,
+    )
+    dirty = fixture.repo / "apm.lock.yaml"
     dirty.write_text(
         dirty.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8")
     result = fixture.make("sync")
@@ -692,33 +875,28 @@ def test_sync_refuses_when_tracked_generated_file_is_dirty(tmp_path: Path) -> No
         "no profile deployment may run after the protection failed")
 
 
-# -- 3e. F-005: legacy sync entries thin-delegate to the canonical sync -----
-@pytest.mark.parametrize(
-    "entry",
-    ["sync-mcp", "sync-apm-all", "apm-install", "sync-agents-run"],
-)
-def test_retired_sync_entries_dry_run_delegates_to_canonical_sync(
-    tmp_path: Path,
-    entry: str,
-) -> None:
-    """F-005: every retired synchronization entry must expand to the locked
-    canonical sync only: neither the retired --force projection, the
-    sync_apm_all.py --apply planner, nor the legacy MCP generator may remain
-    reachable from a make entry (dry-run executes nothing, so the retired
-    destructive paths are never invoked by this contract)."""
-    fixture = Fixture.create(tmp_path)
+def test_sync_tolerates_owner_edits_to_the_user_config(tmp_path: Path) -> None:
+    """E-1 / M-07: opencode/opencode.jsonc is the owner-edited tracked user
+    asset and no generator exists for it anymore, so an owner edit must not
+    trip the tracked-generated protection of the canonical sync (or of
+    --print-profiles)."""
+    fixture = _sync_fixture(tmp_path)
+    owner_edit = fixture.repo / "opencode/opencode.jsonc"
+    owner_edit.write_text(
+        owner_edit.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8")
+    result = fixture.make("sync")
 
-    dry = fixture.make("-n", entry)
+    assert result.returncode == 0, result.stdout + result.stderr
+    merged = result.stdout + result.stderr
+    assert "generated files have unstaged edits" not in merged, merged
+    assert "# local edit" in owner_edit.read_text(encoding="utf-8"), (
+        "the owner edit must survive the sync unchanged")
 
-    assert dry.returncode == 0, (entry, dry.stdout + dry.stderr)
-    assert "sync-impl" in dry.stdout, (
-        f"make {entry} must thin-delegate to the locked canonical sync")
-    assert "apm install --force" not in dry.stdout, (
-        f"make {entry} must not reach the retired --force install")
-    assert "sync_apm_all.py --apply" not in dry.stdout, (
-        f"make {entry} must not run the retired non-frozen apply planner")
-    assert "generate-gemini-codex-mcp.py" not in dry.stdout, (
-        f"make {entry} must not run the retired MCP generator projection")
+
+
+# The real-execution contract in test_legacy_sync_entries_run_like_canonical_sync
+# verifies the retired aliases. A make -n check is intentionally not used here:
+# v3_locked hides the wrapped recipe from Make's dry-run output.
 
 
 @pytest.mark.parametrize("entry", ["sync-mcp", "sync-apm-all"])
@@ -750,7 +928,7 @@ def test_legacy_sync_entries_run_like_canonical_sync(
         "(only the explicit update-lock entry may)")
     assert not _has(lines, "uv", "tool"), (
         f"make {entry} must not install tools implicitly (e.g. semgrep)")
-    assert not _has(lines, "generate-gemini-codex-mcp.py"), (
+    assert not _uses_retired_mcp_generator(lines), (
         f"make {entry} must not regenerate MCP through the retired generator")
     assert lock.read_bytes() == lock_before, (
         f"make {entry} must never rewrite the lockfile")
@@ -784,14 +962,16 @@ def test_update_respects_pinned_versions(tmp_path: Path) -> None:
 # -- 5. lockfile update only via the explicit update-lock entry -----------
 def test_update_lock_explicit_only(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)
-    managed = fixture.make("install-apm")
-    assert managed.returncode == 0, managed.stdout + managed.stderr
-    sync = fixture.make("sync")
-    assert sync.returncode == 0, sync.stdout + sync.stderr
-    assert not _has(fixture.trace_lines(), "apm", "--no-frozen")
     lock = fixture.repo / "apm.lock.yaml"
     assert lock.exists()
     lock_before = lock.read_bytes()
+    managed = fixture.make("install-apm")
+    assert managed.returncode == 0, managed.stdout + managed.stderr
+    assert lock.read_bytes() == lock_before
+    sync = fixture.make("sync")
+    assert sync.returncode == 0, sync.stdout + sync.stderr
+    assert lock.read_bytes() == lock_before
+    assert not _has(fixture.trace_lines(), "apm", "--no-frozen")
 
     update_lock = fixture.make("update-lock")
     assert update_lock.returncode == 0, update_lock.stdout + update_lock.stderr
@@ -810,6 +990,33 @@ def test_update_lock_explicit_only(tmp_path: Path) -> None:
         "update-lock must refuse a non-isolated (dirty) checkout"
     )
     assert not _has(fixture.trace_lines(), "apm", "install", "--no-frozen")
+
+
+# -- 5b. update-lock refuses a runtime APM that drifted from the SSOT pin --
+def test_update_lock_refuses_a_runtime_apm_version_mismatch(
+        tmp_path: Path) -> None:
+    """A-2: update-lock is the one writer of apm.lock.yaml, so an APM
+    executable whose version no longer matches the SSOT pin (PATH shadow,
+    drift) must stop it before any lock write — update-lock must never
+    perform an implicit APM update."""
+    fixture = Fixture.create(tmp_path)
+    managed = fixture.make("install-apm")
+    assert managed.returncode == 0, managed.stdout + managed.stderr
+
+    # The runtime APM drifts away from the SSOT pin while the checkout stays
+    # isolated: exactly the case a version check before any write catches.
+    fixture.env["V3_APM_PIN"] = "0.37.0"
+    fixture.trace.unlink(missing_ok=True)
+    result = fixture.make("update-lock")
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    merged = result.stdout + result.stderr
+    assert "update-apm" in merged, (
+        "the refusal must point at the explicit APM update entry")
+    assert "0.37.0" in merged and APM_PIN in merged, (
+        "the refusal must name the executed and the pinned versions")
+    assert not _has(fixture.trace_lines(), "apm", "install", "--no-frozen"), (
+        "no lock write may happen under a mismatched runtime APM")
 
 
 # -- 6. a failing install step stops all dependent steps ------------------
@@ -931,6 +1138,7 @@ def test_uninstall_opencode_refuses_v2_private_config_as_target(
 def test_doctor_is_read_only(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)
     home_before = fixture.home_files()
+    home_hashes_before = fixture.home_file_hashes()
     status_before = subprocess.run(
         ["git", "status", "--porcelain"], cwd=fixture.repo, env=fixture.env,
         capture_output=True, text=True, check=False,
@@ -938,6 +1146,8 @@ def test_doctor_is_read_only(tmp_path: Path) -> None:
 
     doctor = fixture.make("doctor")
     assert doctor.returncode == 0, doctor.stdout + doctor.stderr
+    assert fixture.home_file_hashes() == home_hashes_before, (
+        "doctor must not create, remove, or modify HOME file contents")
     lines = fixture.trace_lines()
     forbidden: tuple[tuple[str, list[str]], ...] = (
         ("uv", []), ("npm", []), ("apm", []),
@@ -966,6 +1176,7 @@ def test_doctor_is_read_only(tmp_path: Path) -> None:
             f"check-updates must not invoke {tool} {needles}"
         )
     assert fixture.home_files() == home_before
+    assert fixture.home_file_hashes() == home_hashes_before
     status_after = subprocess.run(
         ["git", "status", "--porcelain"], cwd=fixture.repo, env=fixture.env,
         capture_output=True, text=True, check=False,
@@ -1081,6 +1292,10 @@ def test_migration_v1_collision_stops(tmp_path: Path) -> None:
     assert not (fixture.home
                 / ".local/opt/opencode-v2-2.3.2/node_modules/.bin/opencode").exists(), (
         "the collision must stop before any npm install")
+    assert not (fixture.home
+                / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode").exists()
+    assert not _has(fixture.trace_lines(), "npm", "install"), (
+        "the V1 collision must stop before npm is invoked")
 
 
 # -- 13. interrupted migration: identity mismatch stops before writes -----
@@ -1273,6 +1488,7 @@ def test_v3_end_to_end_fake_setup(tmp_path: Path) -> None:
     sandbox/ byte-identical, and stay idempotent on the second run.
     """
     fixture = Fixture.create(tmp_path)
+    lock_before = (fixture.repo / "apm.lock.yaml").read_bytes()
     fixture.write_fake_cli()
 
     # Existing V2 machine state: private data sentinel, an APM-managed
@@ -1301,6 +1517,7 @@ def test_v3_end_to_end_fake_setup(tmp_path: Path) -> None:
 
     first = fixture.make("setup")
     assert first.returncode == 0, first.stdout + first.stderr
+    assert (fixture.repo / "apm.lock.yaml").read_bytes() == lock_before
 
     lines = fixture.trace_lines()
     uv_sync = _index(lines, "uv", "sync", "--locked")
@@ -1344,8 +1561,6 @@ def test_v3_end_to_end_fake_setup(tmp_path: Path) -> None:
     # The repo sandbox/ and the frozen lockfile are byte-identical.
     assert sandbox_probe.read_bytes() == sandbox_before, (
         "setup must not touch sandbox/")
-    lock_before = (fixture.repo / "apm.lock.yaml").read_bytes()
-
     # Idempotency at the integrated level: nothing is reinstalled, the
     # managed config content is stable, state survives.
     state_path = (fixture.home / ".config/opencode-v2/opencode"
@@ -1353,6 +1568,7 @@ def test_v3_end_to_end_fake_setup(tmp_path: Path) -> None:
     config_bytes = managed_config.read_bytes()
     second = fixture.make("setup")
     assert second.returncode == 0, second.stdout + second.stderr
+    assert (fixture.repo / "apm.lock.yaml").read_bytes() == lock_before
     final = fixture.trace_lines()
     markers = [i for i, line in enumerate(final)
                if _matches_any(line, "uv", "sync", "--locked")]

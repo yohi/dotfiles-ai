@@ -1,10 +1,12 @@
 # Host OpenCode V2 (APM-managed sync)
 
 Ubuntu/Linux **Host** installation of OpenCode V2. In dotfiles-ai v3 this
-is the canonical OpenCode deployment: `make setup` / `make sync` install
-the pinned CLI, replay the frozen APM lockfile into a staged snapshot, and
+is the canonical OpenCode deployment: `make sync` replays the frozen APM
+lockfile into a staged snapshot and
 `host/opencode2/sync_apm.py` — the single writer — deploys the APM-managed
 config plus the skills/commands adapters into `~/.config/opencode-v2/opencode/`.
+`make sync` does not install the OpenCode CLI. `make setup` installs the
+pinned CLI before syncing; `make install-opencode` installs it separately.
 The legacy V1 opencode execution path (generator, wrapper, env normalizer)
 has been removed from this repository; real host-side V1 binaries, if any,
 are not removed by this repository. The `sandbox/` OC2 runtime is unchanged.
@@ -29,8 +31,8 @@ rewritten by the sync. No credentials are copied or moved.
 
 ## Microsoft APM (Host V2 only, opt-in)
 
-Microsoft APM **v0.39.1 or newer** is required (pinned by `apm.yml`, installed
-by `make install-apm`). The lockfile's
+Microsoft APM **v0.39.1 exactly** is required (pinned by `apm.yml`; any other
+runtime version fails closed). It is installed by `make install-apm`. The lockfile's
 `apm_version: 0.31.0` is a previous generation marker, not necessarily
 the installed APM CLI version. Install/upgrade APM separately using its
 current package manager, and verify `apm --version`. No APM upgrade is
@@ -107,7 +109,8 @@ APM release: https://github.com/microsoft/apm/releases/tag/v0.39.1
 Model configuration is an explicit, independent step from `sync_apm.py`.
 Its source is the `apm.yml` `x-opencode.host` SSOT: the enabled provider
 set, provider catalogs/whitelists for models, and
-`opencode_v2.default_model` for the default. The Sandbox-only
+`x-opencode.host.default_model` for the default. The legacy
+`opencode_v2.default_model` is only a transitional mirror. The Sandbox-only
 `opencode_v2.providers` and `opencode_v2.allowed_models` remain unchanged
 and continue to constrain the separate OC2 Sandbox runtime.
 

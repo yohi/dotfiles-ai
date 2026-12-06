@@ -93,3 +93,68 @@ def test_antigravity_sync_installs_project_mcp_before_linking_global_config(
     assert "registry-server" in installed_config["mcpServers"]
     assert (apm_root / "apm.lock.yaml").read_bytes() == lock_sha_expectation, (
         "the committed lock must stay byte-identical")
+
+
+def test_apm_command_make_variable_reaches_the_frozen_replay_runner(
+    tmp_path: Path,
+) -> None:
+    """A-1: a make-level APM_COMMAND (command-line origin) is exported to the
+    frozen replay runner, so the MCP replay reuses the same APM invocation as
+    the compile even when no Host V2 harness override is present."""
+    apm_root = tmp_path / "project"
+    (apm_root / "apm_modules").mkdir(parents=True)
+    (apm_root / "apm.yml").write_text(
+        "name: fixture\ntargets:\n  - opencode\n  - codex\n"
+        "dependencies:\n  apm: [example]\n  mcp: [example]\n",
+        encoding="utf-8",
+    )
+    (apm_root / "apm.lock.yaml").write_text(
+        "# committed lock\n", encoding="utf-8")
+    (apm_root / ".gitignore").write_text(
+        "apm_modules/\n.agents/\n", encoding="utf-8")
+    config_dir = tmp_path / "home" / ".gemini" / "antigravity-cli"
+    config_dir.mkdir(parents=True)
+    apm_call_log = tmp_path / "apm-call.txt"
+    fake_apm = tmp_path / "fake-apm"
+    fake_apm.write_text(FAKE_APM, encoding="utf-8")
+    fake_apm.chmod(0o755)
+
+    result = subprocess.run(
+        [
+            "make",
+            "--no-print-directory",
+            "sync-antigravity-mcp",
+            "setup-antigravity-mcp",
+            f"APM_COMMAND={fake_apm}",
+            f"ANTIGRAVITY_CONFIG_DIR={config_dir}",
+            f"ANTIGRAVITY_PROJECT_MCP_CONFIG={apm_root / '.agents/mcp_config.json'}",
+        ],
+        cwd=REPO_ROOT,
+        env={
+            **{k: v for k, v in os.environ.items()
+               if k not in ("HOST_V2_APM_BIN", "APM_COMMAND",
+                            "ANTIGRAVITY_MCP_REPO")},
+            "APM_CALL_LOG": str(apm_call_log),
+            "ANTIGRAVITY_MCP_REPO": str(apm_root),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    global_mcp_link(config_dir, apm_root)
+    apm_args = apm_call_log.read_text(encoding="utf-8")
+    assert "--frozen" in apm_args, (
+        "the runner must execute the make-selected APM for the frozen replay")
+    assert "--target antigravity" in apm_args
+
+
+def global_mcp_link(config_dir: Path, apm_root: Path) -> Path:
+    """The projected MCP config must be linked into the CLI's global path."""
+    link = config_dir / "mcp_config.json"
+    assert link.is_symlink(), (
+        f"the global link is missing: {sorted(p.name for p in config_dir.iterdir())}"
+    )
+    assert link.resolve() == (apm_root / ".agents" / "mcp_config.json").resolve()
+    return link.resolve()

@@ -53,13 +53,17 @@ personal/account-bound upstream MCP servers. The former profile-aware
 launcher (`_scripts/opencode-wrapper.sh`) has been **removed in v3**; the
 protection is now declarative: the OpenCode V2 SSOT
 (`apm.yml` `x-opencode.common.forced_disabled_mcp`) keeps the Default
-Portal forced-disabled, and the APM Host V2 sync deploys every imported
-MCP server as `disabled: true`. Before enabling Default, curate it in
-the Cloudflare dashboard to contain only authorized, non-confidential,
+Portal forced-disabled, and the APM Host V2 sync imports new MCP servers
+with `disabled: true`. For receipt-matched existing servers,
+`generate-config.py`'s `merge_host_config` preserves the user's current
+`disabled` choice unless the server is forced-disabled. Before enabling
+Default, curate it in the Cloudflare dashboard to contain only authorized, non-confidential,
 shared tools; verify the Access policy, upstream identities, and tool
 allowlist; then enable it explicitly in the V2 user config only
-(`~/.config/opencode-v2/opencode/opencode.json`) — the next V2 sync
-re-applies the SSOT-disabled state unless the SSOT says otherwise.
+(`~/.config/opencode-v2/opencode/opencode.json`). Changing a receipt-managed
+MCP entry there makes the next sync stop during preflight with
+`V2 MCP entries changed since last APM sync; refusing overwrite`; restore the
+receipt-matched value or update the SSOT before syncing again.
 
 There is **no runtime profile switch anymore**: Personal/Work scoping is
 a configuration decision recorded in the V2 user config only. The

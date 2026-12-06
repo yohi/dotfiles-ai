@@ -106,6 +106,14 @@ install-packages-opencode: install-opencode ## [互換] → install-opencode
 # 資産であり、ここでは生成せずリンクのみ行う (V1 generator は削除済み)。
 setup-opencode: ## OpenCode（opencode）の設定ファイルを適用
 	@echo "🔧 OpenCode（opencode）の設定を適用中..."
+	@# A-8/M-20: V2 ランチャーは固定 config root (XDG_CONFIG_HOME=$$HOME/.config/
+	@# opencode-v2) のみを読む。OPENCODE_CONFIG_DIR を既定以外へ上書きした値は
+	@# launcher から読めないため、書込み前に fail-closed で拒否する。
+	@if [ "$(OPENCODE_CONFIG_DIR)" != "$(HOME_DIR)/.config/opencode-v2/opencode" ]; then \
+		echo "❌ OPENCODE_CONFIG_DIR の上書き ($(OPENCODE_CONFIG_DIR)) はサポートされていません: V2 launcher は固定 config root ($(HOME_DIR)/.config/opencode-v2/opencode) のみを読み込みます"; \
+		echo "   OPENCODE_CONFIG_DIR を上書きせず、既定の固定 root を使用してください"; \
+		exit 1; \
+	fi
 	@python3 "$(OPENCODE_V2_DIR)/path_safety.py" --home "$(HOME)"
 	@mkdir -p "$(OPENCODE_CONFIG_DIR)"
 	@mkdir -p "$(OPENCODE_HOME)"

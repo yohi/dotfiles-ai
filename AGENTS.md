@@ -43,9 +43,10 @@ Gemini CLI remains excluded because of its local config structure; Codex is gene
   the snapshot.
 
 There is no repository-root `opencode.json` and no `make sync-opencode`
-target in v3. `make setup` never writes OpenCode V2 private
-configuration files; `setup-opencode` links only tracked assets
-(`opencode.jsonc`, `tui`/`omo`, legacy commands/skills adapters).
+target in v3. `make setup` deploys the APM-managed private
+`opencode.json` and ownership receipts through `sync_apm.py --apply`;
+`setup-opencode` itself only links tracked assets (`opencode.jsonc`,
+`tui`/`omo`, legacy commands/skills adapters).
 APM 0.39.1 converts simple `${env:NAME}` references into OpenCode's
 native `{env:NAME}` form on its own; `${env:VAR:-default}` defaults are
 not converted (known residual risk). Two further APM 0.39.1 contract

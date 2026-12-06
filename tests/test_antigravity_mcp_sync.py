@@ -13,8 +13,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import importlib.util
+import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ANTIGRAVITY_MK = PROJECT_ROOT / "_mk" / "antigravity.mk"
@@ -65,9 +67,9 @@ def _load_runner():
     return module
 
 
-def _make_dry(target: str) -> str:
+def _make_dry(target: str, *variables: str) -> str:
     result = subprocess.run(
-        ["make", "--no-print-directory", "-n", target],
+        ["make", "--no-print-directory", "-n", target, *variables],
         cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=120,
         check=False,
     )
@@ -85,6 +87,32 @@ def test_sync_antigravity_mcp_runs_the_frozen_stage_replay() -> None:
     assert "apm install --only mcp --target antigravity" not in dry, (
         "a direct non-frozen APM install must not remain the MCP sync path")
     assert "--force" not in dry, "a forced install projection must not exist"
+
+
+def test_sync_antigravity_mcp_exports_apm_command_and_root() -> None:
+    """A-1: the make recipe must seam the runner to the same APM invocation
+    ($APM_COMMAND shell string, shared with the compile) and the same APM
+    root ($ANTIGRAVITY_APM_ROOT) that the explicit compile uses. The make
+    default ("apm") must NOT be forced onto the runner: an unspecified
+    APM_COMMAND is exported cleared so the runner's HOST_V2_APM_BIN
+    precedence (today's behavior, used by the make-level harness contract)
+    stays intact."""
+    default = _make_dry("sync-antigravity-mcp")
+    assert 'ANTIGRAVITY_APM_ROOT="' in default, (
+        "the recipe must export ANTIGRAVITY_APM_ROOT to the runner so the "
+        "generated MCP output and the compile --root select the same root")
+    assert 'APM_COMMAND=""' in default, (
+        "an unspecified APM_COMMAND must be exported cleared, not defaulted, "
+        "so the runner keeps its HOST_V2_APM_BIN fallback")
+    custom = _make_dry(
+        "sync-antigravity-mcp",
+        "APM_COMMAND=custom-apm --flag",
+        "ANTIGRAVITY_APM_ROOT=/tmp/custom-apm-root",
+    )
+    assert 'APM_COMMAND="custom-apm --flag"' in custom, (
+        "an explicitly set APM_COMMAND (origin != default) must reach the "
+        "runner verbatim, arguments included")
+    assert 'ANTIGRAVITY_APM_ROOT="/tmp/custom-apm-root"' in custom
 
 
 def test_sync_antigravity_replaces_full_install_with_frozen_replay() -> None:
@@ -112,6 +140,15 @@ def test_setup_fallback_names_the_frozen_replay_not_a_compile_assumption() -> No
 
 
 # -- runner contracts (isolated-stage frozen replay) --------------------------
+# Harness-only variables: the ambient agent environment must never leak into
+# the runner contracts (an ambient APM_COMMAND would flip the APM seam, for
+# example), so the fixture strips them before applying its own overrides.
+_HARNESS_VARS = (
+    "APM_COMMAND", "ANTIGRAVITY_MCP_REPO", "ANTIGRAVITY_APM_ROOT",
+    "HOST_V2_APM_BIN", "FAKE_ANTIGRAVITY_TRACE", "FAKE_MCP_CONFIG",
+)
+
+
 class ReplayFixture:
     """A fixture repo carrying the SSOT, the committed lock, and a fake APM."""
 
@@ -120,6 +157,7 @@ class ReplayFixture:
         (self.repo).mkdir()
         (self.repo / "apm.yml").write_text(
             "name: dotfiles-ai\ntargets:\n  - opencode\n  - codex\n"
+            "x-versions:\n  apm: \"0.39.1\"\n"
             "dependencies:\n  apm: [example]\n  mcp:\n"
             '    - name: codegraph\n      command: codegraph\n'
             '      args: [serve, --mcp]\n    - "io.example/registry-server"\n',
@@ -137,7 +175,7 @@ class ReplayFixture:
         self.apm.write_text(FAKE_APM, encoding="utf-8")
         self.apm.chmod(0o755)
         self.env = {
-            **os.environ,
+            **{k: v for k, v in os.environ.items() if k not in _HARNESS_VARS},
             "ANTIGRAVITY_MCP_REPO": str(self.repo),
             "HOST_V2_APM_BIN": str(self.apm),
             "FAKE_ANTIGRAVITY_TRACE": str(self.trace),
@@ -150,10 +188,11 @@ class ReplayFixture:
     def deploy_path(self) -> Path:
         return self.repo / ".agents" / "mcp_config.json"
 
-    def run(self) -> subprocess.CompletedProcess:
+    def run(self, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, "-B", str(RUNNER_PATH)],
-            env=self.env, text=True, capture_output=True, timeout=120,
+            env=self.env if env is None else env, text=True,
+            capture_output=True, timeout=120,
             check=False,
         )
 
@@ -187,6 +226,28 @@ def test_frozen_replay_deploys_only_the_verified_staged_artifact(
         "the isolated stage must be cleaned up")
     assert fixture.deploy_path().read_bytes() == FAKE_PROJECT_CONFIG, (
         "only the frozen-verified staged artifact may be deployed")
+
+
+def test_staging_failure_cleans_the_mktemp_stage(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """E-3/M-21: the stage must be created under cleanup protection: a
+    failure between mkdtemp and the replay (copy failure here) removes the
+    ``.tmp/.antigravity-mcp-stage-*`` directory instead of leaking residue."""
+    fixture = ReplayFixture(tmp_path)
+    runner = _load_runner()
+
+    def broken_copyfile(source, destination, **kwargs):
+        raise OSError("injected staging failure")
+
+    # The runner is exercised in-process (the same main()) so the injected
+    # copy failure fires inside _stage, after mkdtemp.
+    monkeypatch.setattr(runner.shutil, "copyfile", broken_copyfile)
+    with mock.patch.dict(os.environ, fixture.env, clear=False):
+        with pytest.raises(OSError, match="injected staging failure"):
+            runner.main()
+    monkeypatch.undo()
+    assert not list((fixture.repo / ".tmp").glob(".antigravity-mcp-stage-*")), (
+        "a failed staging must not leak the mkdtemp stage directory")
 
 
 def test_failed_frozen_replay_deploys_nothing(tmp_path: Path) -> None:
@@ -254,6 +315,138 @@ def test_replay_replaces_an_existing_regular_config(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert deploy.read_bytes() == FAKE_PROJECT_CONFIG, (
         "the stale config must be replaced by the frozen-verified artifact")
+
+
+def test_apm_command_wins_over_the_host_bin_and_splits_arguments(
+        tmp_path: Path) -> None:
+    """A-1: $APM_COMMAND is the runner's primary APM seam (the same shell
+    string the compile recipe uses): it wins over HOST_V2_APM_BIN and is
+    shlex-split so it may carry APM arguments."""
+    fixture = ReplayFixture(tmp_path)
+    wrapper = tmp_path / "wrapped-apm"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = "--wrapped" ] || { echo "the APM_COMMAND arguments were '
+        'not split into argv" >&2; exit 41; }\n'
+        'shift\n'
+        f'exec "{fixture.apm}" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    env = {
+        **fixture.env,
+        "APM_COMMAND": f"{wrapper} --wrapped",
+        # A deliberately broken host override: if the runner still preferred
+        # HOST_V2_APM_BIN over APM_COMMAND, the replay would fail here.
+        "HOST_V2_APM_BIN": "/nonexistent/apm-bin",
+    }
+    result = fixture.run(env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert fixture.deploy_path().read_bytes() == FAKE_PROJECT_CONFIG, (
+        "the replay driven by $APM_COMMAND must deploy the frozen artifact")
+
+
+def test_antigravity_apm_root_is_honored_behind_mcp_repo(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A-1: without the harness override, the runner stages and deploys from
+    the APM root shared with the compile ($ANTIGRAVITY_APM_ROOT); the
+    script-parent default only applies when neither override is set.
+
+    Exercised in-process with REPO_DEFAULT sandboxed: the pre-implementation
+    default branch (and any ambient env) must never be able to reach the
+    real repository."""
+    (tmp_path / "apm-root").mkdir()
+    (tmp_path / "apm-root-runner").mkdir()
+    (tmp_path / "script-default-root").mkdir()
+    apm_root = ReplayFixture(tmp_path / "apm-root")
+    fixture = ReplayFixture(tmp_path / "apm-root-runner")
+    runner = _load_runner()
+    monkeypatch.setattr(runner, "REPO_DEFAULT", tmp_path / "script-default-root")
+    monkeypatch.delenv("ANTIGRAVITY_MCP_REPO", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_APM_ROOT", raising=False)
+    env = {
+        **fixture.env,
+        "ANTIGRAVITY_APM_ROOT": str(apm_root.repo),
+        "APM_COMMAND": str(fixture.apm),
+    }
+    del env["ANTIGRAVITY_MCP_REPO"], env["HOST_V2_APM_BIN"]
+    with mock.patch.dict(os.environ, env, clear=False):
+        returncode = runner.main()
+
+    assert returncode == 0
+    record = json.loads(fixture.trace.read_text(encoding="utf-8"))
+    stage_root = Path(record["argv"][7])
+    assert stage_root.parent == apm_root.repo / ".tmp", (
+        "the stage must be built beside the APM root the compile used")
+    assert (apm_root.repo / ".agents" / "mcp_config.json").read_bytes() == (
+        FAKE_PROJECT_CONFIG), (
+        "the verified artifact must deploy into $ANTIGRAVITY_APM_ROOT")
+    assert not (fixture.repo / ".agents").exists(), (
+        "the harness repo must stay untouched once it is not the APM root")
+    assert not list((tmp_path / "script-default-root").rglob("mcp_config.json")), (
+        "the script-default branch must stay untouched behind the override")
+
+
+def test_antigravity_mcp_repo_keeps_precedence_over_apm_root(
+        tmp_path: Path) -> None:
+    """A-1: ANTIGRAVITY_MCP_REPO (the harness/test seam) keeps precedence
+    over ANTIGRAVITY_APM_ROOT, so the make recipe's always-exported default
+    root can never hijack an explicitly pointed harness repo."""
+    (tmp_path / "apm-root").mkdir()
+    (tmp_path / "repo-runner").mkdir()
+    apm_root = ReplayFixture(tmp_path / "apm-root")
+    fixture = ReplayFixture(tmp_path / "repo-runner")
+    env = {
+        **fixture.env,
+        "ANTIGRAVITY_APM_ROOT": str(apm_root.repo),
+    }
+    result = fixture.run(env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (fixture.repo / ".agents" / "mcp_config.json").read_bytes() == (
+        FAKE_PROJECT_CONFIG), (
+        "the deploy must follow ANTIGRAVITY_MCP_REPO")
+    assert not (apm_root.repo / ".agents").exists(), (
+        "ANTIGRAVITY_APM_ROOT must stay untouched behind MCP_REPO")
+    record = json.loads(fixture.trace.read_text(encoding="utf-8"))
+    assert Path(record["argv"][7]).parent == fixture.repo / ".tmp", (
+        "the stage must be built beside the MCP_REPO root")
+
+
+def test_apm_pin_mismatch_stops_fail_closed_before_the_replay(
+        tmp_path: Path) -> None:
+    """A-1: the runner verifies the executed APM version against the SSOT's
+    x-versions.apm pin (inline regex parse, no host imports) before staging
+    or replaying: a mismatch stops fail-closed and deploys nothing."""
+    fixture = ReplayFixture(tmp_path)
+    env = {**fixture.env, "FAKE_APM_VERSION": "0.37.0"}
+    result = fixture.run(env)
+
+    assert result.returncode != 0, result.stdout
+    stderr = result.stderr
+    assert "pin" in stderr.lower(), stderr
+    assert "0.37.0" in stderr and "0.39.1" in stderr, (
+        "the refusal must name the executed and the pinned versions")
+    assert not (fixture.repo / ".agents").exists(), (
+        "a pin mismatch must never reach the replay or a deploy")
+    assert not list((fixture.repo / ".tmp").glob(".antigravity-mcp-stage-*")), (
+        "the pin check must stop before any staging happens")
+    record = json.loads(fixture.trace.read_text(encoding="utf-8"))
+    assert record["argv"] == ["--version"], (
+        "the pin verification must run before the frozen replay (the fake's "
+        "trace would otherwise hold the install argv)")
+
+
+def test_apm_pin_match_lets_the_replay_run(tmp_path: Path) -> None:
+    """A-1: a matching pin is verified inline and the frozen replay proceeds
+    normally."""
+    fixture = ReplayFixture(tmp_path)
+    env = {**fixture.env, "FAKE_APM_VERSION": "0.39.1"}
+    result = fixture.run(env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert fixture.deploy_path().read_bytes() == FAKE_PROJECT_CONFIG
 
 
 def test_plan_keeps_the_frozen_antigravity_target_sync(tmp_path: Path) -> None:

@@ -10,7 +10,11 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from types import ModuleType
 from typing import NoReturn, cast
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
+from v3_apply_lock import apply_lock
 
 from path_safety import check_chain, validate_host_paths
 
@@ -226,7 +230,7 @@ def _cloudflare_provider(catalog: dict, provider: str) -> dict:
 _SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "_scripts"
 
 
-def _v3_config_module():
+def _v3_config_module() -> ModuleType:
     """Load the single V3 config entrypoint (generate-config.py) by path.
 
     The script location is derived from this file at import time so an
@@ -344,19 +348,25 @@ def main(argv: list[str] | None = None) -> int:
     home = Path(os.environ.get("HOME", ""))
     if not home.is_absolute() or not home.is_dir():
         stop("HOME must be an existing absolute directory")
-    validate_host_paths(home)
-    expected = expected_config()
-    current, config_path, state_path = preflight(home, expected)
-    print(f"Host V2 model={expected['model']}; providers={len(expected['providers'])}; "
-          f"custom models={len(expected['providers'][CUSTOM]['models'])}")
     if args.check:
+        validate_host_paths(home)
+        expected = expected_config()
+        current, _, _ = preflight(home, expected)
+        print(f"Host V2 model={expected['model']}; providers={len(expected['providers'])}; "
+              f"custom models={len(expected['providers'][CUSTOM]['models'])}")
         print("CHECK_ONLY: Host V2 settings are compatible; no changes made")
         return 0
-    updated = {**current, **expected}
-    state = {"source": "apm.yml:opencode_v2", "managed_sha256": fingerprint(expected)}
-    atomic_json(config_path, updated)
-    atomic_json(state_path, state)
-    print("Host V2 provider/model parity configured. Separate authentication is required for each provider; no credentials were copied.")
+    with apply_lock(home):
+        validate_host_paths(home)
+        expected = expected_config()
+        current, config_path, state_path = preflight(home, expected)
+        print(f"Host V2 model={expected['model']}; providers={len(expected['providers'])}; "
+              f"custom models={len(expected['providers'][CUSTOM]['models'])}")
+        updated = {**current, **expected}
+        state = {"source": "apm.yml:opencode_v2", "managed_sha256": fingerprint(expected)}
+        atomic_json(config_path, updated)
+        atomic_json(state_path, state)
+        print("Host V2 provider/model parity configured. Separate authentication is required for each provider; no credentials were copied.")
     return 0
 
 

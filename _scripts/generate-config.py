@@ -55,6 +55,10 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn, cast
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from v3_apply_lock import apply_lock  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = REPO_ROOT / "apm.yml"
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
@@ -149,7 +153,7 @@ def _reject_anchors(path: Path, text: str) -> None:
 
 
 def _reject_duplicate_top_keys(path: Path, text: str) -> None:
-    """Refuse duplicate top-level manifest keys (req-mf-020(a)).
+    """Refuse duplicate mapping keys at every manifest depth.
 
     Mirrors pinned APM 0.39.1 (models/manifest_io.py
     ::reject_duplicate_manifest_keys); PyYAML alone keeps the last value.
@@ -160,19 +164,27 @@ def _reject_duplicate_top_keys(path: Path, text: str) -> None:
         root = yaml.compose(text, Loader=yaml.SafeLoader)
     except (yaml.YAMLError, RecursionError) as exc:
         raise ManifestContractError(f"{path} is not valid YAML") from exc
-    if not isinstance(root, yaml.MappingNode):
-        return
-    first_lines: dict[str, int] = {}
-    for key_node, _value_node in root.value:
-        if not isinstance(key_node, yaml.ScalarNode) or key_node.tag == "tag:yaml.org,2002:merge":
-            continue
-        line = key_node.start_mark.line + 1
-        if key_node.value in first_lines:
-            raise ManifestContractError(
-                f"{path} declares the top-level key '{key_node.value}' "
-                f"twice (lines {first_lines[key_node.value]} and {line})"
-            )
-        first_lines[key_node.value] = line
+    def visit(node: yaml.Node) -> None:
+        if isinstance(node, yaml.MappingNode):
+            first_lines: dict[tuple[str, str], int] = {}
+            for key_node, value_node in node.value:
+                if (isinstance(key_node, yaml.ScalarNode)
+                        and key_node.tag != "tag:yaml.org,2002:merge"):
+                    identity = (key_node.tag, key_node.value)
+                    line = key_node.start_mark.line + 1
+                    if identity in first_lines:
+                        raise ManifestContractError(
+                            f"{path} declares the mapping key '{key_node.value}' "
+                            f"twice (lines {first_lines[identity]} and {line})"
+                        )
+                    first_lines[identity] = line
+                visit(value_node)
+        elif isinstance(node, yaml.SequenceNode):
+            for child in node.value:
+                visit(child)
+
+    if root is not None:
+        visit(root)
 
 
 def _reject_unknown_top_keys(path: Path, data: dict) -> None:
@@ -252,7 +264,7 @@ def read_versions(manifest: dict[str, Any]) -> dict[str, str]:
 # Nothing else inside the block: no flow style, no anchors/aliases, no
 # trailing comments, no extra keys, no other indentation. Blank lines and
 # full-line comments between entries are tolerated only outside the block.
-_XVERSIONS_HEADER_RE = re.compile(r"^x-versions:$")
+_XVERSIONS_HEADER_RE = re.compile(r"""^(?:x-versions|"x-versions"|'x-versions'):$""")
 _XVERSIONS_ENTRY_RE = re.compile(r'^(  [a-z][a-z0-9]+): "([^"]*)"$')
 _BLOCK_COMMENT_RE = re.compile(r"^(#|\s*$)")
 
@@ -270,8 +282,7 @@ def _bootstrap_versions(path: Path) -> dict[str, str]:
 
     headers = [
         index for index, line in enumerate(lines)
-        if _XVERSIONS_HEADER_RE.match(line)
-        or re.fullmatch(r'"x-versions":', line)
+        if _XVERSIONS_HEADER_RE.fullmatch(line)
     ]
     if len(headers) != 1:
         raise ManifestContractError(
@@ -967,6 +978,21 @@ def _host_check(args: argparse.Namespace) -> None:
     home = _resolve_home(args)
     state = _host_preflight(home, require_receipt_pair=True)
     rendered = render_opencode_config(load_manifest(args.manifest), "host")
+    current = state["current"]
+    retained = {
+        key: value for key, value in current.items()
+        if key not in {*_MANAGED_MODEL_KEYS, "plugins", "mcp"}
+    }
+    live_mcp = current.get("mcp")
+    if isinstance(live_mcp, dict):
+        retained_mcp = {
+            key: value for key, value in live_mcp.items() if key != "servers"
+        }
+        if retained_mcp:
+            retained["mcp"] = retained_mcp
+    if _contains_raw_env_reference(retained):
+        raise ConfigContractError(
+            "raw ${env:} references must use the native {env:} form")
     _host_check_coherence(state["current"], state["prior_model"], rendered)
     for name in ("skills", "commands", apm.AGENTS_FILE):
         try:
@@ -976,6 +1002,23 @@ def _host_check(args: argparse.Namespace) -> None:
     print(f"CHECK_ONLY: Host V2 settings are compatible; "
           f"providers={len(rendered['providers'])}; "
           f"plugins={len(rendered['plugins'])}; no changes made")
+
+
+def _validate_stage_symlinks(stage: Path) -> None:
+    """Refuse stage links that escape the stage before copytree follows them."""
+    stage_root = stage.resolve()
+    for current, directories, files in os.walk(stage, followlinks=False):
+        for name in (*directories, *files):
+            link = Path(current) / name
+            if not link.is_symlink():
+                continue
+            try:
+                target = link.resolve()
+                target.relative_to(stage_root)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise ConfigContractError(
+                    "cannot promote the APM stage because a symlink escapes "
+                    f"the stage: {link}") from exc
 
 
 def _host_apply(args: argparse.Namespace) -> None:
@@ -1044,6 +1087,7 @@ def _host_apply(args: argparse.Namespace) -> None:
     snapshots.mkdir(parents=True, exist_ok=True)
     snapshot = snapshots / f"snapshot-{uuid.uuid4().hex}"
     try:
+        _validate_stage_symlinks(stage)
         shutil.copytree(stage, snapshot, symlinks=False)
     except OSError as exc:
         raise ConfigContractError("cannot promote the APM stage to a snapshot") from exc
@@ -1211,7 +1255,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.target == "host":
             if args.apply:
-                _host_apply(args)
+                lock_home = args.home or Path(os.environ.get("HOME", ""))
+                with apply_lock(lock_home):
+                    _host_apply(args)
             else:
                 _host_check(args)
         else:
