@@ -40,6 +40,18 @@ def load(name: str):
 
 
 oc2 = load('oc2')
+
+
+def sbx_image_identity() -> oc2.SbxNativeImageIdentity:
+    digest = 'sha256:' + 'a' * 64
+    return oc2.SbxNativeImageIdentity(
+        requested_kit_reference=oc2.SHELL_WORKLOAD,
+        resolved_kit_digest=digest,
+        create_image_reference='docker.io/docker/sbx-kit-shell@' + digest,
+        template_id=digest,
+        evidence_source='sbx template ls --all --digests --no-trunc --format json',
+        verification_status='VERIFIED',
+    )
 oauth_bundle = load('oc2_oauth_bundle')
 guest = load('oc2_guest')
 assets = load('oc2_assets')
@@ -816,14 +828,26 @@ class HostTest(unittest.TestCase):
             oc2.mountless_create_args(
                 'oc2-safe', pathlib.Path('/tmp/oc2-credential-mixin'),
                 pathlib.Path('/tmp/oc2-runtime-mixin'),
+                image_identity=sbx_image_identity(),
             ),
             [
-                'create', '--name', 'oc2-safe',
+                'create', '--pull', 'never', '--name', 'oc2-safe',
                 '--kit', '/tmp/oc2-credential-mixin',
                 '--kit', '/tmp/oc2-runtime-mixin',
-                oc2.SHELL_WORKLOAD,
+                sbx_image_identity().create_image_reference,
             ],
         )
+
+    def test_workload_identity_resolution_never_uses_host_docker_store(self):
+        class ResultRunner:
+            def sbx_detailed_result(self, *args):
+                return 0, '[]', ''
+
+        with patch.object(oc2, 'run_operator') as run_operator:
+            with self.assertRaisesRegex(oc2.Stop, 'SBX_IMAGE_NOT_FOUND'):
+                oc2.resolve_sbx_native_workload_image_identity(ResultRunner())
+
+        run_operator.assert_not_called()
 
     def test_workspace_snapshot_excludes_project_config_and_git_metadata(self):
         workspace = load('oc2_workspace')
@@ -1629,7 +1653,43 @@ class HostTest(unittest.TestCase):
         self.assertEqual(version_result.returncode, 0)
         self.assertIn(oc2.VERSION, version_result.stdout)
         self.assertEqual(oc2.VERSION, '2.2.5')
-        self.assertNotIn('--collect', help_result.stdout)
+        self.assertIn('--collect', help_result.stdout)
+        self.assertIn('--apply', help_result.stdout)
+
+    def test_collect_cli_dispatches_to_existing_session_action(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary) / 'workspace'
+            state_root = pathlib.Path(temporary) / 'state'
+            root.mkdir()
+            with patch.object(oc2, '_session_action', return_value=0) as action:
+                result = oc2.main([
+                    '--collect', '--workspace', str(root),
+                    '--state-root', str(state_root),
+                ])
+        self.assertEqual(result, 0)
+        args, workspace, passed_state_root = action.call_args.args
+        self.assertTrue(args.collect)
+        self.assertEqual(workspace, root.resolve())
+        self.assertEqual(passed_state_root, state_root)
+
+    def test_collect_rejects_launch_and_credential_options(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary) / 'workspace'
+            root.mkdir()
+            with (
+                patch.object(oc2, '_session_action') as action,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                result = oc2.main([
+                    '--collect', '--workspace', str(root), '--allow-paid-inference',
+                ])
+        self.assertEqual(result, 1)
+        action.assert_not_called()
+
+    def test_allow_deletions_requires_explicit_apply(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            result = oc2.main(['--allow-deletions'])
+        self.assertEqual(result, 1)
 
     def test_slice_b_hold_precedes_help_version_and_unknown(self):
         for arguments in (
@@ -1760,6 +1820,19 @@ class HostTest(unittest.TestCase):
         self.assertTrue(
             oc2.is_compatible_sandbox(runner, 'oc2-dev', 'recorded-sandbox-id'),
         )
+
+    def test_verified_sandbox_id_requires_mountless_inspected_identity(self):
+        sandbox_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        runner = FakeRunner([{
+            'name': 'oc2-dev', 'agent': 'shell', 'id': sandbox_id,
+        }])
+        self.assertEqual(oc2.verified_sandbox_id(runner, 'oc2-dev'), sandbox_id)
+        self.assertIn(('inspect', 'oc2-dev', '--json'), runner.calls)
+
+    def test_verified_sandbox_id_rejects_missing_or_malformed_id(self):
+        runner = FakeRunner([{'name': 'oc2-dev', 'agent': 'shell', 'id': 'not-an-id'}])
+        with self.assertRaisesRegex(oc2.Stop, 'Sandbox identity'):
+            oc2.verified_sandbox_id(runner, 'oc2-dev')
 
     def test_v3_shell_workload_is_compatible_for_collection(self):
         runner = FakeRunner([{'name': 'oc2-dev', 'agent': 'sbx-kit-shell'}])
@@ -2603,14 +2676,15 @@ class HostTest(unittest.TestCase):
     def test_mountless_create_args_attaches_mixin_without_workspace(self):
         args = oc2.mountless_create_args(
             'oc2-v2', pathlib.Path('/tmp/credentials'), pathlib.Path('/tmp/opencode-cli'),
+            image_identity=sbx_image_identity(),
         )
 
         self.assertEqual(
             args,
             [
-                'create', '--name', 'oc2-v2',
+                'create', '--pull', 'never', '--name', 'oc2-v2',
                 '--kit', '/tmp/credentials', '--kit', '/tmp/opencode-cli',
-                oc2.SHELL_WORKLOAD,
+                sbx_image_identity().create_image_reference,
             ],
         )
 

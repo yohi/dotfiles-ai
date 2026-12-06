@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -17,9 +18,36 @@ import yaml
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import oc2  # noqa: E402
+import oc2_session  # noqa: E402
 import oc2_assets  # noqa: E402
 import oc2_identity  # noqa: E402
 from sandbox.scripts import oc2_artifacts  # noqa: E402
+
+TEST_SBX_IMAGE_IDENTITY = oc2.SbxNativeImageIdentity(
+    requested_kit_reference=oc2.SHELL_WORKLOAD,
+    resolved_kit_digest='sha256:' + 'a' * 64,
+    create_image_reference=(
+        'docker.io/docker/sbx-kit-shell@sha256:' + 'a' * 64
+    ),
+    template_id='sha256:' + 'a' * 64,
+    evidence_source='sbx template ls --all --digests --no-trunc --json',
+    verification_status='VERIFIED',
+)
+TEST_SBX_ASSEMBLED_IMAGE_IDENTITY = oc2.SbxAssembledImageIdentity(
+    sandbox_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    assembled_image_reference='sandbox-kit-assembled:768d7bc1d116dfc1',
+    observed_assembled_image_digest='sha256:' + 'd' * 64,
+    observed_kit_references=(
+        oc2.SHELL_WORKLOAD,
+        '/tmp/oc2-kits-test/oc2-credentials',
+        '/tmp/oc2-kits-test/oc2-opencode-cli',
+    ),
+    evidence_source=(
+        'sbx inspect --json; '
+        'sbx template ls --all --digests --no-trunc --json'
+    ),
+    verification_status='VERIFIED',
+)
 
 
 def _oc2_extensions(*, include_agents: bool = True) -> str:
@@ -61,6 +89,9 @@ class FakeSbx:
         self.created_runtime_mixin_spec: str | None = None
         self.created_cli_binary: bytes | None = None
         self.mixin_exists_at_launch: bool | None = None
+        self.session_receipt_parent: pathlib.Path | None = None
+        self.session_ready_at_launch: bool | None = None
+        self.sandbox_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
         self.sandbox_cloudflare_secret = True
         self.global_cloudflare_secret = False
         self.secret_set_fails = False
@@ -85,6 +116,10 @@ class FakeSbx:
     def destination_status(self, name: str, destination: str) -> int:
         self.calls.append(('destination_status', name, destination))
         return 10 if destination == self.workspace_destination or destination in self.remote_files else 0
+
+    def directory_status(self, name: str, destination: str) -> int:
+        self.calls.append(('directory_status', name, destination))
+        return 10 if destination == self.workspace_destination else 0
 
     def sbx(self, *args: str, capture: bool = False, tty: bool = False) -> str:
         """Simulate Sandbox commands and record their arguments and side effects."""
@@ -113,9 +148,20 @@ class FakeSbx:
         if args == ('version',):
             return 'sbx version v0.49.2 test\n'
         if args == ('create', '--help'):
-            return '  --kit  compose a Mixin\n' if self.kit_supported else ''
+            return (
+                '  --kit  compose a Mixin\n  --pull  image pull policy\n'
+                if self.kit_supported else ''
+            )
         if args == ('ls', '-q'):
             return 'oc2-test\n' if self.created else ''
+        if args == ('ls', '--format', 'json'):
+            return json.dumps([{
+                'name': 'oc2-test',
+                'agent': 'shell',
+                'id': self.sandbox_id,
+            }] if self.created else [])
+        if args == ('inspect', 'oc2-test', '--json'):
+            return json.dumps({'name': 'oc2-test', 'runtime_mounts': []})
         if args[:1] == ('create',):
             kit_paths = [
                 pathlib.Path(args[index + 1])
@@ -178,6 +224,10 @@ class FakeSbx:
                 return ''
             return ''
         if args[:2] == ('exec', '-it'):
+            self.session_ready_at_launch = (
+                self.session_receipt_parent is not None
+                and any(self.session_receipt_parent.glob('*/receipt.json'))
+            )
             self.mixin_exists_at_launch = (
                 self.created_mixin_path is not None
                 and self.created_mixin_path.exists()
@@ -220,6 +270,24 @@ class LauncherFlowTests(unittest.TestCase):
             ['git', '-C', str(self.project), 'commit', '-qm', 'fixture'], check=True,
         )
         self.fake = FakeSbx()
+        self.image_resolver_patch = patch.object(
+            oc2, 'resolve_sbx_native_workload_image_identity',
+            return_value=TEST_SBX_IMAGE_IDENTITY,
+        )
+        self.image_resolver_patch.start()
+        self.addCleanup(self.image_resolver_patch.stop)
+        self.post_create_identity_patch = patch.object(
+            oc2, 'verify_sbx_native_sandbox_image_identity',
+            return_value=TEST_SBX_ASSEMBLED_IMAGE_IDENTITY,
+        )
+        self.post_create_identity_patch.start()
+        self.addCleanup(self.post_create_identity_patch.stop)
+        self.state_root = self.root / 'oc2-state'
+        self.fake.session_receipt_parent = (
+            self.state_root
+            / hashlib.sha256(os.fsencode(self.project.resolve())).hexdigest()[:32]
+            / 'generations'
+        )
 
     def _run(
         self,
@@ -230,7 +298,7 @@ class LauncherFlowTests(unittest.TestCase):
         output = io.StringIO()
         args = [
             '--repo-root', str(self.repo), '--workspace', str(self.project),
-            '--sandbox', 'oc2-test',
+            '--sandbox', 'oc2-test', '--state-root', str(self.state_root),
             *extra_args,
         ]
         env = host_env or {'OC_CF_ACCOUNT_ID': 'a' * 32, 'OC_CF_GATEWAY_ID': 'gateway-1'}
@@ -462,7 +530,7 @@ class LauncherFlowTests(unittest.TestCase):
         check_index = self.fake.calls.index(sandbox_check)
         create_index = next(
             index for index, call in enumerate(self.fake.calls)
-            if call[:2] == ('create', '--name')
+            if call[:3] == ('create', '--pull', 'never')
         )
         workspace_copy_index = next(
             index for index, call in enumerate(self.fake.calls)
@@ -569,12 +637,13 @@ class LauncherFlowTests(unittest.TestCase):
         status, output = self._run('--allow-paid-inference')
         self.assertEqual(status, 0, output)
         create = next(call for call in self.fake.calls if call[0] == 'create' and '--name' in call)
-        self.assertEqual(create[:3], ('create', '--name', 'oc2-test'))
+        self.assertEqual(create[:4], ('create', '--pull', 'never', '--name'))
+        self.assertEqual(create[4], 'oc2-test')
         self.assertIn('--kit', create)
         self.assertNotIn('--clone', create)
         self.assertNotIn(str(self.project), create)
         self.assertIsNotNone(self.fake.created_mixin_spec)
-        self.assertEqual(create[-1], oc2.SHELL_WORKLOAD)
+        self.assertEqual(create[-1], TEST_SBX_IMAGE_IDENTITY.create_image_reference)
         self.assertEqual(create.count('--kit'), 2)
         self.assertIsNotNone(self.fake.created_runtime_mixin_spec)
         if self.fake.created_runtime_mixin_spec is None:
@@ -606,6 +675,187 @@ class LauncherFlowTests(unittest.TestCase):
         self.assertIn('opencode=v2.2.5', output)
         self.assertFalse(any('--collect' in call or '--apply' in call for call in self.fake.calls))
 
+    def test_first_launcher_run_persists_receipt_before_tui(self) -> None:
+        status, output = self._run('--allow-paid-inference')
+
+        self.assertEqual(status, 0, output)
+        self.assertTrue(self.fake.session_ready_at_launch)
+        receipt_path = next(self.fake.session_receipt_parent.glob('*/receipt.json'))
+        receipt = json.loads(receipt_path.read_bytes())
+        self.assertEqual(receipt['schema'], 'dotfiles-ai/oc2-session/v3')
+        self.assertEqual(receipt['sandbox_id'], 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+        self.assertEqual(
+            receipt['resolved_kit_digest'],
+            TEST_SBX_IMAGE_IDENTITY.resolved_kit_digest,
+        )
+        self.assertEqual(
+            receipt['create_image_reference'],
+            TEST_SBX_IMAGE_IDENTITY.create_image_reference,
+        )
+        self.assertEqual(
+            receipt['observed_assembled_image_digest'],
+            TEST_SBX_ASSEMBLED_IMAGE_IDENTITY.observed_assembled_image_digest,
+        )
+        self.assertNotEqual(
+            receipt['resolved_kit_digest'],
+            receipt['observed_assembled_image_digest'],
+        )
+        self.assertEqual(receipt['image_verification_status'], 'VERIFIED')
+
+    def test_offline_acceptance_launch_resume_collect_is_provider_disconnected(self) -> None:
+        with (
+            patch.object(
+                oc2, 'requires_external_inference',
+                side_effect=AssertionError('provider configuration was inspected'),
+            ) as inference_guard,
+            patch.object(
+                oc2, 'configure_cloudflare_provider',
+                side_effect=AssertionError('provider configuration was changed'),
+            ) as provider_config,
+            patch.object(
+                oc2, 'export_v2_config',
+                side_effect=AssertionError('provider config was exported'),
+            ) as config_export,
+        ):
+            launch_status, launch_output = self._run('--offline-acceptance-fixture')
+            self.assertEqual(launch_status, 0, launch_output)
+            self.assertIn('OC2_OFFLINE_ACCEPTANCE_LAUNCHED', launch_output)
+
+            first = oc2_session.load(self.state_root, self.project)
+            guest = first.directory / 'offline-acceptance-guest'
+            self.assertEqual((guest / 'main.py').read_text(), 'print("safe")\n')
+            self.assertEqual(
+                (guest / 'oc2-offline-acceptance.txt').read_text(),
+                'offline acceptance fixture change\n',
+            )
+
+            resume_status, resume_output = self._run('--offline-acceptance-fixture')
+            self.assertEqual(resume_status, 0, resume_output)
+            self.assertIn('OC2_OFFLINE_ACCEPTANCE_RESUMED', resume_output)
+            resumed = oc2_session.load(self.state_root, self.project)
+            self.assertEqual(resumed.session_id, first.session_id)
+            self.assertEqual(resumed.generation, 1)
+
+            collect_status, collect_output = self._run(
+                '--offline-acceptance-fixture', '--collect',
+            )
+            self.assertEqual(collect_status, 0, collect_output)
+            self.assertIn('ADDED: oc2-offline-acceptance.txt', collect_output)
+            self.assertIn('COLLECTED_FOR_REVIEW', collect_output)
+            collected = oc2_session.load(self.state_root, self.project)
+            self.assertTrue(collected.collected)
+            self.assertFalse(collected.applied)
+            self.assertEqual(
+                (collected.directory / 'collected' / 'oc2-offline-acceptance.txt').read_text(),
+                'offline acceptance fixture change\n',
+            )
+
+        inference_guard.assert_not_called()
+        provider_config.assert_not_called()
+        config_export.assert_not_called()
+        self.assertEqual((self.project / 'main.py').read_text(), 'print("safe")\n')
+        self.assertFalse((self.project / 'oc2-offline-acceptance.txt').exists())
+        self.assertEqual(self.fake.calls, [])
+
+    def test_offline_acceptance_refuses_apply_deletion_and_provider_options(self) -> None:
+        for extra in (
+            ('--apply',),
+            ('--allow-deletions',),
+            ('--allow-paid-inference',),
+            ('--use-cloudflare-ai-gateway',),
+        ):
+            with self.subTest(extra=extra):
+                status, output = self._run('--offline-acceptance-fixture', *extra)
+
+                self.assertEqual(status, 1)
+                self.assertIn('offline acceptance', output.lower())
+                self.assertEqual(self.fake.calls, [])
+
+    def test_missing_local_workload_image_stops_before_sandbox_commands(self) -> None:
+        with patch.object(
+            oc2, 'resolve_sbx_native_workload_image_identity',
+            side_effect=oc2.Stop('SBX_AUTH_REQUIRED: sign in to Docker Sandboxes'),
+        ) as image_guard:
+            status, output = self._run('--allow-paid-inference')
+
+        self.assertEqual(status, 1)
+        self.assertIn('SBX_AUTH_REQUIRED', output)
+        image_guard.assert_called_once_with(self.fake)
+        self.assertFalse(any(
+            call[0] == 'create' and call != ('create', '--help')
+            for call in self.fake.calls
+        ))
+
+    def test_post_create_identity_failure_precedes_guest_and_credential_operations(self) -> None:
+        with patch.object(
+            oc2, 'verify_sbx_native_sandbox_image_identity',
+            side_effect=oc2.Stop('SBX_IDENTITY_MISSING: runtime image NOT_VERIFIED'),
+        ):
+            status, output = self._run(
+                '--allow-paid-inference', '--use-cloudflare-ai-gateway',
+            )
+
+        self.assertEqual(status, 1)
+        self.assertIn('runtime image NOT_VERIFIED', output)
+        self.assertTrue(any(
+            call[:3] == ('create', '--pull', 'never')
+            for call in self.fake.calls
+        ))
+        self.assertEqual(self.fake.secret_calls, [])
+        self.assertFalse(any(call[:1] in (('exec',), ('cp',)) for call in self.fake.calls))
+        session_root = self.fake.session_receipt_parent.parent
+        self.assertFalse((session_root / 'active.json').exists())
+        self.assertFalse(list(self.fake.session_receipt_parent.glob('*/receipt.json')))
+
+    def test_same_workspace_launcher_run_resumes_without_workspace_retransfer(self) -> None:
+        first_status, first_output = self._run('--allow-paid-inference')
+        self.assertEqual(first_status, 0, first_output)
+        first_destination = self.fake.workspace_destination
+        first_workspace_copies = sum(
+            call[0] == 'cp' and len(call) > 2 and call[2].startswith('oc2-test:')
+            and pathlib.Path(call[1]).is_dir()
+            for call in self.fake.calls
+        )
+
+        second_status, second_output = self._run('--allow-paid-inference')
+
+        self.assertEqual(second_status, 0, second_output)
+        self.assertEqual(self.fake.workspace_destination, first_destination)
+        self.assertEqual(
+            sum(call[:3] == ('create', '--pull', 'never') for call in self.fake.calls), 1,
+        )
+        second_workspace_copies = sum(
+            call[0] == 'cp' and len(call) > 2 and call[2].startswith('oc2-test:')
+            and pathlib.Path(call[1]).is_dir()
+            for call in self.fake.calls
+        )
+        self.assertEqual(second_workspace_copies, first_workspace_copies)
+
+    def test_resume_fails_closed_when_sandbox_identity_changes(self) -> None:
+        first_status, first_output = self._run('--allow-paid-inference')
+        self.assertEqual(first_status, 0, first_output)
+        self.fake.sandbox_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+        second_status, second_output = self._run('--allow-paid-inference')
+
+        self.assertEqual(second_status, 1)
+        self.assertIn('identity mismatch', second_output.lower())
+
+    def test_applied_session_starts_new_generation_without_deleting_old_receipt(self) -> None:
+        first_status, first_output = self._run('--allow-paid-inference')
+        self.assertEqual(first_status, 0, first_output)
+        first_session = oc2_session.load(self.state_root, self.project)
+        (first_session.directory / 'collected').mkdir(mode=0o700)
+        oc2_session.update(first_session, collected=True, applied=True)
+
+        second_status, second_output = self._run('--allow-paid-inference')
+
+        self.assertEqual(second_status, 0, second_output)
+        second_session = oc2_session.load(self.state_root, self.project)
+        self.assertEqual(second_session.generation, 2)
+        self.assertTrue((first_session.directory / 'receipt.json').is_file())
+        self.assertNotEqual(first_session.remote, second_session.remote)
+
     def test_openai_mode_hides_cloudflare_without_secret_or_terminal(self) -> None:
         self.fake.sandbox_cloudflare_secret = False
         status, output = self._run('--allow-paid-inference', stdin_tty=False)
@@ -632,8 +882,9 @@ class LauncherFlowTests(unittest.TestCase):
 
         self.assertEqual(status, 0, output)
         create = next(call for call in self.fake.calls if call[0] == 'create' and '--name' in call)
-        self.assertEqual(create[:3], ('create', '--name', 'oc2-test'))
-        self.assertEqual(create[-1], oc2.SHELL_WORKLOAD)
+        self.assertEqual(create[:4], ('create', '--pull', 'never', '--name'))
+        self.assertEqual(create[4], 'oc2-test')
+        self.assertEqual(create[-1], TEST_SBX_IMAGE_IDENTITY.create_image_reference)
         self.assertNotIn('--clone', create)
         self.assertNotIn(str(self.project), create)
         self.assertEqual(set(self.fake.workspace_files), {'main.py'})

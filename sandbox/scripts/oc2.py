@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from datetime import datetime
 import getpass
 import hashlib
 import importlib
@@ -43,6 +44,7 @@ from oc2_identity import (
 )
 
 if TYPE_CHECKING:
+    from sandbox.scripts.oc2_session import Session
     from sandbox.scripts.oc2_workspace import Manifest as WorkspaceManifest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -52,6 +54,39 @@ if str(REPO_ROOT) not in sys.path:
 VERSION = '2.2.5'
 ROOT = '/home/agent/workspace/oc2'
 SHELL_WORKLOAD: Final[str] = 'docker.io/docker/sbx-kit-shell:1.0.0'
+SHELL_WORKLOAD_REPOSITORY: Final[str] = 'docker.io/docker/sbx-kit-shell'
+_OFFLINE_ACCEPTANCE_GUEST = 'offline-acceptance-guest'
+_OFFLINE_ACCEPTANCE_CHANGE = 'oc2-offline-acceptance.txt'
+_OFFLINE_ACCEPTANCE_CONTENT = b'offline acceptance fixture change\n'
+_OFFLINE_ACCEPTANCE_SANDBOX_ID = '00000000-0000-4000-8000-000000000001'
+_SANDBOX_ACCEPTANCE_NAME = 'oc2-daily-acceptance'
+_SANDBOX_ACCEPTANCE_FIXTURE = 'oc2-daily-acceptance.txt'
+_SANDBOX_ACCEPTANCE_CONTENT = b'OC2_DAILY_ACCEPTANCE_FIXTURE_V1'
+_SANDBOX_ACCEPTANCE_GUEST_SCRIPT = '''import hashlib, os, stat, sys
+
+expected = b"OC2_DAILY_ACCEPTANCE_FIXTURE_V1"
+if len(sys.argv) != 3:
+    raise SystemExit("invalid acceptance fixture request")
+operation, path = sys.argv[1:]
+if operation == "create":
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(expected)
+elif operation == "verify":
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags)
+    with os.fdopen(descriptor, "rb") as stream:
+        metadata = os.fstat(stream.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != len(expected):
+            raise SystemExit("acceptance fixture identity mismatch")
+        actual = stream.read(len(expected) + 1)
+    if actual != expected:
+        raise SystemExit("acceptance fixture content mismatch")
+else:
+    raise SystemExit("invalid acceptance fixture operation")
+print(hashlib.sha256(expected).hexdigest())
+'''
 HOST_BROKER_SHELL_WORKLOAD: Final[str] = (
     'docker.io/sbx/shell@sha256:89ed5d63def6bfb2373d408e3ab6ad55aa5c010f884a182a78299fcf85ea42d1'
 )
@@ -863,6 +898,22 @@ class Runner:
             raise Stop('sbx command could not complete') from exc
         return result.returncode, result.stdout
 
+    def sbx_detailed_result(
+        self, *args: str, timeout: int | None = 180,
+    ) -> tuple[int, str, str]:
+        if self.dry_run:
+            raise Stop('SBX identity checks cannot run in dry-run mode')
+        try:
+            result = subprocess.run(
+                self._command(*args), check=False, text=True,
+                capture_output=True, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise SandboxCommandTimeout('sbx command could not complete') from exc
+        except OSError as exc:
+            raise Stop('sbx command could not complete') from exc
+        return result.returncode, result.stdout, result.stderr
+
     def sbx_feed(
         self, *args: str, data: bytes, timeout: int | None = None,
     ) -> None:
@@ -885,13 +936,388 @@ def mountless_create_args(
     name: str,
     credential_mixin_path: pathlib.Path,
     cli_mixin_path: pathlib.Path,
+    *,
+    image_identity: SbxNativeImageIdentity,
 ) -> list[str]:
+    if image_identity.template_id is None:
+        raise Stop('SBX_IDENTITY_MISSING: verified Kit template record is required')
     return [
-        'create', '--name', name,
+        'create', '--pull', 'never', '--name', name,
         '--kit', str(credential_mixin_path),
         '--kit', str(cli_mixin_path),
-        SHELL_WORKLOAD,
+        image_identity.create_image_reference,
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class SbxTemplateImage:
+    template_id: str
+    repository: str
+    tag: str
+    digest: str
+    flavor: str
+    created_at: str
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class SbxNativeImageIdentity:
+    requested_kit_reference: str
+    resolved_kit_digest: str
+    create_image_reference: str
+    template_id: str | None
+    evidence_source: str
+    verification_status: str
+
+    def __post_init__(self) -> None:
+        requested = _split_sbx_image_reference(self.requested_kit_reference)
+        if self.requested_kit_reference != SHELL_WORKLOAD or requested is None:
+            raise Stop('SBX_IDENTITY_MISMATCH: requested workload tag is unexpected')
+        if (not isinstance(self.resolved_kit_digest, str)
+                or _SBX_DIGEST.fullmatch(self.resolved_kit_digest) is None):
+            raise Stop('SBX_IDENTITY_MISSING: Kit digest is missing or invalid')
+        if (
+            not isinstance(self.create_image_reference, str)
+            or self.create_image_reference != (
+                requested[0] + '@' + self.resolved_kit_digest
+            )
+        ):
+            raise Stop('SBX_IDENTITY_MISMATCH: Create reference does not bind the Kit digest')
+        if (self.template_id is not None
+                and (not isinstance(self.template_id, str)
+                     or not self.template_id or len(self.template_id) > 512)):
+            raise Stop('SBX_IDENTITY_MISSING: SBX Template ID is missing or invalid')
+        if (not isinstance(self.evidence_source, str)
+                or not self.evidence_source or len(self.evidence_source) > 512):
+            raise Stop('SBX_IDENTITY_MISSING: SBX image evidence source is missing')
+        if self.verification_status != 'VERIFIED':
+            raise Stop('NOT_VERIFIED: SBX Image identity is not verified')
+
+
+@dataclass(frozen=True, slots=True)
+class SbxAssembledImageIdentity:
+    sandbox_id: str
+    assembled_image_reference: str
+    observed_assembled_image_digest: str
+    observed_kit_references: tuple[str, ...]
+    evidence_source: str
+    verification_status: str
+
+
+_SBX_TEMPLATE_EVIDENCE_SOURCE = (
+    'sbx template ls --all --digests --no-trunc --json'
+)
+_SBX_INSPECT_EVIDENCE_SOURCE = 'sbx inspect --json'
+_SBX_DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
+_SBX_TAG = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z')
+_SBX_TEMPLATE_FIELDS = {
+    'id', 'repository', 'tag', 'digest', 'flavor', 'created_at', 'size',
+}
+
+
+def _unique_sbx_json_object(
+    pairs: list[tuple[str, object]],
+) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate SBX JSON object key')
+        result[key] = value
+    return result
+
+
+def _split_sbx_image_reference(
+    reference: object,
+) -> tuple[str, str] | None:
+    if not isinstance(reference, str) or '@' in reference:
+        return None
+    repository, separator, tag = reference.rpartition(':')
+    if (
+        not separator
+        or not repository
+        or reference.rfind(':') < reference.rfind('/')
+        or _SBX_TAG.fullmatch(tag) is None
+        or re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}', repository) is None
+    ):
+        return None
+    first_component = repository.split('/', 1)[0]
+    if '/' not in repository:
+        repository = 'docker.io/library/' + repository
+    elif (
+        first_component != 'localhost'
+        and '.' not in first_component
+        and ':' not in first_component
+    ):
+        repository = 'docker.io/' + repository
+    return repository, tag
+
+
+def parse_sbx_template_listing(output: str) -> tuple[SbxTemplateImage, ...]:
+    try:
+        listing = json.loads(output, object_pairs_hook=_unique_sbx_json_object)
+    except (TypeError, ValueError) as exc:
+        raise Stop('SBX_OUTPUT_INVALID: template listing is not valid JSON') from exc
+    if not isinstance(listing, list):
+        raise Stop('SBX_OUTPUT_INVALID: template listing must be a JSON array')
+
+    templates: list[SbxTemplateImage] = []
+    for record in listing:
+        if not isinstance(record, dict) or not _SBX_TEMPLATE_FIELDS.issubset(record):
+            raise Stop('SBX_IDENTITY_MISSING: Template record fields are incomplete')
+        template_id = record['id']
+        repository = record['repository']
+        tag = record['tag']
+        digest = record['digest']
+        flavor = record['flavor']
+        created_at = record['created_at']
+        size = record['size']
+        if (
+            not isinstance(template_id, str)
+            or not template_id
+            or len(template_id) > 512
+            or not isinstance(repository, str)
+            or re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}', repository) is None
+            or not isinstance(tag, str)
+            or (tag and _SBX_TAG.fullmatch(tag) is None)
+            or not isinstance(digest, str)
+            or _SBX_DIGEST.fullmatch(digest) is None
+            or not isinstance(flavor, str)
+            or not flavor
+            or len(flavor) > 64
+            or not isinstance(created_at, str)
+            or len(created_at) > 64
+            or isinstance(size, bool)
+            or not isinstance(size, int)
+            or size < 0
+        ):
+            raise Stop('SBX_IDENTITY_MISSING: Template record identity is invalid')
+        try:
+            timestamp = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+        except ValueError as exc:
+            raise Stop('SBX_IDENTITY_MISSING: Template creation time is invalid') from exc
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise Stop('SBX_IDENTITY_MISSING: Template creation time has no timezone')
+        templates.append(SbxTemplateImage(
+            template_id, repository, tag, digest, flavor, created_at, size,
+        ))
+    return tuple(templates)
+
+
+def _load_sbx_template_listing(runner: Runner) -> tuple[SbxTemplateImage, ...]:
+    returncode, output, error = runner.sbx_detailed_result(
+        '--no-input', 'template', 'ls', '--all', '--digests', '--no-trunc', '--json',
+    )
+    if returncode != 0:
+        _raise_sbx_image_command_error(returncode, output, error)
+    return parse_sbx_template_listing(output)
+
+
+def _find_sbx_template(
+    templates: tuple[SbxTemplateImage, ...],
+    repository: str,
+    tag: str,
+) -> SbxTemplateImage:
+    matches = [
+        template for template in templates
+        if template.repository == repository and template.tag == tag
+    ]
+    if not matches:
+        if tag and any(
+            template.repository == repository and template.tag == ''
+            for template in templates
+        ):
+            raise Stop(
+                f'SBX_IMAGE_NOT_FOUND: {repository}:{tag} is absent; '
+                'an untagged Template is not equivalent',
+            )
+        raise Stop(f'SBX_IMAGE_NOT_FOUND: no exact Template for {repository}:{tag}')
+    if len(matches) != 1:
+        raise Stop(
+            f'SBX_IDENTITY_AMBIGUOUS: multiple Templates match {repository}:{tag}',
+        )
+    return matches[0]
+
+
+def _raise_sbx_image_command_error(returncode: int, stdout: str, stderr: str) -> None:
+    output = f'{stderr}\n{stdout}'.casefold()
+    if any(marker in output for marker in (
+        'not signed in to docker', 'authentication required', 'unauthorized',
+        'unauthenticated', 'no basic auth credentials', 'access denied',
+    )):
+        raise Stop('SBX_AUTH_REQUIRED: Docker Sandboxes authentication is required')
+    if any(marker in output for marker in (
+        'template image not found', 'no such template', 'image not found',
+        'not found in template store',
+    )):
+        raise Stop('SBX_IMAGE_NOT_FOUND: requested workload is absent from the SBX store')
+    if any(marker in output for marker in (
+        'unknown flag', 'unknown command', 'flag provided but not defined',
+    )):
+        raise Stop('SBX_CLI_UNSUPPORTED: installed CLI lacks required identity options')
+    raise Stop(
+        f'SBX_CLI_UNSUPPORTED: SBX identity query failed with exit {returncode}',
+    )
+
+
+def resolve_sbx_native_workload_image_identity(
+    runner: Runner,
+    requested_kit_reference: str = SHELL_WORKLOAD,
+) -> SbxNativeImageIdentity:
+    if requested_kit_reference != SHELL_WORKLOAD:
+        raise Stop('SBX_IDENTITY_MISMATCH: requested workload tag is unexpected')
+    parsed = _split_sbx_image_reference(requested_kit_reference)
+    if parsed is None:
+        raise Stop('SBX_IDENTITY_MISMATCH: requested Kit reference is malformed')
+    repository, tag = parsed
+    template = _find_sbx_template(
+        _load_sbx_template_listing(runner), repository, tag,
+    )
+    if template.flavor != 'shell':
+        raise Stop('SBX_IDENTITY_MISMATCH: requested Kit flavor is not shell')
+    return SbxNativeImageIdentity(
+        requested_kit_reference=requested_kit_reference,
+        resolved_kit_digest=template.digest,
+        create_image_reference=template.repository + '@' + template.digest,
+        template_id=template.template_id,
+        evidence_source=_SBX_TEMPLATE_EVIDENCE_SOURCE,
+        verification_status='VERIFIED',
+    )
+
+
+def verify_sbx_native_sandbox_image_identity(
+    runner: Runner,
+    sandbox: str,
+    expected: SbxNativeImageIdentity,
+    expected_sandbox_id: str,
+) -> SbxAssembledImageIdentity:
+    if (not isinstance(expected_sandbox_id, str)
+            or re.fullmatch(
+                r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+                expected_sandbox_id,
+            ) is None):
+        raise Stop('SBX_IDENTITY_MISSING: expected Sandbox ID is invalid')
+    returncode, output, error = runner.sbx_detailed_result(
+        '--no-input', 'inspect', sandbox, '--json',
+    )
+    if returncode != 0:
+        _raise_sbx_image_command_error(returncode, output, error)
+    try:
+        inspected = json.loads(output, object_pairs_hook=_unique_sbx_json_object)
+    except (TypeError, ValueError) as exc:
+        raise Stop('SBX_OUTPUT_INVALID: Sandbox inspect output is not valid JSON') from exc
+    if not isinstance(inspected, dict) or not {
+        'id', 'image', 'image_digest', 'kits',
+    }.issubset(inspected):
+        raise Stop('SBX_IDENTITY_MISSING: Sandbox inspect fields are incomplete')
+    sandbox_id = inspected['id']
+    image_reference = inspected['image']
+    image_digest = inspected['image_digest']
+    kit_references = inspected['kits']
+    if not isinstance(sandbox_id, str) or sandbox_id != expected_sandbox_id:
+        raise Stop('SBX_IDENTITY_MISMATCH: Sandbox or assembled Image identity differs')
+    if not isinstance(image_digest, str) or _SBX_DIGEST.fullmatch(image_digest) is None:
+        raise Stop('SBX_IDENTITY_MISSING: assembled Image digest is missing or invalid')
+    parsed_image = _split_sbx_image_reference(image_reference)
+    if parsed_image is None:
+        raise Stop('SBX_IDENTITY_MISSING: assembled Image reference is invalid')
+    if (
+        not isinstance(kit_references, list)
+        or not 1 <= len(kit_references) <= 128
+        or any(
+            not isinstance(reference, str)
+            or not reference
+            or len(reference) > 512
+            for reference in kit_references
+        )
+    ):
+        raise Stop('SBX_IDENTITY_MISSING: Sandbox Kit references are incomplete')
+    requested_parts = _split_sbx_image_reference(expected.requested_kit_reference)
+    assert requested_parts is not None
+    requested_count = sum(
+        reference == expected.requested_kit_reference
+        for reference in kit_references
+    )
+    if (
+        requested_count != 1
+        or any(
+            reference.startswith(requested_parts[0] + ':')
+            and reference != expected.requested_kit_reference
+            for reference in kit_references
+        )
+    ):
+        raise Stop('SBX_IDENTITY_MISMATCH: Sandbox Kit references contradict Create binding')
+
+    if parsed_image == requested_parts:
+        raise Stop('SBX_IDENTITY_MISMATCH: assembled Image aliases the requested Kit')
+    templates = _load_sbx_template_listing(runner)
+    kit_template = _find_sbx_template(templates, *requested_parts)
+    if (
+        kit_template.digest != expected.resolved_kit_digest
+        or expected.create_image_reference
+        != kit_template.repository + '@' + kit_template.digest
+    ):
+        raise Stop('SBX_IDENTITY_MISMATCH: Kit Template digest changed after Create')
+    assembled = _find_sbx_template(templates, *parsed_image)
+    if assembled.digest != image_digest:
+        raise Stop('SBX_IDENTITY_MISMATCH: assembled Image digest differs from Template')
+    return SbxAssembledImageIdentity(
+        sandbox_id=sandbox_id,
+        assembled_image_reference=image_reference,
+        observed_assembled_image_digest=image_digest,
+        observed_kit_references=tuple(kit_references),
+        evidence_source=f'{_SBX_INSPECT_EVIDENCE_SOURCE}; {_SBX_TEMPLATE_EVIDENCE_SOURCE}',
+        verification_status='VERIFIED',
+    )
+
+
+def _session_matches_sbx_image_identity(session: Session, identity: SbxNativeImageIdentity) -> bool:
+    return (
+        session.has_verified_sbx_image_identity
+        and session.create_image_reference == identity.create_image_reference
+        and session.requested_kit_reference == identity.requested_kit_reference
+        and session.resolved_kit_digest == identity.resolved_kit_digest
+        and session.observed_sandbox_id == session.sandbox_id
+        and session.image_verification_status == 'VERIFIED'
+    )
+
+
+def _session_matches_sbx_assembled_image_identity(
+    session: Session,
+    identity: SbxAssembledImageIdentity,
+) -> bool:
+    return (
+        session.has_verified_sbx_image_identity
+        and session.sandbox_id == identity.sandbox_id
+        and session.observed_sandbox_id == identity.sandbox_id
+        and session.assembled_image_reference == identity.assembled_image_reference
+        and session.observed_assembled_image_digest
+        == identity.observed_assembled_image_digest
+        and session.observed_kit_references == identity.observed_kit_references
+        and session.image_verification_status == identity.verification_status
+    )
+
+
+def _session_sbx_image_identity(session: Session) -> SbxNativeImageIdentity:
+    if not session.has_verified_sbx_image_identity:
+        raise Stop(
+            'SBX_IDENTITY_MISSING: Session v3 has no verified SBX-native Image evidence',
+        )
+    if (session.requested_kit_reference is None
+            or session.resolved_kit_digest is None
+            or session.create_image_reference is None
+            or session.image_evidence_source is None
+            or session.image_verification_status is None):
+        raise Stop(
+            'SBX_IDENTITY_MISSING: Session v3 has incomplete SBX-native Image evidence',
+        )
+    return SbxNativeImageIdentity(
+        requested_kit_reference=session.requested_kit_reference,
+        resolved_kit_digest=session.resolved_kit_digest,
+        create_image_reference=session.create_image_reference,
+        template_id=None,
+        evidence_source=session.image_evidence_source,
+        verification_status=session.image_verification_status,
+    )
 
 
 def workspace_transfer_profile(workspace: pathlib.Path) -> str | None:
@@ -1003,6 +1429,35 @@ def is_compatible_sandbox(
     if mounts:
         raise Stop('existing Sandbox has runtime mounts; refusing reuse')
     return True
+
+
+def verified_sandbox_id(runner: Runner, name: str) -> str:
+    """Return an observed ID only after exact identity and mountless checks pass."""
+    import json
+
+    try:
+        listing = json.loads(runner.sbx('ls', '--format', 'json', capture=True))
+    except (TypeError, ValueError) as exc:
+        raise Stop('could not parse existing Sandbox identity') from exc
+    records = listing if isinstance(listing, list) else (
+        listing.get('sandboxes') if isinstance(listing, dict) else None
+    )
+    if not isinstance(records, list):
+        raise Stop('could not establish existing Sandbox identity')
+    matches = [row for row in records if isinstance(row, dict) and row.get('name') == name]
+    if len(matches) != 1:
+        raise Stop('could not establish existing Sandbox identity')
+    sandbox_id = matches[0].get('id')
+    if (not isinstance(sandbox_id, str)
+            or re.fullmatch(
+                r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+                sandbox_id,
+            ) is None):
+        raise Stop('Sandbox identity is missing or malformed')
+    if not is_compatible_sandbox(runner, name, sandbox_id):
+        raise Stop('Sandbox identity or mountless verification failed')
+    return sandbox_id
+
 
 def export_config(repo: pathlib.Path, out: pathlib.Path) -> tuple[pathlib.Path, str]:
     """Reuse existing SSOT exporter and verifier rather than copying v1 config."""
@@ -2350,45 +2805,86 @@ def _run_host_broker(
 
 
 def _session_action(args: argparse.Namespace, workspace: pathlib.Path,
-                    state_root: pathlib.Path, *, collect: bool) -> int:
+                    state_root: pathlib.Path, *, collect: bool,
+                    offline_acceptance_fixture: bool = False,
+                    sandbox_acceptance_no_provider: bool = False) -> int:
     sessions = importlib.import_module('oc2_session')
     workspaces = importlib.import_module('oc2_workspace')
 
     session = sessions.load(state_root, workspace)
     if session.sandbox != args.sandbox:
         raise Stop('requested Sandbox does not match the saved transfer receipt')
+    session_image_identity = None
+    if collect and not offline_acceptance_fixture:
+        session_image_identity = _session_sbx_image_identity(session)
+    acceptance_session = (
+        session.sandbox_acceptance_no_provider
+        or session.image_reference == SHELL_WORKLOAD
+    )
+    if acceptance_session and not sandbox_acceptance_no_provider:
+        raise Stop('Sandbox acceptance Session requires its dedicated mode')
+    if offline_acceptance_fixture and (
+        session.sandbox_id != _OFFLINE_ACCEPTANCE_SANDBOX_ID
+        or session.remote != _offline_acceptance_remote(workspace)
+    ):
+        raise Stop('saved Session is not an offline acceptance fixture')
+    if sandbox_acceptance_no_provider:
+        acceptance_identity = _session_sbx_image_identity(session)
+        if (not acceptance_session
+                or not _session_matches_sbx_image_identity(session, acceptance_identity)):
+            raise Stop('saved Session image identity does not match Sandbox acceptance')
     if session.applied:
         raise Stop('this OC2 transfer has already been applied')
     if collect:
         if session.collected:
             raise Stop('changes have already been collected for this transfer')
-        runner = Runner(args.sbx_user)
-        if not is_compatible_sandbox(runner, session.sandbox, session.sandbox_id):
-            raise Stop('the recorded Sandbox no longer exists')
         collected = session.directory / 'collected'
         if collected.exists() or collected.is_symlink():
             raise Stop('collection destination already exists')
-        try:
-            with tempfile.TemporaryDirectory(prefix='oc2-collect-', dir='/tmp') as temp:
-                staging = pathlib.Path(temp)
-                incoming = staging / 'incoming'
-                grant_collection_directory_access(staging, args.sbx_user)
-                try:
-                    runner.sbx('cp', f'{session.sandbox}:{session.remote}', str(incoming))
-                    grant_collected_workspace_access(
-                        incoming, args.sbx_user, getpass.getuser(),
-                    )
-                    candidate = workspaces.snapshot(
-                        incoming, profile=session.manifest.profile,
-                    )
-                    workspaces.materialize(incoming, collected, candidate)
-                finally:
-                    if incoming.exists() or incoming.is_symlink():
-                        run_operator(args.sbx_user, 'rm', '-rf', '--', str(incoming))
-        except BaseException:
-            if collected.exists() and not collected.is_symlink():
-                shutil.rmtree(collected, ignore_errors=True)
-            raise
+        if offline_acceptance_fixture:
+            fixture_guest = session.directory / _OFFLINE_ACCEPTANCE_GUEST
+            if fixture_guest.is_symlink() or not fixture_guest.is_dir():
+                raise Stop('offline acceptance fixture workspace is missing or unsafe')
+            candidate = workspaces.snapshot(
+                fixture_guest, profile=session.manifest.profile,
+            )
+            workspaces.materialize(fixture_guest, collected, candidate)
+        else:
+            runner = Runner(args.sbx_user)
+            if not is_compatible_sandbox(runner, session.sandbox, session.sandbox_id):
+                raise Stop('the recorded Sandbox no longer exists')
+            if session_image_identity is None:
+                raise Stop('SBX_IDENTITY_MISSING: collection identity is unavailable')
+            assembled_identity = verify_sbx_native_sandbox_image_identity(
+                runner, session.sandbox, session_image_identity, session.sandbox_id,
+            )
+            if not _session_matches_sbx_assembled_image_identity(
+                session, assembled_identity,
+            ):
+                raise Stop('saved Session assembled Image identity mismatch')
+            try:
+                with tempfile.TemporaryDirectory(prefix='oc2-collect-', dir='/tmp') as temp:
+                    staging = pathlib.Path(temp)
+                    incoming = staging / 'incoming'
+                    grant_collection_directory_access(staging, args.sbx_user)
+                    try:
+                        runner.sbx('cp', f'{session.sandbox}:{session.remote}', str(incoming))
+                        grant_collected_workspace_access(
+                            incoming, args.sbx_user, getpass.getuser(),
+                        )
+                        candidate = workspaces.snapshot(
+                            incoming, profile=session.manifest.profile,
+                        )
+                        workspaces.materialize(incoming, collected, candidate)
+                    finally:
+                        if incoming.exists() or incoming.is_symlink():
+                            run_operator(args.sbx_user, 'rm', '-rf', '--', str(incoming))
+            except BaseException:
+                if collected.exists() and not collected.is_symlink():
+                    shutil.rmtree(collected, ignore_errors=True)
+                raise
+        if sandbox_acceptance_no_provider:
+            _record_sandbox_acceptance_collection(session, candidate, collected)
         before = {item.path: item for item in session.manifest.files}
         after = {item.path: item for item in candidate.files}
         for relative in sorted(before.keys() | after.keys()):
@@ -2418,6 +2914,384 @@ def _session_action(args: argparse.Namespace, workspace: pathlib.Path,
     return 0
 
 
+def _record_sandbox_acceptance_collection(
+    session: Session,
+    candidate: WorkspaceManifest,
+    collected: pathlib.Path,
+) -> None:
+    fixture = next(
+        (entry for entry in candidate.files if entry.path == _SANDBOX_ACCEPTANCE_FIXTURE),
+        None,
+    )
+    expected_sha256 = hashlib.sha256(_SANDBOX_ACCEPTANCE_CONTENT).hexdigest()
+    if (fixture is None or fixture.size != len(_SANDBOX_ACCEPTANCE_CONTENT)
+            or fixture.sha256 != expected_sha256):
+        if collected.exists() and not collected.is_symlink():
+            shutil.rmtree(collected, ignore_errors=True)
+        raise Stop('collected Sandbox acceptance fixture identity or hash mismatch')
+    evidence = {
+        'schema': 'dotfiles-ai/oc2-sandbox-acceptance-collection/v1',
+        'session_id': session.session_id,
+        'generation': session.generation,
+        'sandbox_id': session.sandbox_id,
+        'create_image_reference': session.create_image_reference,
+        'requested_kit_reference': session.requested_kit_reference,
+        'resolved_kit_digest': session.resolved_kit_digest,
+        'observed_sandbox_id': session.observed_sandbox_id,
+        'assembled_image_reference': session.assembled_image_reference,
+        'observed_assembled_image_digest': (
+            session.observed_assembled_image_digest
+        ),
+        'observed_kit_references': session.observed_kit_references,
+        'image_evidence_source': session.image_evidence_source,
+        'image_verification_status': session.image_verification_status,
+        'artifact': {
+            'path': fixture.path,
+            'size': fixture.size,
+            'sha256': fixture.sha256,
+        },
+    }
+    path = session.directory / 'collected-evidence.json'
+    descriptor = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0),
+        0o600,
+    )
+    with os.fdopen(descriptor, 'wb') as stream:
+        _ = stream.write(
+            (json.dumps(evidence, sort_keys=True, separators=(',', ':')) + '\n').encode(),
+        )
+
+
+def _sandbox_acceptance_create_args(
+    name: str,
+    image_identity: SbxNativeImageIdentity,
+) -> list[str]:
+    if image_identity.template_id is None:
+        raise Stop('SBX_IDENTITY_MISSING: verified Kit template record is required')
+    return [
+        'create', '--pull', 'never', '--name', name,
+        image_identity.create_image_reference,
+    ]
+
+
+def _validate_sandbox_acceptance_workspace(workspace: pathlib.Path) -> pathlib.Path:
+    if workspace.is_symlink():
+        raise Stop('acceptance Workspace root must not be a symlink')
+    try:
+        root = workspace.resolve(strict=True)
+        temporary_root = pathlib.Path(tempfile.gettempdir()).resolve(strict=True)
+        repository_root = REPO_ROOT.resolve(strict=True)
+    except OSError as exc:
+        raise Stop('acceptance Workspace is unavailable') from exc
+    if (not root.is_dir() or root == temporary_root
+            or not root.is_relative_to(temporary_root)
+            or root == repository_root or root.is_relative_to(repository_root)):
+        raise Stop('acceptance requires a dedicated temporary Git Workspace')
+    try:
+        git_root = subprocess.run(
+            ['git', '-C', str(root), 'rev-parse', '--show-toplevel'],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+        if (git_root.returncode != 0
+                or pathlib.Path(git_root.stdout.strip()).resolve(strict=True) != root):
+            raise Stop('acceptance Workspace must be the root of a Git worktree')
+        status = subprocess.run(
+            ['git', '-C', str(root), 'status', '--porcelain=v1', '--untracked-files=all'],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Stop('acceptance Git Workspace could not be verified') from exc
+    if status.returncode != 0:
+        raise Stop('acceptance Git Workspace status could not be verified')
+    if status.stdout:
+        raise Stop('acceptance Git Workspace must be clean')
+    return root
+
+
+def _run_sandbox_acceptance_fixture(
+    runner: Runner,
+    sandbox: str,
+    remote: str,
+    *,
+    operation: str,
+) -> str:
+    if operation not in {'create', 'verify'}:
+        raise Stop('invalid Sandbox acceptance Fixture operation')
+    fixture_path = remote + '/' + _SANDBOX_ACCEPTANCE_FIXTURE
+    output = runner.sbx(
+        'exec', sandbox, 'python3', '-I', '-c',
+        _SANDBOX_ACCEPTANCE_GUEST_SCRIPT, operation, fixture_path,
+        capture=True,
+    )
+    expected = hashlib.sha256(_SANDBOX_ACCEPTANCE_CONTENT).hexdigest()
+    if output.strip() != expected:
+        raise Stop('Sandbox acceptance Fixture identity or hash mismatch')
+    return expected
+
+
+def _sandbox_acceptance_action(
+    args: argparse.Namespace,
+    workspace: pathlib.Path,
+    state_root: pathlib.Path,
+    *,
+    workspace_explicit: bool,
+) -> int:
+    blocked_options = (
+        args.offline_acceptance_fixture,
+        args.sbx_user != getpass.getuser(),
+        args.dry_run, args.prepare_only, args.verification_only, args.phase4_plugins,
+        args.provision_artifacts, args.allow_paid_inference,
+        args.use_cloudflare_ai_gateway, args.use_host_broker,
+        args.host_broker_cleanup_only, args.plugin_dir is not None,
+        args.akane_artifact is not None, args.sibyl_artifact is not None,
+        args.superpowers_checkout is not None, args.host_broker_app_name is not None,
+        args.host_broker_url is not None, args.host_broker_ca_cert is not None,
+        args.host_broker_mode is not None, args.host_broker_sandbox_label is not None,
+        args.host_broker_capability_fd is not None,
+        args.host_broker_artifacts is not None,
+        args.host_broker_cli_archive is not None, args.host_broker_prompt is not None,
+        args.host_broker_fixture_root is not None,
+    )
+    if args.apply or args.allow_deletions or any(blocked_options):
+        raise Stop(
+            'Sandbox acceptance cannot be combined with apply, deletion approval, '
+            'Provider, credential, Runtime, or offline-fixture options',
+        )
+    if not workspace_explicit:
+        raise Stop('Sandbox acceptance requires an explicit temporary --workspace')
+    workspace = _validate_sandbox_acceptance_workspace(workspace)
+    if not NAME_RE.fullmatch(args.sandbox):
+        raise Stop('invalid Sandbox name')
+    if not shutil.which('sbx'):
+        raise Stop('Docker Sandboxes CLI was not found')
+
+    runner = Runner(args.sbx_user)
+    sandbox_version = runner.sbx('version', capture=True).strip()
+    if re.search(r'\bv\d+\.\d+\.\d+\b', sandbox_version) is None:
+        raise Stop('could not verify Docker Sandboxes version')
+    create_help = runner.sbx('create', '--help', capture=True)
+    if '--pull' not in create_help:
+        raise Stop('installed Docker Sandboxes CLI does not support pull prevention')
+    image_identity = resolve_sbx_native_workload_image_identity(runner)
+
+    sessions = importlib.import_module('oc2_session')
+    workspaces = importlib.import_module('oc2_workspace')
+    saved_session = sessions.load_if_exists(state_root, workspace)
+    if args.collect:
+        if saved_session is None:
+            raise Stop('no saved Sandbox acceptance Session is available to collect')
+        if (saved_session.sandbox != args.sandbox
+                or not saved_session.sandbox_acceptance_no_provider
+                or not _session_matches_sbx_image_identity(saved_session, image_identity)):
+            raise Stop('saved Sandbox acceptance Session identity mismatch')
+        if saved_session.applied:
+            raise Stop('Sandbox acceptance Session cannot be applied')
+        if saved_session.collected:
+            raise Stop('Sandbox acceptance Session is already collected')
+        observed_id = verified_sandbox_id(runner, saved_session.sandbox)
+        if observed_id != saved_session.sandbox_id:
+            raise Stop('Sandbox identity mismatch; refusing collect')
+        assembled_identity = verify_sbx_native_sandbox_image_identity(
+            runner, saved_session.sandbox, image_identity, observed_id,
+        )
+        if not _session_matches_sbx_assembled_image_identity(
+            saved_session, assembled_identity,
+        ):
+            raise Stop('saved Sandbox acceptance assembled Image identity mismatch')
+        if runner.directory_status(saved_session.sandbox, saved_session.remote) != 10:
+            raise Stop('recorded Guest workspace is missing or unsafe')
+        _run_sandbox_acceptance_fixture(
+            runner, saved_session.sandbox, saved_session.remote, operation='verify',
+        )
+        return _session_action(
+            args, workspace, state_root, collect=True,
+            sandbox_acceptance_no_provider=True,
+        )
+
+    if saved_session is not None:
+        if (saved_session.sandbox != args.sandbox
+                or not saved_session.sandbox_acceptance_no_provider
+                or not _session_matches_sbx_image_identity(saved_session, image_identity)):
+            raise Stop('saved Sandbox acceptance Session identity mismatch')
+        if saved_session.applied or saved_session.collected:
+            raise Stop('completed Sandbox acceptance Session requires a new temporary Workspace')
+        observed_id = verified_sandbox_id(runner, saved_session.sandbox)
+        if observed_id != saved_session.sandbox_id:
+            raise Stop('Sandbox identity mismatch; refusing reuse')
+        assembled_identity = verify_sbx_native_sandbox_image_identity(
+            runner, saved_session.sandbox, image_identity, observed_id,
+        )
+        if not _session_matches_sbx_assembled_image_identity(
+            saved_session, assembled_identity,
+        ):
+            raise Stop('saved Sandbox acceptance assembled Image identity mismatch')
+        if runner.directory_status(saved_session.sandbox, saved_session.remote) != 10:
+            raise Stop('recorded Guest workspace is missing or unsafe')
+        _run_sandbox_acceptance_fixture(
+            runner, saved_session.sandbox, saved_session.remote, operation='verify',
+        )
+        print(
+            f'OC2_SANDBOX_ACCEPTANCE_RESUMED: sandbox={saved_session.sandbox} '
+            f'session={saved_session.session_id} generation={saved_session.generation}',
+        )
+        return 0
+
+    existing = {
+        line.strip() for line in runner.sbx('ls', '-q', capture=True).splitlines()
+        if line.strip()
+    }
+    if args.sandbox in existing:
+        raise Stop(
+            'Sandbox already exists without a matching acceptance Session; '
+            'refusing reuse or recreation',
+        )
+
+    profile_id = workspace_transfer_profile(workspace)
+    workspace_profile = workspaces.profile_by_id(profile_id)
+    manifest = workspaces.snapshot(workspace, profile=workspace_profile)
+    if any(entry.path == _SANDBOX_ACCEPTANCE_FIXTURE for entry in manifest.files):
+        raise Stop('temporary Workspace already contains the reserved acceptance Fixture path')
+
+    runner.sbx(*_sandbox_acceptance_create_args(args.sandbox, image_identity))
+    sandbox_id = verified_sandbox_id(runner, args.sandbox)
+    assembled_identity = verify_sbx_native_sandbox_image_identity(
+        runner, args.sandbox, image_identity, sandbox_id,
+    )
+    with tempfile.TemporaryDirectory(prefix='oc2-acceptance-snapshot-') as temporary:
+        remote = transfer_workspace(
+            runner, args.sandbox, pathlib.Path(temporary) / 'workspace-snapshot',
+            manifest, runner.user,
+        )
+    session = sessions.create(
+        state_root,
+        args.sandbox,
+        remote,
+        manifest,
+        sandbox_id=sandbox_id,
+        create_image_reference=image_identity.create_image_reference,
+        requested_kit_reference=image_identity.requested_kit_reference,
+        resolved_kit_digest=image_identity.resolved_kit_digest,
+        observed_sandbox_id=assembled_identity.sandbox_id,
+        assembled_image_reference=assembled_identity.assembled_image_reference,
+        observed_assembled_image_digest=(
+            assembled_identity.observed_assembled_image_digest
+        ),
+        observed_kit_references=assembled_identity.observed_kit_references,
+        image_evidence_source=(
+            image_identity.evidence_source + '; ' + assembled_identity.evidence_source
+        ),
+        image_verification_status='VERIFIED',
+        sandbox_acceptance_no_provider=True,
+    )
+    _run_sandbox_acceptance_fixture(
+        runner, session.sandbox, session.remote, operation='create',
+    )
+    print(
+        f'OC2_SANDBOX_ACCEPTANCE_LAUNCHED: sandbox={session.sandbox} '
+        f'session={session.session_id} generation={session.generation} '
+        f'kit={session.resolved_kit_digest} '
+        f'assembled={session.assembled_image_reference}@'
+        f'{session.observed_assembled_image_digest}',
+    )
+    return 0
+
+
+def _offline_acceptance_remote(workspace: pathlib.Path) -> str:
+    workspace_id = hashlib.sha256(
+        os.fsencode(workspace.resolve(strict=True)),
+    ).hexdigest()[:32]
+    return f'{ROOT}/projects/{workspace_id}'
+
+
+def _offline_acceptance_action(
+    args: argparse.Namespace,
+    workspace: pathlib.Path,
+    state_root: pathlib.Path,
+) -> int:
+    blocked_options = (
+        args.dry_run, args.prepare_only, args.verification_only, args.phase4_plugins,
+        args.provision_artifacts, args.allow_paid_inference,
+        args.use_cloudflare_ai_gateway, args.use_host_broker,
+        args.host_broker_cleanup_only, args.plugin_dir is not None,
+        args.akane_artifact is not None, args.sibyl_artifact is not None,
+        args.superpowers_checkout is not None, args.host_broker_app_name is not None,
+        args.host_broker_url is not None, args.host_broker_ca_cert is not None,
+        args.host_broker_mode is not None, args.host_broker_sandbox_label is not None,
+        args.host_broker_capability_fd is not None,
+        args.host_broker_artifacts is not None,
+        args.host_broker_cli_archive is not None, args.host_broker_prompt is not None,
+        args.host_broker_fixture_root is not None,
+    )
+    if args.apply or args.allow_deletions or any(blocked_options):
+        raise Stop(
+            'offline acceptance cannot be combined with apply, deletion approval, '
+            'provider, credential, Runtime, or Sandbox options',
+        )
+    if workspace.is_symlink():
+        raise Stop('workspace root must not be a symlink')
+    workspace = workspace.resolve(strict=True)
+    if not workspace.is_dir():
+        raise Stop('workspace is not a directory')
+    if not NAME_RE.fullmatch(args.sandbox):
+        raise Stop('invalid Sandbox name')
+
+    if args.collect:
+        print(f'OC2_OFFLINE_ACCEPTANCE_COLLECT: sandbox={args.sandbox}')
+        return _session_action(
+            args, workspace, state_root, collect=True,
+            offline_acceptance_fixture=True,
+        )
+
+    sessions = importlib.import_module('oc2_session')
+    workspaces = importlib.import_module('oc2_workspace')
+    saved_session = sessions.load_if_exists(state_root, workspace)
+    if saved_session is not None and saved_session.sandbox != args.sandbox:
+        raise Stop('requested Sandbox does not match the saved transfer receipt')
+    if saved_session is not None and (
+        saved_session.sandbox_id != _OFFLINE_ACCEPTANCE_SANDBOX_ID
+        or saved_session.remote != _offline_acceptance_remote(workspace)
+    ):
+        raise Stop('saved Session is not an offline acceptance fixture')
+    if saved_session is not None and not saved_session.applied:
+        if saved_session.collected:
+            raise Stop('offline acceptance Session is already collected; refusing to resume')
+        fixture_guest = saved_session.directory / _OFFLINE_ACCEPTANCE_GUEST
+        if fixture_guest.is_symlink() or not fixture_guest.is_dir():
+            raise Stop('offline acceptance fixture workspace is missing or unsafe')
+        print(
+            f'OC2_OFFLINE_ACCEPTANCE_RESUMED: sandbox={args.sandbox} '
+            f'session={saved_session.session_id} fixture={fixture_guest}',
+        )
+        return 0
+
+    manifest = workspaces.snapshot(workspace)
+    if any(item.path == _OFFLINE_ACCEPTANCE_CHANGE for item in manifest.files):
+        raise Stop('workspace already contains the reserved offline acceptance fixture path')
+    session = sessions.create(
+        state_root,
+        args.sandbox,
+        _offline_acceptance_remote(workspace),
+        manifest,
+        sandbox_id=_OFFLINE_ACCEPTANCE_SANDBOX_ID,
+    )
+    fixture_guest = session.directory / _OFFLINE_ACCEPTANCE_GUEST
+    workspaces.materialize(workspace, fixture_guest, manifest)
+    marker = fixture_guest / _OFFLINE_ACCEPTANCE_CHANGE
+    descriptor = os.open(
+        marker,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0),
+        0o600,
+    )
+    with os.fdopen(descriptor, 'wb') as stream:
+        _ = stream.write(_OFFLINE_ACCEPTANCE_CONTENT)
+    print(
+        f'OC2_OFFLINE_ACCEPTANCE_LAUNCHED: sandbox={args.sandbox} '
+        f'session={session.session_id} fixture={fixture_guest}',
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     effective_argv = argv if argv is not None else sys.argv[1:]
     if any(argument == '--slice-b' or argument.startswith('--slice-b=')
@@ -2430,7 +3304,26 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--repo-root', type=pathlib.Path, default=REPO_ROOT)
     p.add_argument('--workspace', type=pathlib.Path, default=pathlib.Path.cwd(),
                    help='host project directory (default: current directory)')
-    p.add_argument('--sandbox', default='oc2-v2')
+    p.add_argument('--sandbox')
+    p.add_argument('--state-root', type=pathlib.Path,
+                   default=pathlib.Path.home() / '.local' / 'share' / 'oc2' / 'sessions')
+    p.add_argument('--sbx-user', default=getpass.getuser(),
+                   help=argparse.SUPPRESS)
+    p.add_argument(
+        '--offline-acceptance-fixture', action='store_true',
+        help='run a provider- and Sandbox-disconnected Session fixture acceptance flow',
+    )
+    p.add_argument(
+        '--sandbox-acceptance-no-provider', action='store_true',
+        help='run a real Sandbox lifecycle acceptance without Provider, OAuth, or TUI',
+    )
+    session_group = p.add_mutually_exclusive_group()
+    session_group.add_argument('--collect', action='store_true',
+                               help='collect Guest changes for review; do not apply them')
+    session_group.add_argument('--apply', action='store_true',
+                               help='explicitly apply previously collected Guest changes')
+    p.add_argument('--allow-deletions', action='store_true',
+                   help='also approve deleting Host files during --apply')
     p.add_argument('--dry-run', action='store_true', help='show planned actions without calling sbx')
     p.add_argument('--prepare-only', action='store_true',
                    help='prepare config without launching OpenCode')
@@ -2476,9 +3369,44 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--host-broker-cleanup-only', action='store_true',
                    help='cleanup Task-owned Host Broker resources from the systemd ExecStopPost')
     args = p.parse_args(effective_argv)
+    workspace_explicit = any(
+        argument == '--workspace' or argument.startswith('--workspace=')
+        for argument in effective_argv
+    )
+    if args.sandbox is None:
+        args.sandbox = (
+            _SANDBOX_ACCEPTANCE_NAME if args.sandbox_acceptance_no_provider else 'oc2-v2'
+        )
     oc2_workspace = importlib.import_module('oc2_workspace')
 
     try:
+        if args.offline_acceptance_fixture and args.sandbox_acceptance_no_provider:
+            raise Stop('offline and real Sandbox acceptance modes are mutually exclusive')
+        if args.offline_acceptance_fixture:
+            return _offline_acceptance_action(args, args.workspace, args.state_root)
+        if args.sandbox_acceptance_no_provider:
+            return _sandbox_acceptance_action(
+                args, args.workspace, args.state_root,
+                workspace_explicit=workspace_explicit,
+            )
+        if args.allow_deletions and not args.apply:
+            raise Stop('--allow-deletions requires --apply')
+        if args.collect or args.apply:
+            if (args.dry_run or args.prepare_only or args.verification_only
+                    or args.phase4_plugins or args.provision_artifacts
+                    or args.allow_paid_inference or args.use_cloudflare_ai_gateway
+                    or args.use_host_broker or args.host_broker_cleanup_only
+                    ):
+                raise Stop('Session actions cannot be combined with launch options')
+            workspace = args.workspace
+            if workspace.is_symlink():
+                raise Stop('workspace root must not be a symlink')
+            workspace = workspace.resolve(strict=True)
+            if not workspace.is_dir():
+                raise Stop('workspace is not a directory')
+            return _session_action(
+                args, workspace, args.state_root, collect=args.collect,
+            )
         if args.host_broker_cleanup_only:
             if args.dry_run:
                 raise HostBrokerCleanupPartial(
@@ -2710,6 +3638,8 @@ def main(argv: list[str] | None = None) -> int:
             return _run_host_broker(
                 args, workspace_manifest, broker_selection, broker_ca_certificate,
             )
+        sessions = importlib.import_module('oc2_session')
+        saved_session = sessions.load_if_exists(args.state_root, workspace)
         with tempfile.TemporaryDirectory(prefix='oc2-v2-config-') as temporary:
             temporary_path = pathlib.Path(temporary)
             bundle = temporary_path / 'export'
@@ -2794,34 +3724,77 @@ def main(argv: list[str] | None = None) -> int:
             create_help = runner.sbx('create', '--help', capture=True)
             if '--kit' not in create_help:
                 raise Stop('installed Docker Sandboxes CLI does not support credential Mixins')
+            if '--pull' not in create_help:
+                raise Stop('installed Docker Sandboxes CLI does not support pull prevention')
+            image_identity = resolve_sbx_native_workload_image_identity(runner)
             print('OC2_DOCKER_SANDBOXES: ' + sandbox_version)
             existing = {line.strip() for line in runner.sbx('ls', '-q', capture=True).splitlines()}
+            resume_session = None
+            new_generation = False
+            sandbox_id: str | None = None
+            assembled_identity: SbxAssembledImageIdentity | None = None
             if args.sandbox in existing:
-                raise Stop('Sandbox name already exists; refusing to reuse or rebuild it')
-            mixin_name = 'oc2-credentials-' + secrets.token_hex(6)
-            print('OC2: verifying official OpenCode v2.2.5 Linux x64 artifact')
-            with tempfile.TemporaryDirectory(prefix='oc2-cli-artifact-') as artifact_temporary:
-                cli_binary = download_verified_cli(pathlib.Path(artifact_temporary))
-                print('OC2_CLI_ARTIFACT_VERIFIED: v2.2.5 sha256=' + CLI_ASSET_SHA256)
-                print('OC2: creating mountless shell Sandbox ' + args.sandbox)
-                with tempfile.TemporaryDirectory(prefix='oc2-kits-') as kits_temporary:
-                    kits_root = pathlib.Path(kits_temporary)
-                    credential_mixin = kits_root / 'oc2-credentials'
-                    cli_mixin = kits_root / 'oc2-opencode-cli'
-                    credential_mixin.mkdir()
-                    cli_mixin.mkdir()
-                    credential_spec = credential_mixin / 'spec.yaml'
-                    credential_spec.write_bytes(credential_mixin_spec(mixin_name))
-                    os.chmod(credential_spec, 0o600)
-                    cli_spec = cli_mixin / 'spec.yaml'
-                    cli_spec.write_bytes(opencode_cli_mixin_spec())
-                    os.chmod(cli_spec, 0o600)
-                    staged_cli = cli_mixin / 'opencode'
-                    shutil.copyfile(cli_binary, staged_cli)
-                    os.chmod(staged_cli, 0o600)
-                    runner.sbx(*mountless_create_args(
-                        args.sandbox, credential_mixin, cli_mixin,
-                    ))
+                if saved_session is None or saved_session.sandbox != args.sandbox:
+                    raise Stop(
+                        'Sandbox name already exists without a matching Session; '
+                        'refusing to reuse or rebuild it',
+                    )
+                if (saved_session.sandbox_acceptance_no_provider
+                        or not _session_matches_sbx_image_identity(
+                            saved_session, image_identity,
+                        )):
+                    raise Stop('saved Session SBX image identity mismatch; refusing reuse')
+                observed_id = verified_sandbox_id(runner, args.sandbox)
+                if observed_id != saved_session.sandbox_id:
+                    raise Stop('Sandbox identity mismatch; refusing reuse')
+                sandbox_id = observed_id
+                assembled_identity = verify_sbx_native_sandbox_image_identity(
+                    runner, args.sandbox, image_identity, observed_id,
+                )
+                if not _session_matches_sbx_assembled_image_identity(
+                    saved_session, assembled_identity,
+                ):
+                    raise Stop('saved Session assembled Image identity mismatch')
+                if saved_session.applied:
+                    new_generation = True
+                    if cli_path(runner, args.sandbox) is None:
+                        raise Stop('verified Sandbox has no pinned OpenCode CLI')
+                else:
+                    if runner.directory_status(args.sandbox, saved_session.remote) != 10:
+                        raise Stop('recorded Guest workspace is missing or unsafe')
+                    resume_session = saved_session
+            elif saved_session is not None:
+                raise Stop('recorded Sandbox is unavailable; refusing automatic recreation')
+            else:
+                mixin_name = 'oc2-credentials-' + secrets.token_hex(6)
+                print('OC2: verifying official OpenCode v2.2.5 Linux x64 artifact')
+                with tempfile.TemporaryDirectory(prefix='oc2-cli-artifact-') as artifact_temporary:
+                    cli_binary = download_verified_cli(pathlib.Path(artifact_temporary))
+                    print('OC2_CLI_ARTIFACT_VERIFIED: v2.2.5 sha256=' + CLI_ASSET_SHA256)
+                    print('OC2: creating mountless shell Sandbox ' + args.sandbox)
+                    with tempfile.TemporaryDirectory(prefix='oc2-kits-') as kits_temporary:
+                        kits_root = pathlib.Path(kits_temporary)
+                        credential_mixin = kits_root / 'oc2-credentials'
+                        cli_mixin = kits_root / 'oc2-opencode-cli'
+                        credential_mixin.mkdir()
+                        cli_mixin.mkdir()
+                        credential_spec = credential_mixin / 'spec.yaml'
+                        credential_spec.write_bytes(credential_mixin_spec(mixin_name))
+                        os.chmod(credential_spec, 0o600)
+                        cli_spec = cli_mixin / 'spec.yaml'
+                        cli_spec.write_bytes(opencode_cli_mixin_spec())
+                        os.chmod(cli_spec, 0o600)
+                        staged_cli = cli_mixin / 'opencode'
+                        shutil.copyfile(cli_binary, staged_cli)
+                        os.chmod(staged_cli, 0o600)
+                        runner.sbx(*mountless_create_args(
+                            args.sandbox, credential_mixin, cli_mixin,
+                            image_identity=image_identity,
+                        ))
+                        sandbox_id = verified_sandbox_id(runner, args.sandbox)
+                        assembled_identity = verify_sbx_native_sandbox_image_identity(
+                            runner, args.sandbox, image_identity, sandbox_id,
+                        )
             if cloudflare is not None:
                 credential_scope = ensure_cloudflare_credential(
                     runner,
@@ -2829,11 +3802,47 @@ def main(argv: list[str] | None = None) -> int:
                     interactive=sys.stdin.isatty(),
                 )
                 print('OC2_CLOUDFLARE_CREDENTIAL: available (' + credential_scope + ' scope)')
-            cli = provision_cli(runner, args.sandbox)
-            snapshot_path = temporary_path / 'workspace-snapshot'
-            workdir = transfer_workspace(
-                runner, args.sandbox, snapshot_path, workspace_manifest, runner.user,
-            )
+            cli = cli_path(runner, args.sandbox) if resume_session is not None or new_generation \
+                else provision_cli(runner, args.sandbox)
+            if cli is None:
+                raise Stop('pinned OpenCode CLI is unavailable in the verified Sandbox')
+            if resume_session is not None:
+                workdir = resume_session.remote
+            else:
+                snapshot_path = temporary_path / 'workspace-snapshot'
+                workdir = transfer_workspace(
+                    runner, args.sandbox, snapshot_path, workspace_manifest, runner.user,
+                )
+                if sandbox_id is None:
+                    raise Stop('SBX_IDENTITY_MISSING: verified Sandbox ID is unavailable')
+                if assembled_identity is None:
+                    raise Stop('SBX_IDENTITY_MISSING: assembled Image evidence is unavailable')
+                sessions.create(
+                    args.state_root,
+                    args.sandbox,
+                    workdir,
+                    workspace_manifest,
+                    sandbox_id=sandbox_id,
+                    create_image_reference=image_identity.create_image_reference,
+                    requested_kit_reference=image_identity.requested_kit_reference,
+                    resolved_kit_digest=image_identity.resolved_kit_digest,
+                    observed_sandbox_id=assembled_identity.sandbox_id,
+                    assembled_image_reference=(
+                        assembled_identity.assembled_image_reference
+                    ),
+                    observed_assembled_image_digest=(
+                        assembled_identity.observed_assembled_image_digest
+                    ),
+                    observed_kit_references=(
+                        assembled_identity.observed_kit_references
+                    ),
+                    image_evidence_source=(
+                        image_identity.evidence_source + '; '
+                        + assembled_identity.evidence_source
+                    ),
+                    image_verification_status=assembled_identity.verification_status,
+                    sandbox_acceptance_no_provider=False,
+                )
             if runtime_sha is None:
                 runtime_sha = hashlib.sha256(
                     (str(workspace) + '\0' + VERSION + '\0' + asset_sha).encode(),
