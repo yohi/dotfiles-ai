@@ -239,8 +239,8 @@ class Fixture:
 
         The fixture removes real ``~``-scoped executables from PATH, redirects
         HOME/XDG roots, strips OPENCODE_* and other host overrides, shares only
-        the project ``.venv`` symlink, and propagates this environment to Make
-        and every child process.
+        the project ``.venv`` symlink, strips Antigravity root overrides, and
+        propagates this environment to Make and every child process.
         """
         root = tmp_path / "fixture"
         repo = root / "repo"
@@ -342,7 +342,7 @@ class Fixture:
         for key in list(env):
             if key.startswith("OPENCODE_") or key in (
                 "AGENT_MODE", "OPCODE_LATEST_TAG", "HOST_V2_APM_BIN",
-                "ANTIGRAVITY_MCP_REPO",
+                "ANTIGRAVITY_MCP_REPO", "ANTIGRAVITY_APM_ROOT",
             ):
                 env.pop(key)
         return cls(root=root, repo=repo, home=home, fakebin=fakebin,
@@ -770,6 +770,26 @@ def test_sync_antigravity_seeds_missing_runtime_skills_only_once(
         line.startswith("apm install --frozen") and "--root" not in line
         for line in fixture.trace_lines()
     ), "a pre-existing runtime must skip the one-time root seed"
+
+
+def test_sync_fixture_does_not_use_inherited_antigravity_apm_roots(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    outside = tmp_path / "external-checkout"
+    outside.mkdir()
+    sentinel = outside / "owner-sentinel"
+    sentinel.write_text("must remain untouched\n", encoding="utf-8")
+    monkeypatch.setenv("ANTIGRAVITY_MCP_REPO", str(outside))
+    monkeypatch.setenv("ANTIGRAVITY_APM_ROOT", str(outside))
+
+    fixture = _sync_fixture(tmp_path / "isolated", ".gemini/antigravity-cli")
+
+    assert "ANTIGRAVITY_MCP_REPO" not in fixture.env
+    assert "ANTIGRAVITY_APM_ROOT" not in fixture.env
+    result = fixture.make("sync-antigravity")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sentinel.read_text(encoding="utf-8") == "must remain untouched\n"
+    assert not (outside / ".agents").exists()
 
 
 def test_runtime_skill_seed_refuses_an_unpinned_apm_version(
