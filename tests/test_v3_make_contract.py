@@ -1019,6 +1019,39 @@ def test_update_lock_refuses_a_runtime_apm_version_mismatch(
         "no lock write may happen under a mismatched runtime APM")
 
 
+def test_update_lock_rejects_apm_version_override(
+        tmp_path: Path) -> None:
+    """APM_VERSION is a consistency witness, not an alternate lock resolver."""
+    fixture = Fixture.create(tmp_path)
+    managed = fixture.make("install-apm")
+    assert managed.returncode == 0, managed.stdout + managed.stderr
+    fixture.trace.unlink(missing_ok=True)
+
+    result = fixture.make("update-lock", "APM_VERSION=9.9.9")
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "APM_VERSION" in result.stdout + result.stderr
+    assert not _has(fixture.trace_lines(), "apm", "install", "--no-frozen"), (
+        "a command-line APM_VERSION override must not reach the lock writer")
+
+
+def test_update_lock_rejects_empty_pin_and_unparseable_runtime_version(
+        tmp_path: Path) -> None:
+    """Two empty version observations must not compare equal and permit a write."""
+    fixture = Fixture.create(tmp_path)
+    managed = fixture.make("install-apm")
+    assert managed.returncode == 0, managed.stdout + managed.stderr
+    fixture.env["V3_APM_PIN"] = ""
+    fixture.trace.unlink(missing_ok=True)
+
+    result = fixture.make("update-lock", "APM_PINNED_VERSION=")
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "固定版" in result.stdout + result.stderr
+    assert not _has(fixture.trace_lines(), "apm", "install", "--no-frozen"), (
+        "missing pin and undetectable APM version must fail closed")
+
+
 # -- 6. a failing install step stops all dependent steps ------------------
 def test_failed_install_stops_dependent_steps(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)

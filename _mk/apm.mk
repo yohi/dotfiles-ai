@@ -76,14 +76,23 @@ apm-frozen-replay: ## frozen lockfile をリプレイし compile する (sync �
 	@apm compile
 
 update-lock-impl: ## (内部) apm install --no-frozen で apm.lock.yaml を更新する
+	@if [ -z "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。lockfile は更新しません"; \
+		exit 1; \
+	fi
+	@if [ "$(APM_VERSION)" != "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM_VERSION ($(APM_VERSION)) が apm.yml の固定版 ($(APM_PINNED_VERSION)) と一致しません。lockfile は更新しません"; \
+		exit 1; \
+	fi
 	@if ! command -v apm >/dev/null 2>&1; then \
 		echo "❌ APM が見つかりません。先に 'make install-apm' を実行してください"; \
 		exit 1; \
 	fi
 	@# A-2: update-lock は lock を書き換える唯一の入口のため、runtime 版が SSOT
 	@# 固定版からずれていれば暗黙更新せず書込み前に停止する。
-	@if [ "$(call v3_apm_detect_version)" != "$(APM_PINNED_VERSION)" ]; then \
-		echo "❌ APM 版が固定版 ($(APM_PINNED_VERSION)) と一致しません ($$(apm --version 2>/dev/null))。update-lock は lock を書き換える唯一の入口のため暗黙更新しません。'make update-apm' を実行してください"; \
+	@actual="$(call v3_apm_detect_version)"; \
+	if [ -z "$$actual" ] || [ "$$actual" != "$(APM_PINNED_VERSION)" ]; then \
+		echo "❌ APM 版が固定版 ($(APM_PINNED_VERSION)) と一致しません (検出: $${actual:-不明})。update-lock は lock を書き換える唯一の入口のため暗黙更新しません。'make update-apm' を実行してください"; \
 		exit 1; \
 	fi
 	@if [ -n "$$(git status --porcelain)" ]; then \
