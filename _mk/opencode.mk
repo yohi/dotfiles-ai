@@ -21,6 +21,7 @@ OPENCODE_DOTFILES_SKILLS ?= $(RUNTIME_SKILLS_DIR)
 OPENCODE_DOCS_PATH ?= $(OPENCODE_CONFIG_DIR)/docs
 OPENCODE_DOTFILES_DOCS ?= $(REPO_ROOT)/opencode/docs
 OPENCODE_HOME ?= $(HOME_DIR)/.opencode
+export OPENCODE_HOME HOME_DIR
 OMO_CONFIG_DIR ?= $(HOME_DIR)/.omo
 OMO_CONFIG_PATH ?= $(OMO_CONFIG_DIR)/omo.jsonc
 OMO_DOTFILES_CONFIG ?= $(REPO_ROOT)/opencode/omo.jsonc
@@ -257,19 +258,10 @@ check-opencode: ## OpenCode V2（固定版）の状態を確認
 # OpenCode の起動
 uninstall-opencode: ## [V1 互換] 旧 ~/.opencode 配下の成果物を削除 (V2 private config/data は保持)
 	@echo "🗑️  OpenCode（V1 互換領域）をアンインストール中..."
-	@# 防護策: 変数が空、または危険なパス（/ や HOME）を指している場合は中断する
-	@if [ -z "$(OPENCODE_HOME)" ] || [ "$(OPENCODE_HOME)" = "/" ] || [ "$(OPENCODE_HOME)" = "$(HOME)" ]; then \
-		echo "❌ エラー: OPENCODE_HOME ($(OPENCODE_HOME)) が設定されていないか、削除するには危険なパスです。中断します。"; \
-		exit 1; \
-	fi
-	@python3 -c 'from pathlib import Path; import runpy,sys; home=Path(sys.argv[1]).resolve(); target=Path(sys.argv[2]).resolve(); v1=Path(sys.argv[4]).resolve(); roots=runpy.run_path(sys.argv[3])["PRIVATE_ROOTS"]; protected=[home / rel for rel in roots]+list((home / ".local/opt").glob("opencode-v2-*")); conflicts=[root for root in protected if root.resolve() == target or root.resolve() in target.parents or target in root.resolve().parents]; sys.exit("❌ エラー: OPENCODE_HOME が V1 の許可パスではないか、V2 private path と重複するため削除を拒否します") if target != v1 or conflicts else None' \
-		"$(HOME)" "$(OPENCODE_HOME)" "$(OPENCODE_V2_DIR)/path_safety.py" "$(HOME_DIR)/.opencode"
-	@rm -rf "$(OPENCODE_HOME)"
+	@python3 "$(REPO_ROOT)/_scripts/uninstall-opencode-v1.py"
 	@rm -f "$(MARKER_DIR)/install-packages-opencode"*
 	@rm -f "$(MARKER_DIR)/opencode-update"*
 	@rm -f "$(MARKER_DIR)/setup-opencode"*
-	@echo "✅ V1 互換領域 ($(OPENCODE_HOME)) を削除しました"
-	@echo "ℹ️  V2 private config/data ($(OPENCODE_CONFIG_DIR), ~/.local/share/opencode-v2) は保持されます"
 
 .PHONY: install-opencode-desktop
 install-opencode-desktop: ## Install OpenCode Desktop GUI on Linux

@@ -1262,6 +1262,18 @@ def test_uninstall_opencode_refuses_arbitrary_path(
     assert sentinel.read_text(encoding="utf-8") == "preserve\n"
 
 
+def test_uninstall_opencode_does_not_execute_shell_syntax_in_target(
+        tmp_path: Path) -> None:
+    fixture = Fixture.create(tmp_path)
+    marker = tmp_path / "shell-expansion-ran"
+
+    result = fixture.make(
+        "uninstall-opencode", f"OPENCODE_HOME=`touch {marker}`")
+
+    assert result.returncode != 0
+    assert not marker.exists()
+
+
 @pytest.mark.parametrize("version", [OPENCODE_PIN, "2.3.2"])
 def test_uninstall_opencode_refuses_any_v2_cli_prefix(
         tmp_path: Path, version: str,
