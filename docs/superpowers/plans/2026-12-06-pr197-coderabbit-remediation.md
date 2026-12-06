@@ -35,11 +35,11 @@
 - Modify: `_mk/apm.mk`
 - Test: `tests/test_v3_make_contract.py`
 
-- [ ] Add tests for an `APM_VERSION` override and an empty/unparseable pin; assert `update-lock` fails before `apm install --no-frozen`.
-- [ ] Run the new tests and confirm they fail against the current implementation.
-- [ ] Require a non-empty `APM_PINNED_VERSION`, `APM_VERSION == APM_PINNED_VERSION`, and detected executable version equality before lock writes.
-- [ ] Run the targeted tests and confirm they pass.
-- [ ] Commit this finding.
+- [x] Add tests for an `APM_VERSION` override and an empty/unparseable pin; assert `update-lock` fails before `apm install --no-frozen`.
+- [x] Run the new tests and confirm they fail against the current implementation.
+- [x] Require a non-empty `APM_PINNED_VERSION`, `APM_VERSION == APM_PINNED_VERSION`, and detected executable version equality before lock writes.
+- [x] Run the targeted tests and confirm they pass.
+- [x] Commit this finding.
 
 ### Task 2: Protect historical V2 prefixes during V1 uninstall
 
@@ -47,23 +47,23 @@
 - Modify: `_mk/opencode.mk`
 - Test: `tests/test_v3_make_contract.py`
 
-- [ ] Add behavioral tests that refuse deletion of both current and historical V2 CLI prefixes while still allowing the default V1 `~/.opencode`.
-- [ ] Run the new tests and confirm the historical-prefix case fails.
-- [ ] Extend the pre-delete guard to reject any V2 CLI prefix, independent of the current pin.
-- [ ] Run targeted tests and confirm they pass.
-- [ ] Commit this finding.
+- [x] Add behavioral tests that refuse deletion of both current and historical V2 CLI prefixes while still allowing the default V1 `~/.opencode`.
+- [x] Run the new tests and confirm the historical-prefix case fails.
+- [x] Extend the pre-delete guard to reject any V2 CLI prefix, independent of the current pin.
+- [x] Run targeted tests and confirm they pass.
+- [x] Commit this finding.
 
 ### Task 3: Refresh shared skills from the validated frozen stage
 
 **Files:**
 - Modify: `host/opencode2/sync_apm.py`, `_mk/skills-adapters.mk`, and `tests/test_v3_make_contract.py`
 
-- [ ] Add canonical-sync tests proving a stale APM skill is refreshed from stage output, non-stage/custom skills survive, and unsafe symlink destinations fail closed.
-- [ ] Run the new tests and confirm the stale-skill case fails.
-- [ ] Promote only validated skill directories from the existing frozen stage into `.agents/skills`; preserve unrelated entries and use atomic per-directory replacement.
-- [ ] Update the one-time seed documentation to distinguish initialization from canonical refresh.
-- [ ] Run targeted tests and confirm they pass.
-- [ ] Commit this finding.
+- [x] Add canonical-sync tests proving a stale APM skill is refreshed from stage output, non-stage/custom skills survive, and unsafe symlink destinations fail closed.
+- [x] Run the new tests and confirm the stale-skill case fails.
+- [x] Promote only validated skill directories from the existing frozen stage into `.agents/skills`; preserve unrelated entries and use atomic per-directory replacement.
+- [x] Update the one-time seed documentation to distinguish initialization from canonical refresh.
+- [x] Run targeted tests and confirm they pass.
+- [x] Commit this finding.
 
 ### Task 4: Keep compatibility launcher/helper generations paired
 
@@ -71,36 +71,36 @@
 - Modify: `host/opencode2/install.sh`
 - Test: `tests/test_host_opencode2.py`
 
-- [ ] Add a regression test with only a previous-generation helper present; assert installation refuses before deploying a new compatibility launcher.
-- [ ] Run the new test and confirm it fails.
-- [ ] Validate compatibility launcher/helper generation states together before any installation write.
-- [ ] Run the installer tests and confirm they pass.
-- [ ] Commit this finding.
+- [x] Add a regression test with only a previous-generation helper present; assert installation refuses before deploying a new compatibility launcher.
+- [x] Run the new test and confirm it fails.
+- [x] Validate compatibility launcher/helper generation states together before any installation write.
+- [x] Run the installer tests and confirm they pass.
+- [x] Commit this finding.
 
 ### Task 5: Parse frozen and locked flags per command
 
 **Files:**
 - Modify: `tests/test_v3_config_contract.py`
 
-- [ ] Add tests showing a comment or adjacent command cannot satisfy `apm install --frozen` / `uv sync --locked`, while flags on the actual command pass.
-- [ ] Run the new tests and confirm the false-positive cases fail.
-- [ ] Tokenize CI shell commands with comments ignored and validate flags on each matching command invocation.
-- [ ] Run the config-contract tests and confirm they pass.
-- [ ] Commit this finding.
+- [x] Add tests showing a comment or adjacent command cannot satisfy `apm install --frozen` / `uv sync --locked`, while flags on the actual command pass.
+- [x] Run the new tests and confirm the false-positive cases fail.
+- [x] Tokenize CI shell commands with comments ignored and validate flags on each matching command invocation.
+- [x] Run the config-contract tests and confirm they pass.
+- [x] Commit this finding.
 
 ### Task 6: Isolate Antigravity fixture root overrides
 
 **Files:**
 - Modify: `tests/test_v3_make_contract.py`
 
-- [ ] Add a regression case with `ANTIGRAVITY_APM_ROOT` pointing to an external sentinel checkout; assert fixture sync cannot modify it.
-- [ ] Run the new test and confirm it exposes the inherited override.
-- [ ] Remove or fixture-pin both `ANTIGRAVITY_MCP_REPO` and `ANTIGRAVITY_APM_ROOT`.
-- [ ] Run the targeted test and confirm it passes.
-- [ ] Commit this finding.
+- [x] Add a regression case with `ANTIGRAVITY_APM_ROOT` pointing to an external sentinel checkout; assert fixture sync cannot modify it.
+- [x] Run the new test and confirm it exposes the inherited override.
+- [x] Remove or fixture-pin both `ANTIGRAVITY_MCP_REPO` and `ANTIGRAVITY_APM_ROOT`.
+- [x] Run the targeted test and confirm it passes.
+- [x] Commit this finding.
 
 ### Final verification
 
-- [ ] Run targeted tests for all six findings.
-- [ ] Run `GIT_MASTER=1 CI=1 make test` and `GIT_MASTER=1 git diff --check`.
+- [x] Run targeted tests for all six findings.
+- [x] Run `GIT_MASTER=1 CI=1 make test` and `GIT_MASTER=1 git diff --check`.
 - [ ] Confirm the worktree is clean, then push `feature/v3-native-simplification`.
