@@ -262,8 +262,8 @@ uninstall-opencode: ## [V1 互換] 旧 ~/.opencode 配下の成果物を削除 (
 		echo "❌ エラー: OPENCODE_HOME ($(OPENCODE_HOME)) が設定されていないか、削除するには危険なパスです。中断します。"; \
 		exit 1; \
 	fi
-	@python3 -c 'from pathlib import Path; import runpy,sys; home=Path(sys.argv[1]).resolve(); target=Path(sys.argv[2]).resolve(); roots=runpy.run_path(sys.argv[3])["PRIVATE_ROOTS"]; protected=[home / rel for rel in roots]+list((home / ".local/opt").glob("opencode-v2-*")); conflicts=[root for root in protected if root.resolve() == target or root.resolve() in target.parents or target in root.resolve().parents]; sys.exit("❌ エラー: OPENCODE_HOME が V2 private path と重複するため削除を拒否します") if conflicts else None' \
-		"$(HOME)" "$(OPENCODE_HOME)" "$(OPENCODE_V2_DIR)/path_safety.py"
+	@python3 -c 'from pathlib import Path; import runpy,sys; home=Path(sys.argv[1]).resolve(); target=Path(sys.argv[2]).resolve(); v1=Path(sys.argv[4]).resolve(); roots=runpy.run_path(sys.argv[3])["PRIVATE_ROOTS"]; protected=[home / rel for rel in roots]+list((home / ".local/opt").glob("opencode-v2-*")); conflicts=[root for root in protected if root.resolve() == target or root.resolve() in target.parents or target in root.resolve().parents]; sys.exit("❌ エラー: OPENCODE_HOME が V1 の許可パスではないか、V2 private path と重複するため削除を拒否します") if target != v1 or conflicts else None' \
+		"$(HOME)" "$(OPENCODE_HOME)" "$(OPENCODE_V2_DIR)/path_safety.py" "$(HOME_DIR)/.opencode"
 	@rm -rf "$(OPENCODE_HOME)"
 	@rm -f "$(MARKER_DIR)/install-packages-opencode"*
 	@rm -f "$(MARKER_DIR)/opencode-update"*

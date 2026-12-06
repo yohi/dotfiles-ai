@@ -1248,6 +1248,20 @@ def test_uninstall_opencode_still_removes_default_v1_home(
     assert not v1_home.exists()
 
 
+def test_uninstall_opencode_refuses_arbitrary_path(
+        tmp_path: Path) -> None:
+    fixture = Fixture.create(tmp_path)
+    target = tmp_path / "unmanaged-data"
+    target.mkdir()
+    sentinel = target / "owner-data"
+    sentinel.write_text("preserve\n", encoding="utf-8")
+
+    result = fixture.make("uninstall-opencode", f"OPENCODE_HOME={target}")
+
+    assert result.returncode != 0
+    assert sentinel.read_text(encoding="utf-8") == "preserve\n"
+
+
 @pytest.mark.parametrize("version", [OPENCODE_PIN, "2.3.2"])
 def test_uninstall_opencode_refuses_any_v2_cli_prefix(
         tmp_path: Path, version: str,
