@@ -325,6 +325,12 @@ launcher_state="$(classify_destination "$launcher_target" "$launcher_source" "$l
 launcher_compat_state="$(classify_destination "$launcher_compat_target" "$launcher_source" "$legacy_launcher_digest" "opencode2 launcher" preserve launcher "$launcher_template")"
 helper_state="$(classify_destination "$helper_target" "$helper_source" "$legacy_helper_digest" "opencode2 path helper" preserve helper "$helper_template")"
 helper_compat_state="$(classify_destination "$helper_compat_target" "$helper_source" "$legacy_helper_digest" "path helper" refuse helper "$helper_template")"
+if [[ "$launcher_compat_state" == legacy || "$helper_state" == legacy ]]; then
+  if [[ "$launcher_compat_state" != legacy || "$helper_state" != legacy ]]; then
+    printf 'install: previous-generation compatibility launcher/helper generation mismatch; refusing to deploy\n' >&2
+    exit 73
+  fi
+fi
 if [[ -L "$config" ]]; then
   printf 'install: V2 config must not be a symlink\n' >&2
   exit 73

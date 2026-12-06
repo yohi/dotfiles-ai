@@ -451,6 +451,22 @@ class HostLegacyMigrationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 73, result.stderr)
         self._assert_nothing_deployed()
 
+    def test_orphaned_legacy_helper_cannot_pair_with_new_compat_launcher(self) -> None:
+        self._mock_npm()
+        self._seed_legacy()
+        (self.home / ".local/bin/opencode2").unlink()
+
+        result = self._run(INSTALLER, "--install")
+
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self.assertIn("generation mismatch", result.stderr)
+        self.assertFalse((self.home / ".local/bin/opencode2").exists())
+        self.assertEqual(
+            (self.home / ".local/bin/opencode2-path-safety.py").read_bytes(),
+            LEGACY_HELPER.read_bytes(),
+        )
+        self._assert_nothing_deployed()
+
     def test_symlinked_legacy_command_is_refused(self) -> None:
         self._mock_npm()
         self._seed_legacy()
