@@ -390,6 +390,32 @@ def _shell_invocations(command: str) -> list[list[str]]:
     return invocations
 
 
+def _command_tokens(invocation: list[str]) -> list[str]:
+    """Remove shell syntax and simple prefixes before the executable."""
+    tokens = list(invocation)
+    while tokens:
+        first = tokens[0]
+        if first in ("if", "then", "elif", "!", "exec", "command", "time"):
+            tokens.pop(0)
+        elif re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", first):
+            tokens.pop(0)
+        elif first in ("env", "sudo", "nohup"):
+            tokens.pop(0)
+        else:
+            break
+    return tokens
+
+
+def _matching_commands(
+        invocations: list[list[str]], program: str, subcommand: str,
+) -> list[list[str]]:
+    expected = [program, subcommand]
+    return [
+        tokens for invocation in invocations
+        if (tokens := _command_tokens(invocation))[:2] == expected
+    ]
+
+
 def test_shell_invocations_ignore_comments_and_separate_adjacent_commands() -> None:
     invocations = _shell_invocations(
         "apm install # --frozen\n"
@@ -410,17 +436,60 @@ def test_shell_invocations_ignore_comments_and_separate_adjacent_commands() -> N
     assert apm_installs and all("--frozen" not in call for call in apm_installs)
 
 
+def test_echo_text_cannot_masquerade_as_apm_or_uv_invocation() -> None:
+    invocations = _shell_invocations(
+        "echo apm install --frozen; echo uv sync --locked")
+
+    assert not _matching_commands(invocations, "apm", "install")
+    assert not _matching_commands(invocations, "uv", "sync")
+    conditional = _shell_invocations(
+        "if APM_MODE=stable apm install --frozen; then echo ok; fi")
+    assert _matching_commands(conditional, "apm", "install") == [
+        ["apm", "install", "--frozen"],
+    ]
+
+
+def test_runtime_skill_refresh_rolls_back_earlier_skills_on_later_failure(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sync_apm = _sync_apm()
+    repo = tmp_path / "repo"
+    stage = tmp_path / "stage"
+    runtime = repo / ".agents/skills"
+    for name in ("alpha", "beta"):
+        staged_skill = stage / ".agents/skills" / name
+        staged_skill.mkdir(parents=True)
+        (staged_skill / "SKILL.md").write_text(
+            f"new:{name}\n", encoding="utf-8")
+        installed_skill = runtime / name
+        installed_skill.mkdir(parents=True)
+        (installed_skill / "SKILL.md").write_text(
+            f"old:{name}\n", encoding="utf-8")
+    monkeypatch.setattr(sync_apm, "REPO", repo)
+    real_replace = os.replace
+    calls = 0
+
+    def fail_second_install(source: str | os.PathLike, dest: str | os.PathLike) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 4:
+            raise OSError("simulated later skill promotion failure")
+        real_replace(source, dest)
+
+    monkeypatch.setattr(sync_apm.os, "replace", fail_second_install)
+    with pytest.raises(RuntimeError, match="atomically refresh"):
+        sync_apm.refresh_runtime_skills(stage)
+
+    assert (runtime / "alpha/SKILL.md").read_text(encoding="utf-8") == "old:alpha\n"
+    assert (runtime / "beta/SKILL.md").read_text(encoding="utf-8") == "old:beta\n"
+
+
 def test_frozen_stage_never_falls_back() -> None:
     invocations = [
         invocation
         for command in _ci_run_commands()
         for invocation in _shell_invocations(command)
     ]
-    installs = [
-        invocation for invocation in invocations
-        if any(invocation[index:index + 2] == ["apm", "install"]
-               for index in range(len(invocation) - 1))
-    ]
+    installs = _matching_commands(invocations, "apm", "install")
     assert installs, "CI must replay the APM stage install"
     for invocation in installs:
         assert "--frozen" in invocation, (
@@ -437,11 +506,7 @@ def test_frozen_stage_never_falls_back() -> None:
     # allowed to install APM.
     assert not re.search(r"apm-cli==[0-9]", joined), "APM version must come from apm.yml"
     assert "generate-config.py" in joined, "CI must read pinned versions from the SSOT"
-    syncs = [
-        invocation for invocation in invocations
-        if any(invocation[index:index + 2] == ["uv", "sync"]
-               for index in range(len(invocation) - 1))
-    ]
+    syncs = _matching_commands(invocations, "uv", "sync")
     assert syncs, "CI must install Python dependencies with uv sync"
     for invocation in syncs:
         assert "--locked" in invocation, (

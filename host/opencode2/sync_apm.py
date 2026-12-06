@@ -327,21 +327,23 @@ def refresh_runtime_skills(stage: Path) -> None:
 
     runtime.mkdir(parents=True, exist_ok=True)
     prepared: list[tuple[Path, Path, Path | None]] = []
+    promoted: list[tuple[Path, Path | None]] = []
     try:
-        for source in staged_skills:
+        for index, source in enumerate(staged_skills):
             dest = runtime / source.name
             temp = Path(tempfile.mkdtemp(
                 prefix=f".refresh-{source.name}-", dir=runtime))
-            shutil.rmtree(temp)
-            shutil.copytree(source, temp, symlinks=False)
-            backup = None
-            if dest.exists():
-                backup = runtime / f".previous-{source.name}-{os.getpid()}"
+            backup = (
+                runtime / f".previous-{source.name}-{os.getpid()}-{index}"
+                if dest.exists() else None
+            )
             prepared.append((temp, dest, backup))
+            shutil.copytree(source, temp, symlinks=False, dirs_exist_ok=True)
+        for _, _, backup in prepared:
+            if backup is not None and (backup.exists() or backup.is_symlink()):
+                stop(f"runtime skill backup path already exists: {backup}")
         for temp, dest, backup in prepared:
             if backup is not None:
-                if backup.exists() or backup.is_symlink():
-                    stop(f"runtime skill backup path already exists: {backup}")
                 os.replace(dest, backup)
             try:
                 os.replace(temp, dest)
@@ -349,10 +351,29 @@ def refresh_runtime_skills(stage: Path) -> None:
                 if backup is not None and backup.exists():
                     os.replace(backup, dest)
                 raise
-            if backup is not None:
-                shutil.rmtree(backup)
+            promoted.append((dest, backup))
     except OSError as exc:
+        for dest, backup in reversed(promoted):
+            try:
+                if dest.exists():
+                    shutil.rmtree(dest)
+                if backup is not None and backup.exists():
+                    os.replace(backup, dest)
+            except OSError as rollback_error:
+                print(
+                    "APM_HOST_V2_WARNING: runtime rollback failed; "
+                    f"preserved backup {backup}: {rollback_error}",
+                    file=sys.stderr,
+                )
         stop(f"cannot atomically refresh shared runtime skills: {exc}")
+    else:
+        for _, _, backup in prepared:
+            if backup is not None and backup.exists():
+                try:
+                    shutil.rmtree(backup)
+                except OSError as exc:
+                    print(f"APM_HOST_V2_WARNING: preserved runtime backup {backup}: {exc}",
+                          file=sys.stderr)
     finally:
         for temp, _, backup in prepared:
             if temp.exists():
