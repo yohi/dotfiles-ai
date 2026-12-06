@@ -97,6 +97,13 @@ if [[ "${1:-}" == "install" ]]; then
                 # fixture mirrors that with one local MCP entry so the sync's
                 # "no applicable assets" guard behaves as it would for real.
                 printf '%s\n' '{"mcp": {"servers": {"codegraph": {"type": "local", "command": ["codegraph", "serve", "--mcp"]}}}}' > "$root/opencode.json"
+                if [[ -n "${V3_STAGE_SKILLS:-}" ]]; then
+                    IFS=',' read -ra skills <<< "$V3_STAGE_SKILLS"
+                    for skill in "${skills[@]}"; do
+                        mkdir -p "$root/.agents/skills/$skill"
+                        printf 'stage:%s\n' "$skill" > "$root/.agents/skills/$skill/SKILL.md"
+                    done
+                fi
             elif [[ " $* " == *" --only mcp"*" --target antigravity"* ]]; then
                 # A real APM writes the Antigravity project MCP output inside
                 # the staged root; the fixture mirrors that with one server
@@ -836,6 +843,46 @@ def test_sync_stops_when_the_antigravity_frozen_replay_fails(tmp_path: Path) -> 
         "every later deployment step must be skipped after the failed replay")
     assert lock.read_bytes() == lock_before, (
         "the failed replay must not rewrite the lockfile")
+
+
+def test_sync_refreshes_staged_skills_and_preserves_custom_runtime_entries(
+        tmp_path: Path) -> None:
+    fixture = _sync_fixture(tmp_path)
+    fixture.env["V3_STAGE_SKILLS"] = "managed-skill"
+    runtime_skills = fixture.repo / ".agents/skills"
+    managed = runtime_skills / "managed-skill"
+    managed.mkdir(parents=True)
+    (managed / "SKILL.md").write_text("stale version\n", encoding="utf-8")
+    custom = runtime_skills / "owner-custom"
+    custom.mkdir()
+    (custom / "notes.md").write_text("keep me\n", encoding="utf-8")
+
+    result = fixture.make("sync")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (managed / "SKILL.md").read_text(encoding="utf-8") == (
+        "stage:managed-skill\n")
+    assert (custom / "notes.md").read_text(encoding="utf-8") == "keep me\n"
+
+
+def test_sync_refuses_symlinked_runtime_skill_destination(
+        tmp_path: Path) -> None:
+    fixture = _sync_fixture(tmp_path)
+    fixture.env["V3_STAGE_SKILLS"] = "managed-skill"
+    runtime_skills = fixture.repo / ".agents/skills"
+    runtime_skills.mkdir(parents=True)
+    outside = fixture.root / "outside-skill"
+    outside.mkdir()
+    sentinel = outside / "owner.md"
+    sentinel.write_text("outside data\n", encoding="utf-8")
+    (runtime_skills / "managed-skill").symlink_to(
+        outside, target_is_directory=True)
+
+    result = fixture.make("sync")
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert sentinel.read_text(encoding="utf-8") == "outside data\n"
+    assert (runtime_skills / "managed-skill").is_symlink()
 
 
 def test_sync_refuses_when_tracked_generated_file_is_dirty(tmp_path: Path) -> None:

@@ -17,9 +17,10 @@ define link_skill_adapter
 	echo "[+] Linked $(1) -> $(RUNTIME_SKILLS_DIR)"
 endef
 
-# Seed the gitignored shared runtime once on a fresh checkout. Existing
-# runtimes are intentionally not refreshed here; that remains an owner
-# decision. The root install is frozen and guarded by the manifest pin.
+# Seed the gitignored shared runtime once on a fresh checkout. Canonical Host
+# sync refreshes only APM-emitted skill directories from its frozen stage,
+# preserving custom/unmatched runtime entries; this target remains a
+# seed-only path for fresh checkouts. The root install is pin-guarded/frozen.
 seed-runtime-skills: ## Seed the shared skill runtime only when it is absent
 	@if [ -d "$(RUNTIME_SKILLS_DIR)" ]; then \
 		echo "[SKIP] Shared runtime skills already exist"; \

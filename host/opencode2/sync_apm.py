@@ -292,6 +292,78 @@ def normalize_host_v2_stage(stage: Path) -> None:
     )
 
 
+def _validate_skill_tree(root: Path) -> None:
+    for current, directories, files in os.walk(root, followlinks=False):
+        for name in (*directories, *files):
+            if (Path(current) / name).is_symlink():
+                stop(f"symlinked APM skill content is unsafe: {Path(current) / name}")
+
+
+def refresh_runtime_skills(stage: Path) -> None:
+    """Atomically refresh only APM skills emitted by the frozen stage."""
+    staged_root = stage / SKILLS_ADAPTER_PATH
+    if not staged_root.exists() and not staged_root.is_symlink():
+        return
+    if staged_root.is_symlink() or not staged_root.is_dir():
+        stop("staged APM skills path is unsafe")
+    staged_skills = sorted(staged_root.iterdir(), key=lambda item: item.name)
+    if not staged_skills:
+        return
+    for source in staged_skills:
+        if (source.is_symlink() or not source.is_dir()
+                or source.name in ("", ".", "..")):
+            stop(f"invalid staged APM skill directory: {source}")
+        _validate_skill_tree(source)
+
+    adapters = REPO / ".agents"
+    runtime = REPO / SKILLS_ADAPTER_PATH
+    for path in (adapters, runtime):
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            stop(f"shared runtime skills path is unsafe: {path}")
+    for source in staged_skills:
+        dest = runtime / source.name
+        if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+            stop(f"unsafe shared runtime skill destination: {dest}")
+
+    runtime.mkdir(parents=True, exist_ok=True)
+    prepared: list[tuple[Path, Path, Path | None]] = []
+    try:
+        for source in staged_skills:
+            dest = runtime / source.name
+            temp = Path(tempfile.mkdtemp(
+                prefix=f".refresh-{source.name}-", dir=runtime))
+            shutil.rmtree(temp)
+            shutil.copytree(source, temp, symlinks=False)
+            backup = None
+            if dest.exists():
+                backup = runtime / f".previous-{source.name}-{os.getpid()}"
+            prepared.append((temp, dest, backup))
+        for temp, dest, backup in prepared:
+            if backup is not None:
+                if backup.exists() or backup.is_symlink():
+                    stop(f"runtime skill backup path already exists: {backup}")
+                os.replace(dest, backup)
+            try:
+                os.replace(temp, dest)
+            except OSError:
+                if backup is not None and backup.exists():
+                    os.replace(backup, dest)
+                raise
+            if backup is not None:
+                shutil.rmtree(backup)
+    except OSError as exc:
+        stop(f"cannot atomically refresh shared runtime skills: {exc}")
+    finally:
+        for temp, _, backup in prepared:
+            if temp.exists():
+                shutil.rmtree(temp)
+            if backup is not None and backup.exists():
+                # A backup left behind means rollback/removal itself failed;
+                # preserve it for manual recovery rather than deleting it.
+                print(f"APM_HOST_V2_WARNING: preserved runtime backup {backup}",
+                      file=sys.stderr)
+
+
 def destination_ok(dest: Path, prior: dict | None, name: str) -> None:
     if not dest.exists() and not dest.is_symlink():
         return
@@ -566,6 +638,10 @@ def apply(apm: str, home: Path, version: str) -> None:
         # The staged git worktree exists only to back APM's deployed-file
         # gitignore check while APM runs; it is not part of the snapshot.
         shutil.rmtree(stage / ".git", ignore_errors=True)
+        # The private Host V2 adapter remains snapshot-backed. The shared
+        # runtime is refreshed only from skills actually emitted by this
+        # successful frozen replay; unrelated runtime entries are untouched.
+        refresh_runtime_skills(stage)
         # Ownership merge, snapshot promotion, adapter swap and both receipts
         # belong to the single managed writer, not to this stage builder.
         _run_managed_writer(stage, home, version)
