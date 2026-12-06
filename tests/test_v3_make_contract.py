@@ -1167,6 +1167,22 @@ def test_uninstall_opencode_refuses_v2_private_config_as_target(
     assert sentinel.read_text(encoding="utf-8") == '{"owner":"v2"}\n'
 
 
+@pytest.mark.parametrize("version", [OPENCODE_PIN, "2.3.2"])
+def test_uninstall_opencode_refuses_any_v2_cli_prefix(
+        tmp_path: Path, version: str,
+) -> None:
+    fixture = Fixture.create(tmp_path)
+    target = fixture.home / f".local/opt/opencode-v2-{version}"
+    target.mkdir(parents=True)
+    sentinel = target / "owner-data"
+    sentinel.write_text("preserve-v2\n", encoding="utf-8")
+
+    result = fixture.make("uninstall-opencode", f"OPENCODE_HOME={target}")
+
+    assert result.returncode != 0
+    assert sentinel.read_text(encoding="utf-8") == "preserve-v2\n"
+
+
 # -- 9. doctor is read-only; check-updates may only read releases ----------
 def test_doctor_is_read_only(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)
