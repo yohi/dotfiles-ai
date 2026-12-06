@@ -348,6 +348,29 @@ def _ci_run_commands() -> list[str]:
     return commands
 
 
+_REDIRECTION_OPERATORS = {
+    ">", ">>", "<", "<<", "<<<", "<>", ">|", ">&", "<&", "&>", "&>>",
+}
+
+
+def _without_redirections(tokens: list[str]) -> list[str]:
+    """Remove redirection operators, file descriptors, and their operands."""
+    arguments: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if (token.isdecimal() and index + 1 < len(tokens)
+                and tokens[index + 1] in _REDIRECTION_OPERATORS):
+            index += 1
+            continue
+        if token in _REDIRECTION_OPERATORS:
+            index += 2
+            continue
+        arguments.append(token)
+        index += 1
+    return arguments
+
+
 def _shell_invocations(command: str) -> list[list[str]]:
     """Tokenize individual shell commands, excluding comments and continuations."""
     invocations: list[list[str]] = []
@@ -359,34 +382,34 @@ def _shell_invocations(command: str) -> list[list[str]]:
         if continued:
             continue
         lexer = shlex.shlex(
-            pending, posix=True, punctuation_chars=";&|")
+            pending, posix=True, punctuation_chars=";&|<>")
         lexer.whitespace_split = True
         lexer.commenters = "#"
         current: list[str] = []
         for token in lexer:
             if token and set(token) <= set(";&|"):
                 if current:
-                    invocations.append(current)
+                    invocations.append(_without_redirections(current))
                     current = []
             else:
                 current.append(token)
         if current:
-            invocations.append(current)
+            invocations.append(_without_redirections(current))
         pending = ""
     if pending:
-        lexer = shlex.shlex(pending, posix=True, punctuation_chars=";&|")
+        lexer = shlex.shlex(pending, posix=True, punctuation_chars=";&|<>")
         lexer.whitespace_split = True
         lexer.commenters = "#"
         current = []
         for token in lexer:
             if token and set(token) <= set(";&|"):
                 if current:
-                    invocations.append(current)
+                    invocations.append(_without_redirections(current))
                     current = []
             else:
                 current.append(token)
         if current:
-            invocations.append(current)
+            invocations.append(_without_redirections(current))
     return invocations
 
 
@@ -446,6 +469,19 @@ def test_echo_text_cannot_masquerade_as_apm_or_uv_invocation() -> None:
         "if APM_MODE=stable apm install --frozen; then echo ok; fi")
     assert _matching_commands(conditional, "apm", "install") == [
         ["apm", "install", "--frozen"],
+    ]
+
+
+def test_shell_invocations_do_not_treat_redirection_targets_as_flags() -> None:
+    invocations = _shell_invocations(
+        "apm install > --frozen\n"
+        "uv sync > --locked")
+
+    assert _matching_commands(invocations, "apm", "install") == [
+        ["apm", "install"],
+    ]
+    assert _matching_commands(invocations, "uv", "sync") == [
+        ["uv", "sync"],
     ]
 
 
