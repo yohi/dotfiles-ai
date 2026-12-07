@@ -37,7 +37,22 @@ def main() -> None:
         # Do not inherit the user's shell aliases/functions. The explicit
         # --no-frozen command remains the sole dependency update operation.
         subprocess.run([apm, "install", "--no-frozen"], cwd=stage, check=True)
+
+        # Record MCP ownership for every supported project-scope profile.
+        mcp_args = [
+            "--only", "mcp",
+            "--target", "codex,opencode,antigravity",
+        ]
+        subprocess.run(
+            [apm, "install", "--no-frozen", *mcp_args],
+            cwd=stage, check=True,
+        )
+
         subprocess.run([apm, "install", "--frozen"], cwd=stage, check=True)
+        subprocess.run(
+            [apm, "install", "--frozen", *mcp_args],
+            cwd=stage, check=True,
+        )
         changed = git("diff", "--name-only", "HEAD", "-z", "--", ".",
                       ":!apm.lock.yaml", cwd=stage)
         if changed:
