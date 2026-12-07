@@ -51,7 +51,6 @@ if args[0] == 'install':
         'codegraph':{'type':'local', 'command':['_scripts/codegraph-bootstrap.sh','serve','--mcp'],
                      'cwd':'.', 'disabled':True},
         'skillport':{'type':'local', 'command':['uvx','skillport-mcp'],
-                     'environment':{'SKILLPORT_SKILLS_DIR':'${env:SKILLPORT_SKILLS_DIR:-.agents/skills}'},
                      'disabled':False}}}}))
 if args[0] == 'compile':
     (root / 'AGENTS.md').write_text('instructions')

@@ -62,6 +62,8 @@ sync-apm-stage: ## (sync 内部) frozen APM stage install/compile → V2 live co
 sync-profiles: ## (sync 内部) 承認済み Host profile (OpenCode V2 / Codex) と設定済み optional profile、共通 Commands/SkillPort カタログへの配備
 	@echo "🚚 sync profiles: 承認済み profile を配備中..."
 	@$(MAKE) --no-print-directory setup-opencode
+	@# SkillPort's standard default is shared by Codex and other non-V2 hosts.
+	@$(MAKE) --no-print-directory setup-skillport
 	@$(MAKE) --no-print-directory setup-codex
 	@# F-003: 設定済みの optional profile は既存の canonical ターゲットに委譲して
 	@# 配備する。判定 (sync_apm_all.py --print-profiles) が 0 を返した profile は

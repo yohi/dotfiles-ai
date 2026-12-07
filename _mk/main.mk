@@ -59,7 +59,7 @@ sync-impl: sync-preflight
 	touch "$(REPO_ROOT)/.last_sync" && \
 	echo "✅ sync: SSOT からの同期が完了しました"
 
-update-lock: ## [lock 更新] isolated checkout (クリーンな作業木) でのみ apm.lock.yaml を明示更新する
+update-lock: ## [lock 更新] クリーンな作業木から隔離 worktree で lock を再生成する
 	@$(call v3_locked,update-lock-impl)
 
 check: doctor ## [整合確認] 読み取り専用の整合性確認・診断

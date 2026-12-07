@@ -125,7 +125,7 @@ if [[ "${1:-}" == "install" ]]; then
         # writes only) and verifies locked deployed files with `git
         # check-ignore` against that root: the frozen stage must hold the
         # lock and the staged gitignore worktree.
-        [[ -f "$root/apm.lock.yaml" && -f "$root/.gitignore" && -d "$root/.git" ]] || {
+        [[ -f "$root/apm.lock.yaml" && -f "$root/.gitignore" && -e "$root/.git" ]] || {
             echo "fake apm: --frozen requires the staged apm.lock.yaml, .gitignore and git worktree" >&2
             exit 1
         }
@@ -1050,12 +1050,20 @@ def test_update_lock_explicit_only(tmp_path: Path) -> None:
     assert lock.read_bytes() == lock_before
     assert not _has(fixture.trace_lines(), "apm", "--no-frozen")
 
+    # The existing ignored runtime must not enter the isolated update checkout.
+    sentinel = fixture.repo / ".agents/skills/local-only/SKILL.md"
+    sentinel.parent.mkdir(parents=True, exist_ok=True)
+    sentinel.write_text("local-only", encoding="utf-8")
+    fixture.trace.unlink(missing_ok=True)
     update_lock = fixture.make("update-lock")
     assert update_lock.returncode == 0, update_lock.stdout + update_lock.stderr
-    assert _has(fixture.trace_lines(), "apm", "install", "--no-frozen"), (
-        "make update-lock is the only entry allowed to run apm without --frozen"
-    )
-    assert lock_before == lock.read_bytes(), "the lockfile must not be rewritten"
+    lines = fixture.trace_lines()
+    assert _has(lines, "apm", "install", "--no-frozen")
+    assert _has(lines, "apm", "install", "--frozen")
+    assert _has(lines, "git", "worktree", "add", "--detach")
+    assert _has(lines, "git", "worktree", "remove", "--force")
+    assert sentinel.read_text(encoding="utf-8") == "local-only"
+    assert lock_before == lock.read_bytes(), "fixture APM does not change lock bytes"
 
     # An edited checkout is not isolated; update-lock must refuse.
     tracked = fixture.repo / "README.md"

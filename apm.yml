@@ -248,8 +248,8 @@ dependencies:
       command: "uvx"
       args:
         - "skillport-mcp"
-      env:
-        SKILLPORT_SKILLS_DIR: "${env:SKILLPORT_SKILLS_DIR:-.agents/skills}"
+      # SkillPort uses ~/.skillport/skills by default. sync-profiles links
+      # that directory to the shared runtime; Host V2 uses its private adapter.
       standalone: true
       timeout: 60000
 

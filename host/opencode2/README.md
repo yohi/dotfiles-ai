@@ -34,8 +34,9 @@ rewritten by the sync. No credentials are copied or moved.
 Microsoft APM **v0.39.4 exactly** is required (pinned by `apm.yml`; any other
 runtime version fails closed). Install or update it with `make install-apm`
 or `make update-apm`, and verify `apm --version`. Before deploying a version
-update, regenerate the lockfile with `make update-lock` in a clean isolated
-checkout and commit it. APM 0.39.2 and later write lockfiles that older
+update, regenerate the lockfile with `make update-lock` from a clean checkout.
+The command creates a temporary detached Git worktree, verifies frozen replay,
+and imports only the generated lockfile; commit it before syncing. APM 0.39.2 and later write lockfiles that older
 APM 0.37.0–0.39.1 cannot read; update all consumers together.
 APM 0.39.4 changes sibling-skill links and Gemini/Codex MCP environment
 references; verify the frozen replay and affected MCP declarations.

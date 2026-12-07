@@ -271,22 +271,23 @@ def stage_apm_source(stage: Path, rendered: str) -> None:
 
 
 def normalize_host_v2_stage(stage: Path) -> None:
-    """Adapt APM's unconverted SkillPort default to the private V2 adapter."""
+    """Keep Host V2 SkillPort isolated from the shared default skills path."""
     config_path = stage / OPENCODE_JSON_FILE
     config = read_object(config_path, root=stage)
     mcp = config.get("mcp")
     servers = mcp.get("servers") if isinstance(mcp, dict) else None
     skillport = servers.get("skillport") if isinstance(servers, dict) else None
-    environment = (
-        skillport.get("environment") if isinstance(skillport, dict) else None)
+    if not isinstance(skillport, dict):
+        return
+    environment = skillport.setdefault("environment", {})
     if not isinstance(environment, dict):
-        return
-
+        stop("invalid SkillPort environment in staged V2 config")
+    # APM no longer receives the default-expression env entry; use the native
+    # private path for V2 only. Other runtimes use SkillPort's own default.
     source_value = "${env:SKILLPORT_SKILLS_DIR:-.agents/skills}"
-    private_adapter = f"{{env:HOME}}/{PRIVATE_CONFIG_DIR}/skills"
-    if environment.get("SKILLPORT_SKILLS_DIR") != source_value:
+    if environment.get("SKILLPORT_SKILLS_DIR") not in (None, source_value):
         return
-    environment["SKILLPORT_SKILLS_DIR"] = private_adapter
+    environment["SKILLPORT_SKILLS_DIR"] = f"{{env:HOME}}/{PRIVATE_CONFIG_DIR}/skills"
     config_path.write_text(
         json.dumps(config, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
