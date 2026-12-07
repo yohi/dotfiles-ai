@@ -860,7 +860,7 @@ class TestSandboxNativeRender:
         mod = _module()
         baseline = _rendered(mod, "sandbox")
         mutated = copy.deepcopy(mod.load_manifest(MANIFEST))
-        mutated["x-opencode"]["host"]["plugins_allowlist"].append("other-plugin")
+        mutated["x-host-v2-plugins"]["allowlist"].append("other-plugin")
         assert "plugins" not in mod.render_opencode_config(mutated, "sandbox")
         assert mod.render_opencode_config(mutated, "sandbox") == baseline
         with pytest.raises(mod.ConfigContractError):

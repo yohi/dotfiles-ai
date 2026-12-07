@@ -26,11 +26,11 @@
     "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2",
     "oh-my-openagent@4.19.4",
     "@nick-vi/opencode-type-inject@latest",
-    "@yohi/justice@6.0.0-rc.1",
-    "@yohi/akane@1.6.2",
+    "@yohi/justice@6.5.0",
+    "@yohi/akane@3.0.1",
     "@yohi/chronos-gate@1.1.0",
-    "@yohi/cloudflare-ai-gateway-chatgpt@0.3.0",
-    "@yohi/herdr-opencode-child-panes@1.0.1"
+    "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0",
+    "@yohi/herdr-opencode-child-panes@2.0.0"
   ],
   // --------------------------------------------------------------------------
   // Permission - 権限とガードレール

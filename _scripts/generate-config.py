@@ -353,7 +353,7 @@ _X_OPENCODE_KEYS = frozenset({"common", "host", "sandbox"})
 _X_OPENCODE_COMMON_KEYS = frozenset({"forced_disabled_mcp"})
 _X_OPENCODE_HOST_KEYS = frozenset({
     "enabled_providers", "native_providers", "default_model",
-    "allowed_models", "plugins_allowlist",
+    "allowed_models",
 })
 _X_OPENCODE_SANDBOX_KEYS = frozenset({
     "enabled_providers", "default_model",
@@ -533,22 +533,8 @@ def _render_host(manifest: dict) -> dict:
         plugins = apm.project_host_plugins(manifest)
     except RuntimeError as exc:
         raise ConfigContractError(str(exc)) from exc
-    allowlist = _string_list(
-        host.get("plugins_allowlist", []), "x-opencode.host.plugins_allowlist")
-    package_names = apm.HOST_V2_PLUGIN_PACKAGE_NAMES
-    unsupported = sorted({name for name in allowlist if name not in package_names})
-    if unsupported:
-        raise ConfigContractError(
-            f"unsupported Host V2 plugin candidate(s): {unsupported}")
-    mapped = {package_names[name] for name in allowlist}
-    resolved = {
-        package for package in set(package_names.values())
-        if any(plugin == package or plugin.startswith(f"{package}@")
-               for plugin in plugins)
-    }
-    if resolved != mapped:
-        raise ConfigContractError(
-            "Host V2 plugin selection changed; explicit owner decision required")
+    # project_host_plugins validates the sole Host V2 selection in
+    # x-host-v2-plugins; do not maintain a second allowlist here.
 
     forced = _string_list(
         section["common"]["forced_disabled_mcp"],
