@@ -26,6 +26,7 @@ from v3_apply_lock import apply_lock
 
 import yaml
 from path_safety import check_chain, validate_host_paths
+from sync_tui import sync as sync_native_tui
 
 REPO = Path(__file__).resolve().parents[2]
 REQUIRED_APM = (0, 37, 0)
@@ -719,6 +720,7 @@ def _run_managed_writer(
 
 
 def apply(apm: str, home: Path, version: str) -> None:
+    print(sync_native_tui(home, optional=True))
     _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
     previously_managed = _runtime_skill_ownership()
     previously_managed.update(_previous_snapshot_skill_names(home))
@@ -748,6 +750,7 @@ def apply(apm: str, home: Path, version: str) -> None:
         # the stage. The prior snapshot/receipt identify stale owned skills;
         # unrelated runtime entries remain untouched.
         refresh_runtime_skills(stage, previously_managed=previously_managed)
+        print(sync_native_tui(home, write=True, optional=True))
     finally:
         # The stage was either consumed into the snapshot by the writer or is
         # abandoned after a failure; it is unpublished process scaffolding.
@@ -777,6 +780,7 @@ def main() -> int:
                  f"{expected_version}")
         print(f"APM {version}; source={REPO / 'apm.yml'}; target=opencode")
         manifest, rendered, host_plugins = preflight(home)[4:]
+        print(sync_native_tui(home, optional=True))
         print(f"CHECK_ONLY: APM-only manifest valid; "
               f"{len(manifest['dependencies']['apm'])} packages, "
               f"{len(manifest['dependencies']['mcp'])} MCP entries, "

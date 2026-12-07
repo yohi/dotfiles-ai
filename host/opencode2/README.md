@@ -110,6 +110,51 @@ opencode2 mcp list
 
 APM release: https://github.com/microsoft/apm/releases/tag/v0.39.4
 
+## Host V2 Native TUI plugins
+
+`x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI selection.
+It does not enter the APM dependency projection, the Host server plugin list
+or Sandbox. The two explicitly configured local checkouts are relative to
+HOME (`program/private/herdr-opencode-child-panes` and
+`program/private/opencode-tui-compact`). Use the already verified development
+checkouts, not the old published Herdr v2.0.0 server package. Herdr needs
+its built `dist/tui.js` and `dist/passive-launcher.js`; Compact exposes
+`./tui` directly from source and needs no separate runtime install.
+Prepare/update/build those checkouts explicitly outside dotfiles-ai;
+sync never clones, fetches, installs or builds plugins.
+
+```bash
+make check-host-tui
+make sync-host-tui
+```
+
+These targeted commands do not run APM or update its lock. The writer
+adds or reconciles only the exact declared local package paths in
+`~/.config/opencode-v2/opencode/cli.json`, preserving other CLI keys,
+plugin entries and unspecified option keys. Explicit SSOT options win.
+Alternative known package references, duplicate declarations, invalid JSON
+or symlinked paths are refused rather than overwritten. `enabled: false`
+removes only the exact declared entries; an absent selection leaves the
+file alone. To relocate a checkout, reconcile its old entry explicitly.
+The same writer is invoked during the canonical `make sync` / `make setup`
+Host APM step, with read-only validation before staging and reconciliation
+after successful APM deployment. For hosts without either checkout and
+without these entries already registered, it reports SKIPPED. Partial or
+invalid provisioning stops instead of registering an incomplete pair.
+The independent commands require the selected checkouts to be ready.
+
+The default Compact options are comfortable, metrics, adaptive status,
+adaptive Composer and semantic colors. Restart the affected TUI to load
+changes. This configuration does not change authentication profiles,
+Herdr ownership checks or launcher/service behavior. The existing standard
+Host launcher uses standalone mode, which is outside the Herdr management
+profile; actual pane management requires the separately authorized
+registered local-service Root TUI environment and its existing authentication
+opt-in. The two plugins are registered assuming OpenCode 2.4.2 compatibility
+for this integration; their current source version gates/profile contracts
+still target 2.3.2. No 2.4.2 runtime acceptance is claimed and this sync does
+not bypass those checks. The older V1/legacy assets are not modified.
+
 ## Host V2 model settings (SSOT-driven)
 
 Model configuration is an explicit, independent step from `sync_apm.py`.

@@ -8,7 +8,7 @@
         secrets status clean configure-git-ignore doctor \
         setup-impl update-impl sync-impl update-lock-impl \
         install-apm-impl install-opencode-impl update-apm-impl update-opencode-impl \
-        sync-preflight sync-apm-stage sync-profiles
+        sync-preflight sync-apm-stage sync-profiles sync-host-tui check-host-tui
 
 # --- Standard Entry Points (V3) ---
 all: setup ## [完全セットアップ] bootstrap、固定版インストール、SSOT 同期を一括実行する
@@ -58,6 +58,12 @@ sync-impl: sync-preflight
 		V3_SYNC_ANTIGRAVITY="$${V3_SYNC_ANTIGRAVITY:-0}"; } && \
 	touch "$(REPO_ROOT)/.last_sync" && \
 	echo "✅ sync: SSOT からの同期が完了しました"
+
+check-host-tui: ## [Host V2] Native TUI Plugin の設定・ローカル成果物を確認する
+	@.venv/bin/python -B host/opencode2/sync_tui.py --check
+
+sync-host-tui: ## [Host V2] Native TUI Plugin のみを cli.json に同期する
+	@.venv/bin/python -B host/opencode2/sync_tui.py --apply
 
 update-lock: ## [lock 更新] クリーンな作業木から隔離 worktree で lock を再生成する
 	@$(call v3_locked,update-lock-impl)

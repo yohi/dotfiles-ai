@@ -52,6 +52,22 @@ x-host-v2-plugins:
   enabled: true
   allowlist: [superpowers, justice]
 
+# Host native TUI only. Paths are relative to HOME; no implicit clone/build.
+x-host-v2-tui-plugins:
+  enabled: true
+  plugins:
+    herdr-opencode-child-panes:
+      checkout: program/private/herdr-opencode-child-panes
+      options: {}
+    opencode-tui-compact:
+      checkout: program/private/opencode-tui-compact
+      options:
+        mode: comfortable
+        metrics: true
+        adaptive: true
+        adaptiveComposer: true
+        statusColors: true
+
 x-oc2-phase4:
   enabled: true
   allowlist: [akane, sibyl]
