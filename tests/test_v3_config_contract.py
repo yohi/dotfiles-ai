@@ -2,7 +2,7 @@
 the PyYAML-free bootstrap reader, and the frozen CI replay posture.
 
 Offline only (tests/AGENTS.md): no network access and no real APM CLI runs
-here. The isolated APM 0.39.1 stage evidence (apm install --frozen / audit
+here. The prior isolated APM 0.39.1 stage evidence (apm install --frozen / audit
 --ci / lockfile v4) is recorded in .superpowers/sdd logs as separate proof.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ MANIFEST = REPO_ROOT / "apm.yml"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 # The pinned tool versions this SSOT must declare (design §6).
-EXPECTED_VERSIONS = {"apm": "0.39.1", "opencode": "2.4.2", "uv": "0.11.19"}
+EXPECTED_VERSIONS = {"apm": "0.39.4", "opencode": "2.4.2", "uv": "0.11.19"}
 
 # Flags that bypass APM's frozen replay, security scan, or approval gates
 # (install.md: --force deploys despite critical findings; --trust-* and
@@ -53,7 +53,7 @@ def _module():
 def _minimal_manifest(versions_block: str | None = None, extra: str = "") -> str:
     versions = versions_block if versions_block is not None else (
         "x-versions:\n"
-        '  apm: "0.39.1"\n'
+        '  apm: "0.39.4"\n'
         '  opencode: "2.4.2"\n'
         '  uv: "0.11.19"\n'
     )
@@ -86,7 +86,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
             "name: fixture-again\n"
             "version: 1.0.0\n"
             "x-versions:\n"
-            '  apm: "0.39.1"\n'
+            '  apm: "0.39.4"\n'
             '  opencode: "2.4.2"\n'
             '  uv: "0.11.19"\n'
         ),
@@ -94,7 +94,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
             "name: fixture\n"
             "version: 1.0.0\n"
             "x-versions: &versions\n"
-            '  apm: "0.39.1"\n'
+            '  apm: "0.39.4"\n'
             '  opencode: "2.4.2"\n'
             '  uv: "0.11.19"\n'
             "targets: *versions\n"
@@ -109,7 +109,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
         "non-mapping x-versions": _minimal_manifest(versions_block="x-versions: 4\n"),
         "missing version keys": _minimal_manifest(versions_block=(
             "x-versions:\n"
-            '  apm: "0.39.1"\n'
+            '  apm: "0.39.4"\n'
         )),
         "not a mapping": "just a scalar\n",
     }
@@ -141,7 +141,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
     # read_versions must be strict on its own input shape too (defence in
     # depth when the manifest came from another reader).
     anchored = {
-        "x-versions": {"apm": "0.39.1", "opencode": "2.4.2", "uv": "0.11.19"},
+        "x-versions": {"apm": "0.39.4", "opencode": "2.4.2", "uv": "0.11.19"},
         "name": "fixture",
     }
     assert mod.read_versions(anchored) == EXPECTED_VERSIONS
@@ -188,7 +188,7 @@ def test_bootstrap_rejects_single_quoted_duplicate_x_versions_header(
     manifest.write_text(
         _minimal_manifest()
         + "'x-versions':\n"
-        '  apm: "0.39.1"\n'
+        '  apm: "0.39.4"\n'
         '  opencode: "2.4.2"\n'
         '  uv: "0.11.19"\n',
         encoding="utf-8",
@@ -253,10 +253,10 @@ def test_bootstrap_uv_no_pyyaml(tmp_path: Path) -> None:
         "missing": _minimal_manifest(versions_block=""),
         "duplicate": _minimal_manifest() + _minimal_manifest().split("name: fixture\n", 1)[1],
         "anchored": "x-versions: &versions\n"
-                    '  apm: "0.39.1"\n'
+                    '  apm: "0.39.4"\n'
                     '  opencode: "2.4.2"\n'
                     '  uv: "0.11.19"\n',
-        "flow-style": 'x-versions: {apm: "0.39.1", opencode: "2.4.2", uv: "0.11.19"}\n',
+        "flow-style": 'x-versions: {apm: "0.39.4", opencode: "2.4.2", uv: "0.11.19"}\n',
         "bad-value": _minimal_manifest(versions_block=(
             "x-versions:\n"
             "  apm: latest\n"
@@ -264,7 +264,7 @@ def test_bootstrap_uv_no_pyyaml(tmp_path: Path) -> None:
             '  uv: "0.11.19"\n'
         )),
         "wrong-indent": "x-versions:\n"
-                        'apm: "0.39.1"\n'
+                        'apm: "0.39.4"\n'
                         '  opencode: "2.4.2"\n'
                         '  uv: "0.11.19"\n',
     }
@@ -588,7 +588,7 @@ def test_apply_validates_host_stage_before_refreshing_shared_skills(
 
     monkeypatch.setattr(sync_apm, "_run_managed_writer", reject_invalid_host_stage)
     with pytest.raises(RuntimeError, match="invalid Host stage"):
-        sync_apm.apply("fake-apm", home, "0.39.1")
+        sync_apm.apply("fake-apm", home, "0.39.4")
 
     assert (installed / "SKILL.md").read_text(
         encoding="utf-8") == "installed-old\n"
@@ -724,7 +724,7 @@ def _apm_state(servers: dict, plugins: list, snapshot: str = "/nowhere/snapshot-
         "snapshot": snapshot,
         "mcp_sha256": _canonical(servers),
         "plugins_sha256": _canonical(plugins),
-        "apm_version": [0, 39, 1],
+        "apm_version": [0, 39, 4],
         "source": "apm.yml",
     }
 

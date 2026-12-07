@@ -89,16 +89,17 @@ skills:
 # fingerprint, while its cursor-only hook file stays unapproved (parked, never
 # deployed) -- the reach APM <= 0.31 filename routing gave it (cursor only;
 # cursor is not an active target). Fingerprints are content-bound: re-pin
-# after a superpowers update. Without this pin, pinned APM 0.39.1 refuses the
+# after a superpowers update. With APM 0.39.1, removing this pin refused the
 # whole install: its hook filename routing migration guard fails closed on
 # the cursor file that targets=[opencode, codex] would newly reach.
-# APM 0.39.1 also records the package as gated_pending_approval in the lock,
+# APM 0.39.1 also recorded the package as gated_pending_approval in the lock,
 # so `apm audit --ci` fails its hook-approval-pins check on the merged
 # .codex/hooks.json entry the install itself keeps; whole-plugin approval
 # would clear that check but then the migration guard refuses the install
 # instead. Both paths cannot pass at once (known APM 0.39.1 contract gap,
-# recorded at .apm/instructions and carried to the Owner checkpoint); CI
-# does not run audit --ci, so CI is unaffected.
+# recorded at .apm/instructions). Re-evaluate both behaviors during the
+# 0.39.4 lockfile regeneration; do not remove the per-hook approval or
+# approve the whole plugin as an automatic workaround.
 # --------------------------------------------------------------------------
 executables:
   allow:
@@ -321,7 +322,7 @@ snapshot: true
 
 plugin:
   # Native bootstrap/skill registration required by the upstream OpenCode integration.
-  # Keep this ref aligned with dependencies.apm; APM 0.39.1 rejects YAML aliases.
+  # Keep this ref aligned with dependencies.apm; the manifest contract rejects YAML aliases.
   - "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2"
   # - "@yohi/sibyl/server@1.0.0"
   - "file://{env:HOME}/program/private/sibyl/dist/server.js"
@@ -645,7 +646,7 @@ opencode_v2:
 # project venv does not exist yet, so keep the fixed form below.
 # --------------------------------------------------------------------------
 x-versions:
-  apm: "0.39.1"
+  apm: "0.39.4"
   opencode: "2.4.2"
   uv: "0.11.19"
 

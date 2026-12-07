@@ -31,12 +31,14 @@ rewritten by the sync. No credentials are copied or moved.
 
 ## Microsoft APM (Host V2 only, opt-in)
 
-Microsoft APM **v0.39.1 exactly** is required (pinned by `apm.yml`; any other
-runtime version fails closed). It is installed by `make install-apm`. The lockfile's
-`apm_version: 0.31.0` is a previous generation marker, not necessarily
-the installed APM CLI version. Install/upgrade APM separately using its
-current package manager, and verify `apm --version`. No APM upgrade is
-performed automatically.
+Microsoft APM **v0.39.4 exactly** is required (pinned by `apm.yml`; any other
+runtime version fails closed). Install or update it with `make install-apm`
+or `make update-apm`, and verify `apm --version`. Before deploying a version
+update, regenerate the lockfile with `make update-lock` in a clean isolated
+checkout and commit it. APM 0.39.2 and later write lockfiles that older
+APM 0.37.0–0.39.1 cannot read; update all consumers together.
+APM 0.39.4 changes sibling-skill links and Gemini/Codex MCP environment
+references; verify the frozen replay and affected MCP declarations.
 
 ```bash
 uv run --no-project --with PyYAML python -m unittest discover -s tests -p 'test_host_v2_apm.py' -v
@@ -97,12 +99,12 @@ opencode2 mcp list
   preserves all current MCP enabled/disabled flags and the other Host V2
   settings, and refreshes the APM receipt. Do not rerun full `--apply` just
   to repair CodeGraph: a full APM sync may replace MCP enablement choices.
-- APM v0.39.1 real dependency-resolution and Host V2 live MCP/skill
+- APM v0.39.4 real dependency-resolution and Host V2 live MCP/skill
   recognition have not been verified by the offline mock tests. Treat the
   first `--apply` as live acceptance. The actual APM manifest may require
   explicit trust/approval for some MCP and package dependencies.
 
-APM release: https://github.com/microsoft/apm/releases/tag/v0.39.1
+APM release: https://github.com/microsoft/apm/releases/tag/v0.39.4
 
 ## Host V2 model settings (SSOT-driven)
 
