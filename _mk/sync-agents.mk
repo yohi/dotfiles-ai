@@ -108,7 +108,7 @@ clean-sync-artifacts: ## 同期マーカーおよび生成されたリンク・�
 	@echo "🧹 clean-sync-artifacts: 同期状態をリセット中..."
 	@rm -f "$(REPO_ROOT)/.last_sync"
 	@# OpenCode/Claude/Cursor 等のシンボリックリンクをクリーンアップ
-	@rm -rf "$(REPO_ROOT)/opencode/commands"
+	@# Host V2 commands are APM snapshot-owned; never remove their live adapter.
 	@rm -rf "$(REPO_ROOT)/claude/commands"
 	@rm -rf "$(REPO_ROOT)/ide/cursor/commands/agent"
 	@find "$(REPO_ROOT)/.cursor/rules" -maxdepth 1 -type l -name "*.md" -delete 2>/dev/null || true
@@ -140,7 +140,7 @@ link-user-agents: ## global-rules/AGENTS.global.md の存在確認
 
 # ============================================================
 # link-agent-commands: 共通コマンドを各エージェントへ配備
-# - OpenCode: .md シンボリックリンク
+# - OpenCode: APM Host snapshot (sync_apm.py)
 # - Claude Code: .md シンボリックリンク
 # - Gemini CLI: .md → .toml 変換
 # ============================================================
@@ -150,22 +150,7 @@ link-agent-commands: ## agent-commands/ のコマンドを各エージェント�
 		echo "⚠️  $(AGENT_CMDS_DIR) が見つかりません。スキップします"; \
 		exit 0; \
 	fi
-	@# --- OpenCode: .md シンボリックリンク ---
-ifneq ($(filter opencode,$(AGENT_TARGETS)),)
-	@mkdir -p "$(REPO_ROOT)/opencode/commands"
-	@for cmd in "$(AGENT_CMDS_DIR)"/*.md; do \
-		[ -f "$$cmd" ] || continue; \
-		base=$$(basename "$$cmd"); \
-		target="$(REPO_ROOT)/opencode/commands/$$base"; \
-		if [ -L "$$target" ] && [ "$$(readlink "$$target" 2>/dev/null || true)" = "../../agent-commands/$$base" ]; then \
-			echo "  [SKIP] opencode/commands/$$base"; \
-		else \
-			rm -f "$$target"; \
-			ln -sfn "../../agent-commands/$$base" "$$target"; \
-			echo "  ✅ opencode/commands/$$base"; \
-		fi; \
-	done
-endif
+	@# Host V2 shared commands are staged by sync_apm.py, not a second writer.
 	@# --- Claude Code: .md シンボリックリンク ---
 ifneq ($(filter claude,$(AGENT_TARGETS)),)
 	@mkdir -p "$(REPO_ROOT)/claude/commands"

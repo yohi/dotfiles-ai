@@ -45,8 +45,9 @@ Gemini CLI remains excluded because of its local config structure; Codex is gene
 There is no repository-root `opencode.json` and no `make sync-opencode`
 target in v3. `make setup` deploys the APM-managed private
 `opencode.json` and ownership receipts through `sync_apm.py --apply`;
-`setup-opencode` itself only links tracked assets (`opencode.jsonc`,
-`tui`/`omo`, legacy commands/skills adapters).
+`setup-opencode` links the validated Host config directory to this checkout's
+`opencode/` root and retains the separate `~/.omo` compatibility link. APM
+owns the live commands/skills adapters; generated Host config is gitignored.
 APM 0.39.1 converts simple `${env:NAME}` references into OpenCode's
 native `{env:NAME}` form on its own; `${env:VAR:-default}` defaults are
 not converted (known residual risk). Two further APM 0.39.1 contract

@@ -14,7 +14,7 @@ import sys
 import tempfile
 from urllib.request import urlopen
 
-from path_safety import check_chain, validate_host_paths
+from path_safety import check_chain, config_directory, validate_host_paths
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "_scripts"))
@@ -231,7 +231,8 @@ def sync(home: Path, *, write: bool = False, optional: bool = False,
     if selected is None:
         return "SKIPPED: Host TUI selection absent"
     enabled, desired = selected
-    path = check_chain(home, CONFIG)
+    directory = config_directory(home)
+    path = check_chain(directory, "cli.json") if directory.exists() else directory / "cli.json"
     current = read_object(path) if path.exists() else {}
     merged = merge_plugins(current, enabled, desired, home)
     if enabled:
@@ -262,7 +263,9 @@ def sync(home: Path, *, write: bool = False, optional: bool = False,
             stream.flush()
             os.fsync(stream.fileno())
         # Recheck destination and source state before atomic replacement.
-        checked = check_chain(home, CONFIG)
+        if config_directory(home) != directory:
+            raise RuntimeError("Host TUI config root changed during sync")
+        checked = check_chain(directory, "cli.json")
         latest = read_object(checked) if checked.exists() else {}
         if latest != current:
             raise RuntimeError("Host TUI cli.json changed during sync")

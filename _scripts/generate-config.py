@@ -852,7 +852,7 @@ def _host_preflight(
     fresh machine is bootstrapped: the missing private area is created after
     the read-only path validation and the missing live config starts from an
     empty base, so the atomic --apply writer deploys the first managed config.
-    The read-only --check keeps requiring an installed, non-symlinked area.
+    The read-only --check requires a validated installed area.
     """
     models = _load_sync_models()
     apm = _load_sync_apm()
@@ -860,8 +860,8 @@ def _host_preflight(
     # path_safety validated every existing ancestor; a missing private leaf
     # may be bootstrapped before the receipts and paths are read (same leaf
     # rule as sync_apm.preflight, so both entry points keep one contract).
-    private = home / apm.PRIVATE_CONFIG_DIR
-    if allow_missing_config and (not private.is_dir() or private.is_symlink()):
+    private = models.config_directory(home)
+    if allow_missing_config and not private.exists():
         private.mkdir(parents=True)
     config_path, model_state_path = models.target(home)
     state_path = private / apm.APM_STATE_FILE

@@ -698,8 +698,9 @@ def test_sync_deploys_configured_optional_profiles(
     assert (fixture.repo / "agent-commands" / command).is_file()
     assert (fixture.repo / "claude/commands" / command).is_symlink(), (
         "shared commands must be deployed to the configured Claude profile")
-    assert (fixture.repo / "opencode/commands" / command).is_symlink(), (
-        "shared commands must be deployed to the approved OpenCode profile")
+    assert (fixture.repo / "opencode/commands").is_symlink()
+    assert (fixture.repo / "opencode/commands" / command).is_file(), (
+        "shared commands must be deployed by the OpenCode APM snapshot")
     assert (fixture.repo / "codex/skills" / command).is_file(), (
         "shared commands must be regenerated as Codex skill files")
 
@@ -735,7 +736,7 @@ def test_sync_skips_unconfigured_optional_profiles(tmp_path: Path) -> None:
         "no shared commands for an unconfigured Claude profile")
     commands = sorted(p.name for p in (fixture.repo / "agent-commands").glob("*.md"))
     assert commands, "the fixture must carry the agent-commands catalog"
-    assert (fixture.repo / "opencode/commands" / commands[0]).is_symlink(), (
+    assert (fixture.repo / "opencode/commands" / commands[0]).is_file(), (
         "approved OpenCode keeps its shared commands deployment")
     # E-2/M-08: opencode/codex are unconditional approved targets — the
     # shared catalogs deploy on the FIRST sync even when no home profile
@@ -1617,7 +1618,7 @@ def test_no_v1_managed_execution_path(tmp_path: Path) -> None:
         "retired V1 generator")
 
     link = fixture.home / ".config/opencode-v2/opencode/opencode.jsonc"
-    assert link.is_symlink(), "the V2 user config link must be deployed by sync"
+    assert link.parent.is_symlink(), "the V2 config root link must be deployed by sync"
     assert link.resolve() == (
         fixture.repo / "opencode/opencode.jsonc").resolve()
 
@@ -1715,10 +1716,10 @@ def test_v3_end_to_end_fake_setup(tmp_path: Path) -> None:
     assert auth_sentinel.read_text() == "E2E-SENTINEL", (
         "the V2 data root must never move or be rewritten"
     )
-    assert user_link.is_symlink()
+    assert user_link.parent.is_symlink()
     assert user_link.resolve() == (
         fixture.repo / "opencode/opencode.jsonc").resolve(), (
-        "the already-correct user config link must be preserved as-is")
+        "the already-correct user config must be preserved by the root link")
 
     # The canonical stage flow deployed the APM-managed config + state.
     managed_config = fixture.home / ".config/opencode-v2/opencode/opencode.json"

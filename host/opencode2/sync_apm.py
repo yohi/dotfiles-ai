@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
 from v3_apply_lock import apply_lock
 
 import yaml
-from path_safety import check_chain, validate_host_paths
+from path_safety import check_chain, config_directory, validate_host_paths
 from sync_tui import sync as sync_native_tui
 
 REPO = Path(__file__).resolve().parents[2]
@@ -267,6 +267,27 @@ def stage_apm_source(stage: Path, rendered: str) -> None:
             shutil.copyfile(item, target / item.name)
 
 
+def stage_shared_commands(stage: Path) -> None:
+    """One writer for commands: add local command originals to the APM snapshot."""
+    source = REPO / "agent-commands"
+    if not source.exists():
+        return
+    if source.is_symlink() or not source.is_dir():
+        stop("unsafe shared command source")
+    target = check_chain(stage, COMMANDS_ADAPTER_PATH)
+    target.mkdir(parents=True, exist_ok=True)
+    for item in sorted(source.glob("*.md")):
+        if item.is_symlink() or not item.is_file():
+            stop("unsafe shared command source file")
+        dest = check_chain(stage, f"{COMMANDS_ADAPTER_PATH}/{item.name}")
+        if dest.exists():
+            if not dest.is_file():
+                stop("unsafe staged command destination")
+            # APM owns an existing same-name command; never overwrite it.
+            continue
+        shutil.copyfile(item, dest)
+
+
 def normalize_host_v2_stage(stage: Path) -> None:
     """Keep Host V2 SkillPort isolated from the shared default skills path."""
     config_path = stage / OPENCODE_JSON_FILE
@@ -324,7 +345,7 @@ def _runtime_skill_ownership() -> set[str]:
 
 def _previous_snapshot_skill_names(home: Path) -> set[str]:
     """Recover the prior APM-owned skill set when upgrading from no receipt."""
-    private = home / PRIVATE_CONFIG_DIR
+    private = config_directory(home)
     state_path = private / APM_STATE_FILE
     if not state_path.exists() and not state_path.is_symlink():
         return set()
@@ -566,14 +587,13 @@ def preflight(
     machine is bootstrapped: the read-only path validation happens first, and
     only then the missing private area is created and the missing live
     config is treated as empty so the atomic writer deploys it. The
-    read-only --check keeps requiring an installed, non-symlinked area.
+    read-only --check requires a validated installed area.
     """
     validate_host_paths(home)
-    private = home / PRIVATE_CONFIG_DIR
+    private = config_directory(home)
     config_path = private / OPENCODE_JSON_FILE
-    if allow_missing_config and (not private.is_dir() or private.is_symlink()):
-        # check_chain rejected every symlink and V1 overlap above, so this
-        # leaf is either absent or absent under absent real directories.
+    if allow_missing_config and not private.exists():
+        # Fresh unlinked hosts are supported before explicit root migration.
         private.mkdir(parents=True)
     if not private.is_dir() or private.is_symlink():
         stop("V2 private configuration directory is unsafe")
@@ -623,7 +643,7 @@ def refresh_codegraph_mcp(home: Path) -> None:
             or matches[0].get("args") != ["serve", "--mcp"]
             or "cwd" in matches[0]):
         stop("CodeGraph SSOT must use the official direct 'codegraph serve --mcp' entrypoint")
-    private = home / PRIVATE_CONFIG_DIR
+    private = config_directory(home)
     if not private.is_dir() or private.is_symlink():
         stop("Host V2 private configuration directory is unsafe")
     config_path = private / OPENCODE_JSON_FILE
@@ -740,6 +760,7 @@ def apply(apm: str, home: Path, version: str) -> None:
             # --root redirects writes only; it cannot redirect manifest input.
             subprocess.run([apm, *args], cwd=stage, check=True)
         normalize_host_v2_stage(stage)
+        stage_shared_commands(stage)
         # The staged git worktree exists only to back APM's deployed-file
         # gitignore check while APM runs; it is not part of the snapshot.
         shutil.rmtree(stage / ".git", ignore_errors=True)

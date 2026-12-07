@@ -15,7 +15,7 @@ from typing import NoReturn, cast
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
 from v3_apply_lock import apply_lock
 
-from path_safety import check_chain, validate_host_paths
+from path_safety import check_chain, config_directory, validate_host_paths
 
 REPO = Path(__file__).resolve().parents[2]
 # V1 enabled_providers is authoritative for Host V2 parity. Do not reuse the
@@ -305,7 +305,7 @@ def _validate_selected_models(ids: list[str], catalog: dict, builtins: dict) -> 
 
 
 def target(home: Path) -> tuple[Path, Path]:
-    directory = home / ".config/opencode-v2/opencode"
+    directory = config_directory(home)
     if not directory.is_dir() or directory.is_symlink():
         stop("Host V2 configuration directory missing or unsafe")
     return directory / "opencode.json", directory / "model-host-sync-state.json"

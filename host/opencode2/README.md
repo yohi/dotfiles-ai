@@ -16,7 +16,7 @@ are not removed by this repository. The `sandbox/` OC2 runtime is unchanged.
 | Item | v3 Host V2 |
 | --- | --- |
 | CLI | `~/.local/bin/opencode2` launcher (manual `install.sh`) and pinned `@opencode/cli@2.4.2` (`make install-opencode`) |
-| Config | ~/.config/opencode-v2/opencode |
+| Config | ~/.config/opencode-v2/opencode → current dotfiles-ai/opencode (one managed root link) |
 | Data and auth DB | ~/.local/share/opencode-v2/opencode |
 | Cache and state | ~/.cache/opencode-v2 and ~/.local/state/opencode-v2 |
 | Service | --standalone private server per invocation |
@@ -28,6 +28,47 @@ Host V2, and adds **disabled-by-default** APM MCP declarations. The
 `opencode/opencode.jsonc` user asset and the `sandbox/` runtime are not
 rewritten by the sync. No credentials are copied or moved.
 
+
+## Config-root migration
+
+The complete Host configuration directory is linked to the current checkout's
+`opencode/` directory. Git tracks only portable source files (including
+`tui.json`, without the old V1 plugin declarations); `opencode.json`,
+`cli.json`, ownership receipts, snapshot adapters and other runtime files are
+ignored by default. Native TUI plugins remain in the `apm.yml` SSOT.
+The old file-level links are no longer created.
+
+On an existing machine, stop the running Host TUI, update the standard
+launcher/path helper, then migrate the root explicitly:
+
+```sh
+make install-opencode
+make setup-opencode
+make install-host-tui
+make check-host-tui
+make sync-host-tui
+# Once the APM lockfile is current:
+make sync
+```
+
+The migration verifies the exact checkout, rejects V1 overlap and foreign
+links, and records the canonical target in a mode-0600 receipt outside the
+linked directory. Old configuration and generated command aliases are
+preserved in a private backup under `~/.config/opencode-v2/`. Managed JSON
+and snapshot links are carried forward; old CLI install caches are left in
+the backup for regeneration. Conflicting user configs, unknown entries or
+pre-existing foreign runtime state stop before migration; reconcile them
+rather than discarding user data. A source-tree writer refuses a link into
+another checkout. An older preserved compatibility launcher may not support
+the root link; use the updated standard `opencode` launcher.
+Data, authentication DBs, caches, state and APM snapshots outside the config
+root remain private and are not moved. Do not share the checkout with the
+V1 config root. `.gitignore` is not a secret-storage security boundary.
+
+Shared commands are copied from `agent-commands/` into the APM snapshot
+after compile, with existing APM same-name outputs taking precedence. The
+APM snapshot is the only owner of the live commands adapter; the legacy
+Make command linker and cleaner no longer write/remove it.
 
 ## Microsoft APM (Host V2 only, opt-in)
 
@@ -374,7 +415,7 @@ independent platform configs. Its current routing:
 
 - Root APM `targets` (`opencode`, `codex`): install/compile, skill adapters,
   generated instructions and commands, then the OpenCode V2 and Codex host
-  bindings (`setup-opencode` user-config link, Codex config link)
+  bindings (`setup-opencode` config-root link, Codex config link)
 - Existing Claude Code profile: Claude user-scope APM MCP/settings sync
 - Existing Antigravity profile: explicit Antigravity APM target sync
 - Gemini CLI: only if explicitly included in root `targets` and already
