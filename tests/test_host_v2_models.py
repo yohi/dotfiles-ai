@@ -238,7 +238,7 @@ class HostV2ModelTests(unittest.TestCase):
         state_file = self.dir / "model-host-sync-state.json"
         state_file.write_text(json.dumps({
             "source": "apm.yml:opencode_v2",
-            "managed_sha256": models.fingerprint(old),
+            "managed_sha256": "0" * 64,
         }))
         self.assertEqual(models.main(["--check"]), 0)
         self.assertEqual(models.main(["--apply"]), 0)
@@ -251,31 +251,33 @@ class HostV2ModelTests(unittest.TestCase):
             "action": "provider.use", "resource": "claude-agent", "effect": "allow",
         })
         self.assertEqual(self.v1.read_text(), "v1-sentinel")
-        self.assertEqual(json.loads(state_file.read_text())["managed_sha256"],
-                         models.fingerprint(models.expected_config()))
+        self.assertEqual(json.loads(state_file.read_text()),
+                         {"source": "apm.yml:opencode_v2"})
 
-    def test_manual_claude_agent_policy_change_blocks_resync(self):
+    def test_manual_claude_agent_policy_change_is_regenerated(self):
         self.assertEqual(models.main(["--apply"]), 0)
         data = json.loads(self.target.read_text())
         data["policies"][-1]["effect"] = "deny"
         self.target.write_text(json.dumps(data))
-        with self.assertRaisesRegex(RuntimeError, "changed after last sync"):
-            models.main(["--apply"])
-        self.assertEqual(json.loads(self.target.read_text())["policies"][-1]["effect"], "deny")
+        self.assertEqual(models.main(["--check"]), 0)
+        self.assertEqual(models.main(["--apply"]), 0)
+        self.assertEqual(json.loads(self.target.read_text())["policies"][-1]["effect"], "allow")
 
     def test_repeat_apply_safe(self):
         self.assertEqual(models.main(["--apply"]), 0)
         self.assertEqual(models.main(["--apply"]), 0)
         self.assertEqual(self.v1.read_text(), "v1-sentinel")
 
-    def test_manual_provider_change_blocks(self):
+    def test_manual_provider_change_is_regenerated(self):
         models.main(["--apply"])
         data = json.loads(self.target.read_text())
+        expected = data["providers"][models.CUSTOM]["settings"]["baseURL"]
         data["providers"][models.CUSTOM]["settings"]["baseURL"] = "https://other.example"
         self.target.write_text(json.dumps(data))
-        with self.assertRaisesRegex(RuntimeError, "changed after last sync"):
-            models.main(["--apply"])
-        self.assertIn("other.example", self.target.read_text())
+        self.assertEqual(models.main(["--apply"]), 0)
+        self.assertEqual(
+            json.loads(self.target.read_text())["providers"][models.CUSTOM]["settings"]["baseURL"],
+            expected)
 
     def test_unmanaged_default_model_blocks(self):
         data = json.loads(self.target.read_text())
@@ -329,7 +331,7 @@ class HostV2ModelTests(unittest.TestCase):
         config.update(prior)
         self.target.write_text(json.dumps(config))
         (self.dir / "model-host-sync-state.json").write_text(json.dumps({
-            "source":"apm.yml:opencode_v2", "managed_sha256":models.fingerprint(prior),
+            "source":"apm.yml:opencode_v2", "managed_sha256":"0" * 64,
         }))
         self.assertEqual(models.main(["--apply"]), 0)
         upgraded = json.loads(self.target.read_text())
