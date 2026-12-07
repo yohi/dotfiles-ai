@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-12-07T13:39:49.268283+00:00'
+generated_at: '2026-12-07T13:53:33.642205+00:00'
 apm_version: 0.39.4
 manifest_targets:
 - codex
@@ -9029,6 +9029,114 @@ deployments:
 - kind: uri
   target: mcp
   value: aws-mcp
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:f4fa919031e8a178667f37152f521773e9d57c8cb24c0d7b8106af895aff6a89
+- kind: uri
+  target: mcp
+  value: cf-mcp-portal
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:f0ef76be038fd7cb409fc747efff53f8d5758e4b5101219b8687413787985e70
+- kind: uri
+  target: mcp
+  value: cf-mcp-portal-personal
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:1a060baed17ea083696e79a66bab54e7aca0f0b73b4db69474af540e0cf3163d
+- kind: uri
+  target: mcp
+  value: cf-mcp-portal-work
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:9b259258593c8ad7cba95b538265b01335219ab087cd836e9372e1c6b9cd6f13
+- kind: uri
+  target: mcp
+  value: chronos-graph
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:51a54af3f0e2e6e273c62608705a695aa74d433fd31a4e71319ecccb288e730c
+- kind: uri
+  target: mcp
+  value: codegraph
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:f2d32482a87f88f18b2e0949514ca59a36df0779a5bcaa35e3b54c89f1239ee5
+- kind: uri
+  target: mcp
+  value: com.atlassian/atlassian-mcp-server
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:573458ad2db7be3cf38de4473f66be8a7d17d3c75a37aa64edda37ca36901131
+- kind: uri
+  target: mcp
+  value: filesystem
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:f7831f770404352f3b623e812961a8a838d90dd5417ec2394ae0bbb8fdbb031f
+- kind: uri
+  target: mcp
+  value: io.github.SonarSource/sonarqube-mcp-server
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:a7fe063b8a1837a4c49926dabed9973d4db76be13141e770beab90b16213a02f
+- kind: uri
+  target: mcp
+  value: nexus
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:19b4b70e0d22d7bf0e03c9e4a754233937100f82b0c982d154494526d1217707
+- kind: uri
+  target: mcp
+  value: semgrep
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:cdc155869e77e775f695ea4786c0947720301ba6512b202b039694b3dcf0086a
+- kind: uri
+  target: mcp
+  value: skillport
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:05025cf5f2856c4536bd92d18e7a8d99ec48e2051a050e569b98ff1c4e58b07d
+- kind: uri
+  target: mcp
+  value: aws-mcp
   runtime: codex
   scope: project
   owners:
@@ -9438,6 +9546,19 @@ mcp_configs:
     standalone: true
     timeout: 60000
 mcp_target_servers:
+  antigravity:
+  - aws-mcp
+  - cf-mcp-portal
+  - cf-mcp-portal-personal
+  - cf-mcp-portal-work
+  - chronos-graph
+  - codegraph
+  - com.atlassian/atlassian-mcp-server
+  - filesystem
+  - io.github.SonarSource/sonarqube-mcp-server
+  - nexus
+  - semgrep
+  - skillport
   codex:
   - aws-mcp
   - cf-mcp-portal
