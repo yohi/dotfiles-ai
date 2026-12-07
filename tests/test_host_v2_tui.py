@@ -1,4 +1,6 @@
 """Offline Native TUI configuration contract; no plugin or APM execution."""
+import hashlib
+import io
 import json
 from pathlib import Path
 import sys
@@ -23,11 +25,21 @@ def profile(tmp_path):
 
 def provision(home, manifest):
     for name, spec in manifest[tui.SECTION]["plugins"].items():
-        root = home / spec["checkout"]
+        if name == tui.HERDR:
+            pin = spec["release"]
+            prefix = tui.release_prefix(home, pin)
+            prefix.mkdir(parents=True)
+            data = b"fixture release archive"
+            (prefix / "release.tgz").write_bytes(data)
+            pin["sha256"] = hashlib.sha256(data).hexdigest()
+            root = tui.release_package(prefix)
+        else:
+            root = home / spec["checkout"]
         root.mkdir(parents=True)
         entry = tui.ENTRIES[name]
         (root / "package.json").write_text(json.dumps({
             "name": "@yohi/" + name, "exports": {"./tui": entry},
+            "version": spec.get("release", {}).get("version"),
         }))
         target = root / entry
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -63,7 +75,7 @@ def test_no_checkouts_optional_and_strict(profile):
     home, manifest, path = profile
     assert tui.sync(home, manifest=manifest, optional=True, write=True).startswith("SKIPPED")
     assert not path.exists()
-    with pytest.raises(RuntimeError, match="checkout missing"):
+    with pytest.raises(RuntimeError, match="Herdr release missing"):
         tui.sync(home, manifest=manifest, write=True)
     assert not path.exists()
 
@@ -71,10 +83,73 @@ def test_no_checkouts_optional_and_strict(profile):
 def test_partial_or_stale_artifact_refuses(profile):
     home, manifest, path = profile
     provision(home, manifest)
-    herdr = home / manifest[tui.SECTION]["plugins"]["herdr-opencode-child-panes"]["checkout"]
+    herdr = tui.release_package(tui.release_prefix(home, tui.release_pin(manifest)))
     (herdr / "dist/passive-launcher.js").unlink()
     with pytest.raises(RuntimeError, match="artifact missing"):
         tui.sync(home, manifest=manifest, optional=True, write=True)
+    assert not path.exists()
+
+
+def test_migrate_previous_herdr_checkout(profile):
+    home, manifest, path = profile
+    provision(home, manifest)
+    old = str(home / tui.LEGACY_HERDR)
+    path.write_text(json.dumps({"plugins": [{"package": old, "options": {"debug": True}}]}))
+    tui.sync(home, manifest=manifest, write=True)
+    _, desired = tui.selection(manifest, home)
+    assert json.loads(path.read_text())["plugins"][0] == {
+        "package": desired[tui.HERDR]["package"], "options": {"debug": True},
+    }
+
+
+def test_release_digest_mismatch_preserves_config(profile):
+    home, manifest, path = profile
+    provision(home, manifest)
+    prefix = tui.release_prefix(home, tui.release_pin(manifest))
+    (prefix / "release.tgz").write_bytes(b"changed")
+    path.write_text('{"plugins":["other"]}')
+    before = path.read_bytes()
+    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+        tui.sync(home, manifest=manifest, write=True)
+    assert path.read_bytes() == before
+
+
+def test_install_verifies_archive_before_npm(profile, monkeypatch):
+    home, manifest, path = profile
+    monkeypatch.setattr(tui, "urlopen", lambda *a, **kw: io.BytesIO(b"wrong"))
+    monkeypatch.setattr(tui.subprocess, "run", lambda *a, **kw: pytest.fail("unexpected npm"))
+    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+        tui.install_release(home, manifest)
+    assert not tui.release_prefix(home, tui.release_pin(manifest)).exists()
+    assert not path.exists()
+
+
+def test_install_stages_and_preserves_config(profile, monkeypatch):
+    home, manifest, path = profile
+    pin = tui.release_pin(manifest)
+    data = b"fixture release archive"
+    pin["sha256"] = hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(tui, "urlopen", lambda *a, **kw: io.BytesIO(data))
+    calls = []
+
+    def fake_install(args, *, cwd, check):
+        calls.append(args)
+        assert "--ignore-scripts" in args and check
+        assert (cwd / "release.tgz").read_bytes() == data
+        root = tui.release_package(cwd)
+        root.mkdir(parents=True)
+        (root / "package.json").write_text(json.dumps({
+            "name": "@yohi/" + tui.HERDR, "version": pin["version"],
+            "exports": {"./tui": "./dist/tui.js"},
+        }))
+        (root / "dist").mkdir()
+        (root / "dist/tui.js").touch()
+        (root / "dist/passive-launcher.js").touch()
+
+    monkeypatch.setattr(tui.subprocess, "run", fake_install)
+    assert tui.install_release(home, manifest).startswith("INSTALLED")
+    assert tui.install_release(home, manifest).startswith("UNCHANGED")
+    assert len(calls) == 1
     assert not path.exists()
 
 

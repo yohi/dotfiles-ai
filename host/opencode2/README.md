@@ -114,34 +114,38 @@ APM release: https://github.com/microsoft/apm/releases/tag/v0.39.4
 
 `x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI selection.
 It does not enter the APM dependency projection, the Host server plugin list
-or Sandbox. The two explicitly configured local checkouts are relative to
-HOME (`program/private/herdr-opencode-child-panes` and
-`program/private/opencode-tui-compact`). Use the already verified development
-checkouts, not the old published Herdr v2.0.0 server package. Herdr needs
-its built `dist/tui.js` and `dist/passive-launcher.js`; Compact exposes
-`./tui` directly from source and needs no separate runtime install.
-Prepare/update/build those checkouts explicitly outside dotfiles-ai;
-sync never clones, fetches, installs or builds plugins.
+or Sandbox. Herdr uses the public v2.1.0 GitHub Release tarball, pinned by
+version and the published SHA-256 in `apm.yml`. The explicit installer
+downloads and checks that tarball before installing with npm lifecycle
+scripts disabled into a dedicated versioned prefix under
+`~/.local/share/opencode-v2/tui-plugins/`. It retains the archive for
+read-only validation and never overwrites an existing prefix. npm resolves
+runtime dependencies at installation; this is not a frozen dependency lock.
+Compact remains a local checkout relative to HOME
+(`program/private/opencode-tui-compact`), with its source-only `./tui`
+export. Prepare that checkout separately.
 
 ```bash
+make install-host-tui
 make check-host-tui
 make sync-host-tui
 ```
 
-These targeted commands do not run APM or update its lock. The writer
-adds or reconciles only the exact declared local package paths in
+These targeted commands do not run APM or update its lock. Only install
+acquires the release; check and sync never clone, fetch, install or build
+plugins. The writer reconciles the exact selected local package paths in
 `~/.config/opencode-v2/opencode/cli.json`, preserving other CLI keys,
-plugin entries and unspecified option keys. Explicit SSOT options win.
-Alternative known package references, duplicate declarations, invalid JSON
-or symlinked paths are refused rather than overwritten. `enabled: false`
-removes only the exact declared entries; an absent selection leaves the
-file alone. To relocate a checkout, reconcile its old entry explicitly.
-The same writer is invoked during the canonical `make sync` / `make setup`
-Host APM step, with read-only validation before staging and reconciliation
-after successful APM deployment. For hosts without either checkout and
-without these entries already registered, it reports SKIPPED. Partial or
-invalid provisioning stops instead of registering an incomplete pair.
-The independent commands require the selected checkouts to be ready.
+plugin entries and unspecified option keys. It migrates the previous SSOT
+Herdr checkout reference without deleting the checkout. Explicit SSOT
+options win. Duplicate or alternative unmanaged references, invalid JSON
+and symlinked paths are refused. `enabled: false` removes only the selected
+entries and previous SSOT Herdr checkout reference; absent selection is a
+no-op. Other old versions or relocated checkouts require explicit
+reconciliation. The canonical `make sync` / `make setup` Host APM step
+validates before staging and reconciles after successful APM deployment.
+Hosts without either provisioned source and without managed entries skip;
+partial or invalid provisioning fails closed. The independent check/sync
+commands require both selected packages to be ready.
 
 The default Compact options are comfortable, metrics, adaptive status,
 adaptive Composer and semantic colors. Restart the affected TUI to load

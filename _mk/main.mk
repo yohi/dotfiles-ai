@@ -8,7 +8,7 @@
         secrets status clean configure-git-ignore doctor \
         setup-impl update-impl sync-impl update-lock-impl \
         install-apm-impl install-opencode-impl update-apm-impl update-opencode-impl \
-        sync-preflight sync-apm-stage sync-profiles sync-host-tui check-host-tui
+        sync-preflight sync-apm-stage sync-profiles install-host-tui sync-host-tui check-host-tui
 
 # --- Standard Entry Points (V3) ---
 all: setup ## [完全セットアップ] bootstrap、固定版インストール、SSOT 同期を一括実行する
@@ -58,6 +58,9 @@ sync-impl: sync-preflight
 		V3_SYNC_ANTIGRAVITY="$${V3_SYNC_ANTIGRAVITY:-0}"; } && \
 	touch "$(REPO_ROOT)/.last_sync" && \
 	echo "✅ sync: SSOT からの同期が完了しました"
+
+install-host-tui: ## [Host V2] Herdr の公開固定版を検証して導入する
+	@.venv/bin/python -B host/opencode2/sync_tui.py --install
 
 check-host-tui: ## [Host V2] Native TUI Plugin の設定・ローカル成果物を確認する
 	@.venv/bin/python -B host/opencode2/sync_tui.py --check

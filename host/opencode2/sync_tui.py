@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
+import subprocess
 import sys
 import tempfile
+from urllib.request import urlopen
 
 from path_safety import check_chain, validate_host_paths
 
@@ -18,8 +22,11 @@ from v3_apply_lock import apply_lock
 
 SECTION = "x-host-v2-tui-plugins"
 CONFIG = ".config/opencode-v2/opencode/cli.json"
-# The published Herdr 2.0.0 lacks this entry; use the built local checkout.
-# Compact is private and its TUI export is source-only.
+# Herdr uses the published release; Compact is private and source-only.
+HERDR = "herdr-opencode-child-panes"
+LEGACY_HERDR = "program/private/herdr-opencode-child-panes"
+RELEASE_ROOT = ".local/share/opencode-v2/tui-plugins"
+MAX_RELEASE_BYTES = 4 * 1024 * 1024
 ENTRIES = {
     "herdr-opencode-child-panes": "./dist/tui.js",
     "opencode-tui-compact": "./tui.tsx",
@@ -44,6 +51,25 @@ def read_object(path: Path) -> dict:
     return value
 
 
+def release_pin(manifest: dict) -> dict:
+    spec = manifest[SECTION]["plugins"][HERDR].get("release")
+    if (not isinstance(spec, dict) or set(spec) != {"version", "sha256"}
+            or not isinstance(spec["version"], str)
+            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", spec["version"])
+            or not isinstance(spec["sha256"], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", spec["sha256"])):
+        raise RuntimeError("invalid Herdr release pin")
+    return spec
+
+
+def release_prefix(home: Path, pin: dict) -> Path:
+    return check_chain(home, f"{RELEASE_ROOT}/{HERDR}-{pin['version']}")
+
+
+def release_package(prefix: Path) -> Path:
+    return prefix / "node_modules" / "@yohi" / HERDR
+
+
 def selection(manifest: dict, home: Path) -> tuple[bool, dict] | None:
     if SECTION not in manifest:
         return None
@@ -56,38 +82,43 @@ def selection(manifest: dict, home: Path) -> tuple[bool, dict] | None:
     desired = {}
     for name in ENTRIES:
         spec = config["plugins"][name]
-        if not isinstance(spec, dict) or set(spec) != {"checkout", "options"}:
-            raise RuntimeError(f"invalid Host TUI declaration: {name}")
-        relative = spec["checkout"]
-        if (not isinstance(relative, str) or not relative
-                or any(part in ("", ".", "..") for part in relative.split("/"))
-                or Path(relative).is_absolute() or "\\" in relative
-                or any(ord(ch) < 32 for ch in relative)
+        source_key = "release" if name == HERDR else "checkout"
+        if (not isinstance(spec, dict) or set(spec) != {source_key, "options"}
                 or not isinstance(spec["options"], dict)
                 or any(not isinstance(key, str) for key in spec["options"])):
-            raise RuntimeError(f"invalid Host TUI checkout/options: {name}")
-        # JSON serialization is checked before touching the destination.
+            raise RuntimeError(f"invalid Host TUI declaration: {name}")
         json.dumps(spec["options"], allow_nan=False)
-        root = check_chain(home, relative)
-        if root.name != name:
-            raise RuntimeError(f"checkout directory must be named {name}")
+        if name == HERDR:
+            root = release_package(release_prefix(home, release_pin(manifest)))
+            check_chain(home, str(root.relative_to(home)))
+        else:
+            relative = spec["checkout"]
+            if (not isinstance(relative, str) or not relative
+                    or any(part in ("", ".", "..") for part in relative.split("/"))
+                    or Path(relative).is_absolute() or "\\" in relative
+                    or any(ord(ch) < 32 for ch in relative)):
+                raise RuntimeError(f"invalid Host TUI checkout: {name}")
+            root = check_chain(home, relative)
+            if root.name != name:
+                raise RuntimeError(f"checkout directory must be named {name}")
         desired[name] = {"package": str(root), "options": spec["options"]}
     return config["enabled"], desired
 
 
-def check_source(home: Path, name: str, root: Path) -> None:
+def check_source(home: Path, name: str, root: Path, version: str | None = None) -> None:
     relative = root.relative_to(home)
     if not root.is_dir():
-        raise RuntimeError(f"local Host TUI checkout missing: {name}")
+        raise RuntimeError(f"local Host TUI package or checkout missing: {name}")
     package = read_object(check_chain(home, str(relative / "package.json")))
     exports = package.get("exports")
     entry = exports.get("./tui") if isinstance(exports, dict) else None
     if isinstance(entry, dict):
         entry = entry.get("default")
-    if package.get("name") != f"@yohi/{name}" or entry != ENTRIES[name]:
-        raise RuntimeError(f"unexpected local package or missing native TUI export: {name}")
+    if (package.get("name") != f"@yohi/{name}" or entry != ENTRIES[name]
+            or (version is not None and package.get("version") != version)):
+        raise RuntimeError(f"unexpected local package, version or native TUI export: {name}")
     required = [ENTRIES[name]]
-    if name == "herdr-opencode-child-panes":
+    if name == HERDR:
         required.append("./dist/passive-launcher.js")
     for item in required:
         target = check_chain(home, str(relative / item))
@@ -95,18 +126,75 @@ def check_source(home: Path, name: str, root: Path) -> None:
             raise RuntimeError(f"local Host TUI artifact missing: {name}/{item}")
 
 
-def merge_plugins(current: dict, enabled: bool, desired: dict) -> dict:
-    """Manage only the exact declared checkout paths, preserving other entries."""
+def check_release(home: Path, prefix: Path, pin: dict) -> None:
+    archive = check_chain(home, str((prefix / "release.tgz").relative_to(home)))
+    if (not archive.is_file() or archive.stat().st_size > MAX_RELEASE_BYTES
+            or hashlib.sha256(archive.read_bytes()).hexdigest() != pin["sha256"]):
+        raise RuntimeError("Herdr release archive missing or SHA-256 mismatch")
+    check_source(home, HERDR, release_package(prefix), pin["version"])
+
+
+def load_manifest() -> dict:
+    contract = runpy.run_path(str(REPO / "_scripts/generate-config.py"))
+    return contract["load_manifest"](REPO / "apm.yml")
+
+
+def install_release(home: Path, manifest: dict | None = None) -> str:
+    """Explicit acquisition only; never run npm from check/sync."""
+    validate_host_paths(home)
+    if manifest is None:
+        manifest = load_manifest()
+    selected = selection(manifest, home)
+    if selected is None or not selected[0]:
+        return "SKIPPED: Host TUI selection absent or disabled"
+    pin = release_pin(manifest)
+    prefix = release_prefix(home, pin)
+    if prefix.exists():
+        check_release(home, prefix, pin)
+        return "UNCHANGED: Herdr release already provisioned"
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    version = pin["version"]
+    url = (f"https://github.com/yohi/{HERDR}/releases/download/v{version}/"
+           f"yohi-{HERDR}-{version}.tgz")
+    with tempfile.TemporaryDirectory(prefix=".herdr-stage-", dir=prefix.parent) as tmp:
+        stage = Path(tmp)
+        archive = stage / "release.tgz"
+        with urlopen(url, timeout=60) as response:
+            data = response.read(MAX_RELEASE_BYTES + 1)
+        if len(data) > MAX_RELEASE_BYTES or hashlib.sha256(data).hexdigest() != pin["sha256"]:
+            raise RuntimeError("downloaded Herdr release SHA-256 mismatch")
+        archive.write_bytes(data)
+        (stage / "package.json").write_text('{"private":true}\n', encoding="utf-8")
+        try:
+            subprocess.run(
+                ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund",
+                 "--save-exact", "--", "./release.tgz"],
+                cwd=stage, check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError("Herdr release npm install failed") from exc
+        check_release(home, stage, pin)
+        if release_prefix(home, pin).exists():
+            raise RuntimeError("Herdr release prefix appeared during install")
+        stage.rename(prefix)
+    return f"INSTALLED: Herdr release {version}"
+
+
+def merge_plugins(current: dict, enabled: bool, desired: dict, home: Path) -> dict:
+    """Manage exact selected paths and the prior SSOT Herdr checkout only."""
     plugins = current.get("plugins", [])
     if not isinstance(plugins, list):
         raise RuntimeError("Host TUI plugins must be an array")
     by_path = {item["package"]: item for item in desired.values()}
+    legacy = str(home / LEGACY_HERDR)
     seen = set()
     result = []
     for item in plugins:
         package = item if isinstance(item, str) else item.get("package") if isinstance(item, dict) else None
         if not isinstance(package, str) or not package:
             raise RuntimeError("invalid Host TUI plugin declaration")
+        if package == legacy:
+            package = desired[HERDR]["package"]
         if package not in by_path:
             # Refuse obvious alternative registrations of these packages, rather
             # than silently loading them twice or replacing an unmanaged entry.
@@ -138,24 +226,28 @@ def sync(home: Path, *, write: bool = False, optional: bool = False,
          manifest: dict | None = None) -> str:
     validate_host_paths(home)
     if manifest is None:
-        contract = runpy.run_path(str(REPO / "_scripts/generate-config.py"))
-        manifest = contract["load_manifest"](REPO / "apm.yml")
+        manifest = load_manifest()
     selected = selection(manifest, home)
     if selected is None:
         return "SKIPPED: Host TUI selection absent"
     enabled, desired = selected
     path = check_chain(home, CONFIG)
     current = read_object(path) if path.exists() else {}
-    merged = merge_plugins(current, enabled, desired)
+    merged = merge_plugins(current, enabled, desired, home)
     if enabled:
-        roots = {name: Path(item["package"]) for name, item in desired.items()}
-        if optional and all(not root.exists() for root in roots.values()):
+        pin = release_pin(manifest)
+        prefix = release_prefix(home, pin)
+        compact = Path(desired["opencode-tui-compact"]["package"])
+        if optional and not prefix.exists() and not compact.exists():
             existing = current.get("plugins", [])
+            managed = {item["package"] for item in desired.values()} | {str(home / LEGACY_HERDR)}
             if not any((item if isinstance(item, str) else item.get("package"))
-                       in {str(root) for root in roots.values()} for item in existing):
-                return "SKIPPED: local Host TUI checkouts not provisioned"
-        for name, root in roots.items():
-            check_source(home, name, root)
+                       in managed for item in existing):
+                return "SKIPPED: Host TUI packages not provisioned"
+        if not prefix.exists():
+            raise RuntimeError("Herdr release missing; run make install-host-tui")
+        check_release(home, prefix, pin)
+        check_source(home, "opencode-tui-compact", compact)
     if merged == current:
         return "UNCHANGED: Host TUI cli.json"
     if not write:
@@ -186,6 +278,7 @@ def main() -> int:
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--check", action="store_true")
     actions.add_argument("--apply", action="store_true")
+    actions.add_argument("--install", action="store_true")
     args = parser.parse_args()
     home = Path(os.environ.get("HOME", ""))
     validate_host_paths(home)
@@ -193,7 +286,7 @@ def main() -> int:
         print(sync(home))
     else:
         with apply_lock(home):
-            print(sync(home, write=True))
+            print(install_release(home) if args.install else sync(home, write=True))
     return 0
 
 
