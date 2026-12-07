@@ -102,15 +102,16 @@ skills:
 # --------------------------------------------------------------------------
 executables:
   allow:
-    obra/superpowers#v6.4.2:
+    obra/superpowers#v7.0.2:
       hooks:
-        hooks/hooks.json: "sha256:b4c57e20f6fc2d58f9d00e03c7e5aa62b8849293f1117e059b04a58ed790b7d1"
+        hooks/hooks.json: "sha256:445b8e860bf0c10a497a6a4f72467b1ba6d25b0718208b145b47693ad063fe65"
 
 # APM Standard Dependencies
 dependencies:
   # Skills
   apm:
-    - obra/superpowers#v6.4.2
+    # Keep the OpenCode native plugin ref below on this same release.
+    - obra/superpowers#v7.0.2
     - anthropics/skills
     - coderabbitai/skills
     - greptileai/skills//check-pr
@@ -319,6 +320,8 @@ shell: bash
 snapshot: true
 
 plugin:
+  # Native bootstrap/skill registration required by the upstream OpenCode integration.
+  # Keep this ref aligned with dependencies.apm; APM 0.39.1 rejects YAML aliases.
   - "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2"
   # - "@yohi/sibyl/server@1.0.0"
   - "file://{env:HOME}/program/private/sibyl/dist/server.js"
