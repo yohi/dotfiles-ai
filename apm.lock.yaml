@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-12-07T13:30:36.065364+00:00'
+generated_at: '2026-12-07T13:39:49.268283+00:00'
 apm_version: 0.39.4
 manifest_targets:
 - codex
@@ -9127,6 +9127,15 @@ deployments:
   content_hash: sha256:fc6af5d0b826b564feb2d2b81ca6bd30747d7c02d1dc423e7a345ba7d1581a44
 - kind: uri
   target: mcp
+  value: skillport
+  runtime: codex
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:9cd65da3d3744c6f29a4a3d4076599150f6b0b4c36cf227e75e8203d10e8d4a3
+- kind: uri
+  target: mcp
   value: aws-mcp
   runtime: opencode
   scope: project
@@ -9232,7 +9241,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:6021c0bd0e2eeb33578783372211cb34c836bf41332ab8e22c5897d0c504d1d2
+  content_hash: sha256:4b1801435a218693e9975556f908f15546912effc97dd7a078d6c944fb89cd4a
 - kind: project-relative
   target: opencode
   value: .opencode/agents/code-reviewer.md
@@ -9421,8 +9430,6 @@ mcp_configs:
   skillport:
     name: skillport
     transport: stdio
-    env:
-      SKILLPORT_SKILLS_DIR: ${env:SKILLPORT_SKILLS_DIR:-.agents/skills}
     args:
     - skillport-mcp
     registry: false
@@ -9443,6 +9450,7 @@ mcp_target_servers:
   - io.github.SonarSource/sonarqube-mcp-server
   - nexus
   - semgrep
+  - skillport
   opencode:
   - aws-mcp
   - cf-mcp-portal
