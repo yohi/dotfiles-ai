@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import hashlib
 import os
 from pathlib import Path
 import runpy
@@ -138,9 +137,8 @@ class APMHostV2Tests(unittest.TestCase):
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
-        self.assertEqual(state['plugins_sha256'], hashlib.sha256(json.dumps(
-            expected, sort_keys=True, separators=(',', ':')
-        ).encode()).hexdigest())
+        self.assertNotIn('plugins_sha256', state)
+        self.assertNotIn('mcp_sha256', state)
 
     def test_projected_host_v2_plugins_follow_allowlist_and_apm_specs(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
@@ -284,16 +282,15 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertIn('unmanaged', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
 
-    def test_modified_apm_plugins_are_rejected(self):
+    def test_modified_apm_plugins_are_replaced_from_ssot(self):
         self.assertEqual(self.run_cli('--apply').returncode, 0)
         obj = json.loads(self.config.read_text())
+        expected = list(obj['plugins'])
         obj['plugins'].append('manual-plugin')
         self.config.write_text(json.dumps(obj))
-        before = self.config.read_bytes()
         result = self.run_cli('--apply')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('changed', result.stderr)
-        self.assertEqual(self.config.read_bytes(), before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
     def test_legacy_receipt_with_empty_plugins_can_be_upgraded(self):
         self.assertEqual(self.run_cli('--apply').returncode, 0)
@@ -302,7 +299,8 @@ class APMHostV2Tests(unittest.TestCase):
         self.config.write_text(json.dumps(obj))
         state_file = self.config.parent / 'apm-host-sync-state.json'
         state = json.loads(state_file.read_text())
-        state.pop('plugins_sha256', None)
+        state['mcp_sha256'] = '0' * 64
+        state['plugins_sha256'] = '1' * 64
         state_file.write_text(json.dumps(state))
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -374,12 +372,6 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         obj['mcp']['servers']['example']['disabled'] = False
         self.config.write_text(json.dumps(obj))
-        state_path = self.config.parent / 'apm-host-sync-state.json'
-        state = json.loads(state_path.read_text())
-        state['mcp_sha256'] = hashlib.sha256(json.dumps(
-            obj['mcp']['servers'], sort_keys=True, separators=(',', ':')
-        ).encode()).hexdigest()
-        state_path.write_text(json.dumps(state))
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         updated = json.loads(self.config.read_text())
@@ -387,15 +379,19 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertTrue(updated['mcp']['servers']['codegraph']['disabled'])
         self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
 
-    def test_modified_mcp_is_rejected(self):
-        self.assertEqual(self.run_cli('--apply').returncode,0)
+    def test_modified_managed_mcp_is_regenerated(self):
+        self.assertEqual(self.run_cli('--apply').returncode, 0)
         obj = json.loads(self.config.read_text())
+        expected = obj['mcp']['servers']['example']['url']
+        obj['mcp']['servers']['example']['url'] = 'https://modified.invalid/mcp'
         obj['mcp']['servers']['example']['disabled'] = False
         self.config.write_text(json.dumps(obj))
-        result=self.run_cli('--apply')
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn('changed',result.stderr)
-        self.assertEqual(self.global_v1.read_text(),'sentinel-v1')
+        result = self.run_cli('--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        entry = json.loads(self.config.read_text())['mcp']['servers']['example']
+        self.assertEqual(entry['url'], expected)
+        self.assertFalse(entry['disabled'])
+        self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
 
     def test_unmanaged_adapter_is_rejected(self):
         dest=self.config.parent/'skills'
@@ -413,20 +409,16 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(servers[0]['args'], ['serve', '--mcp'])
         self.assertNotIn('cwd', servers[0])
 
-    def test_refresh_codegraph_updates_only_command_and_receipt(self):
+    def test_refresh_codegraph_updates_only_command(self):
         self.assertEqual(self.run_cli('--apply').returncode, 0)
         original = json.loads(self.config.read_text())
         state_file = self.config.parent / 'apm-host-sync-state.json'
         old_state = json.loads(state_file.read_text())
-        # Simulate manually enabled MCPs recorded through manage_mcp.py.
+        # Ordinary user enablement does not require a receipt update.
         original['mcp']['servers']['codegraph']['disabled'] = False
         original['mcp']['servers']['example']['disabled'] = True
         original['model'] = 'openai/gpt-6-luna'
         self.config.write_text(json.dumps(original))
-        old_state['mcp_sha256'] = hashlib.sha256(json.dumps(
-            original['mcp']['servers'], sort_keys=True, separators=(',', ':')
-        ).encode()).hexdigest()
-        state_file.write_text(json.dumps(old_state))
         result = self.run_cli('--refresh-codegraph', env={
             **self.env, 'HOST_V2_APM_BIN': '/not/installed/apm'
         })
@@ -442,20 +434,19 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
         state = json.loads(state_file.read_text())
         self.assertEqual(state['snapshot'], old_state['snapshot'])
-        self.assertEqual(state['mcp_sha256'], hashlib.sha256(json.dumps(
-            changed['mcp']['servers'], sort_keys=True, separators=(',', ':')
-        ).encode()).hexdigest())
+        self.assertEqual(state, old_state)
+        self.assertNotIn('mcp_sha256', state)
         self.assertEqual(self.run_cli('--refresh-codegraph').returncode, 0)
 
     def test_refresh_codegraph_rejects_unowned_config_without_write(self):
         self.assertEqual(self.run_cli('--apply').returncode, 0)
         obj = json.loads(self.config.read_text())
-        obj['mcp']['servers']['codegraph']['disabled'] = False
+        obj['mcp']['servers']['unowned'] = {'type': 'remote', 'disabled': True}
         self.config.write_text(json.dumps(obj))
         before = self.config.read_bytes()
         result = self.run_cli('--refresh-codegraph')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('changed', result.stderr)
+        self.assertIn('ownership mismatch', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
 
     def test_refresh_codegraph_rejects_unknown_command_without_write(self):
@@ -463,12 +454,6 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         obj['mcp']['servers']['codegraph']['command'] = ['other-tool', 'serve', '--mcp']
         self.config.write_text(json.dumps(obj))
-        state_file = self.config.parent / 'apm-host-sync-state.json'
-        state = json.loads(state_file.read_text())
-        state['mcp_sha256'] = hashlib.sha256(json.dumps(
-            obj['mcp']['servers'], sort_keys=True, separators=(',', ':')
-        ).encode()).hexdigest()
-        state_file.write_text(json.dumps(state))
         before = self.config.read_bytes()
         result = self.run_cli('--refresh-codegraph')
         self.assertNotEqual(result.returncode, 0)
@@ -529,17 +514,24 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertIn('unmanaged',result.stderr)
         self.assertEqual(self.config.read_bytes(),before)
 
-    def test_check_rejects_receipt_hash_mismatch(self):
-        self.assertEqual(self.run_cli('--apply').returncode,0)
-        state_file=self.config.parent/'apm-host-sync-state.json'
-        state=json.loads(state_file.read_text())
-        state['mcp_sha256']='0'*64
+    def test_legacy_hashes_are_ignored_and_removed_on_apply(self):
+        self.assertEqual(self.run_cli('--apply').returncode, 0)
+        state_file = self.config.parent / 'apm-host-sync-state.json'
+        state = json.loads(state_file.read_text())
+        state['mcp_sha256'] = '0' * 64
+        state['plugins_sha256'] = '1' * 64
         state_file.write_text(json.dumps(state))
-        before=self.config.read_bytes()
-        result=self.run_cli('--check')
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn('changed',result.stderr)
-        self.assertEqual(self.config.read_bytes(),before)
+        before = self.config.read_bytes()
+        before_state = state_file.read_bytes()
+        result = self.run_cli('--check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertEqual(state_file.read_bytes(), before_state)
+        result = self.run_cli('--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        migrated = json.loads(state_file.read_text())
+        self.assertNotIn('mcp_sha256', migrated)
+        self.assertNotIn('plugins_sha256', migrated)
 
     def test_check_rejects_unmanaged_adapter_without_writing(self):
         destination=self.config.parent/'skills'
@@ -609,14 +601,11 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertTrue(obj['model'])
         self.assertIsInstance(obj['providers'], dict)
         self.assertIsInstance(obj['policies'], list)
-        fingerprint = hashlib.sha256(json.dumps(
-            {k: obj[k] for k in ('model', 'providers', 'policies')},
-            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         model_state = json.loads(
             (self.config.parent / 'model-host-sync-state.json').read_text())
         self.assertEqual(
             model_state,
-            {'source': 'apm.yml:opencode_v2', 'managed_sha256': fingerprint},
+            {'source': 'apm.yml:opencode_v2'},
         )
         # A repeat apply keeps both receipts valid and stays idempotent.
         self.assertEqual(self.run_cli('--apply').returncode, 0)

@@ -75,13 +75,16 @@ opencode2 mcp list
   `~/.config/opencode-v2/opencode/`. Existing unrelated files/links cause
   a stop rather than being overwritten.
 - The APM-generated `opencode.json` must contain native V2
-  `mcp.servers`. Every imported server has `disabled: true`, even
-  if APM enables it in its generated output. No MCP process is launched
-  during the sync. Inspect each server and its credential/permission scope
-  before any separate manual enablement.
-- The private `opencode.json` preserves other keys, including authentication
-  and provider settings. Subsequent syncs refuse to overwrite MCP settings
-  manually changed since the previous sync.
+  `mcp.servers`. New servers start disabled; existing server enablement
+  is preserved except for the SSOT forced-disabled policy. No MCP process
+  is launched during the sync. Inspect new servers before enabling them.
+- Explicit `make sync` regenerates managed MCP definitions, plugins, models,
+  providers and policies from SSOT, preserving unrelated configuration keys.
+  Make persistent changes to these managed definitions in `apm.yml`.
+  Live configuration hashes are no longer checked or recorded.
+  Existing receipts with legacy hash fields are accepted and rewritten without
+  those fields on successful sync. Snapshot provenance, adapter ownership,
+  unmanaged initial configuration checks and path safety remain enforced.
 - Failures in APM installation, compilation or validation stop before the
   V2 active settings are applied. The snapshot stage is discarded on failure;
   no rollback, cleanup or removal of prior snapshots is automatic.
@@ -95,8 +98,8 @@ opencode2 mcp list
   `uv run --no-project --with PyYAML python host/opencode2/sync_apm.py --refresh-codegraph`.
   It validates APM ownership, updates only CodeGraph's native command,
   preserves all current MCP enabled/disabled flags and the other Host V2
-  settings, and refreshes the APM receipt. Do not rerun full `--apply` just
-  to repair CodeGraph: a full APM sync may replace MCP enablement choices.
+  settings, without rewriting the APM receipt. A full sync also regenerates
+  other SSOT-managed settings; use the targeted command for CodeGraph alone.
 - APM v0.39.1 real dependency-resolution and Host V2 live MCP/skill
   recognition have not been verified by the offline mock tests. Treat the
   first `--apply` as live acceptance. The actual APM manifest may require
@@ -175,9 +178,10 @@ selecting a paid model.
 
 Existing `mcp.servers`, skills, commands and instructions are preserved.
 `sync_models.py` manages only `model`, `providers`, and `policies` and records
-a digest in `model-host-sync-state.json`. It supports upgrading a previously
-synchronized two-provider Host V2 configuration, while refusing to overwrite
-subsequent manual changes to managed fields. `--check` performs no writes;
+a source marker in `model-host-sync-state.json`, without a content digest.
+For an already managed configuration, explicit sync replaces those fields
+with SSOT values, even after manual edits. Unrelated settings are retained.
+`--check` performs no writes;
 `--apply` does not make inference calls, authenticate, or modify V1, Sandbox,
 or the source `apm.yml`.
 

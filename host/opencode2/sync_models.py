@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib.util
 import json
 import os
@@ -48,8 +47,11 @@ def stop(message: str) -> NoReturn:
     raise RuntimeError(message)
 
 
-def fingerprint(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+def validate_model_receipt(prior: dict) -> None:
+    """Accept the legacy digest field, but validate ownership by source only."""
+    if (set(prior) - {"source", "managed_sha256"}
+            or prior.get("source") != "apm.yml:opencode_v2"):
+        stop("Host V2 model ownership receipt is invalid")
 
 
 def json_file(path: Path, *, root: Path) -> dict:
@@ -321,8 +323,8 @@ def preflight(home: Path, expected: dict) -> tuple[dict, Path, Path]:
     if prior is None:
         if existing and existing != expected:
             stop("unmanaged V2 model/provider/policy settings already exist; refusing overwrite")
-    elif fingerprint(existing) != prior.get("managed_sha256"):
-        stop("Host V2 model/provider/policy settings changed after last sync; refusing overwrite")
+    else:
+        validate_model_receipt(prior)
     return current, config_path, state_path
 
 
@@ -363,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Host V2 model={expected['model']}; providers={len(expected['providers'])}; "
               f"custom models={len(expected['providers'][CUSTOM]['models'])}")
         updated = {**current, **expected}
-        state = {"source": "apm.yml:opencode_v2", "managed_sha256": fingerprint(expected)}
+        state = {"source": "apm.yml:opencode_v2"}
         atomic_json(config_path, updated)
         atomic_json(state_path, state)
         print("Host V2 provider/model parity configured. Separate authentication is required for each provider; no credentials were copied.")

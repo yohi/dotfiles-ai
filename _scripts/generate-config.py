@@ -440,10 +440,6 @@ def _validate_model_receipt(prior: dict) -> None:
         raise ConfigContractError("Host V2 model ownership receipt contains unsupported fields")
     if prior.get("source") != "apm.yml:opencode_v2":
         raise ConfigContractError("Host V2 model ownership receipt source is invalid")
-    managed = prior.get("managed_sha256")
-    if (not isinstance(managed, str)
-            or re.fullmatch(r"[0-9a-f]{64}", managed) is None):
-        raise ConfigContractError("Host V2 model ownership receipt hash is invalid")
 
 
 def _x_opencode_sections(manifest: dict) -> dict:
@@ -658,11 +654,12 @@ def merge_host_config(
 ) -> dict:
     """Merge the rendered selection into the live config (design §4.1 rules).
 
-    - model/providers/policies: owned by the model receipt; an existing
-      receipt must cover the live slice, otherwise fresh adoption is allowed
-      only when the slice is empty or already identical to the render.
-    - MCP/plugins: owned by the APM receipt (sync_apm field rules are reused);
+    - model/providers/policies: regenerated from SSOT for managed configs;
+      without a source receipt, adoption is allowed only when the slice is
+      empty or already identical to the render.
+    - MCP/plugins: regenerated from the staged SSOT for managed configs;
       without a receipt, existing entries are unmanaged and stop the merge.
+      Legacy content hashes are ignored; receipt provenance remains checked.
     - disabled: previous explicit flags are preserved (missing -> True), new
       servers start disabled, and any forced_disabled_mcp entry from the SSOT
       hold is always disabled — the hold beats the owner selection.
@@ -673,7 +670,6 @@ def merge_host_config(
         raise ConfigContractError("rendered config must be a mapping")
     if not isinstance(staged_servers, dict):
         raise ConfigContractError("staged MCP servers must be a mapping")
-    models = _load_sync_models()
     apm = _load_sync_apm()
 
     for key in ("model", "providers", "policies"):
@@ -683,10 +679,6 @@ def merge_host_config(
     managed = {key: current[key] for key in _MANAGED_MODEL_KEYS if key in current}
     if prior_model is not None:
         _validate_model_receipt(prior_model)
-        if models.fingerprint(managed) != prior_model["managed_sha256"]:
-            raise ConfigContractError(
-                "Host V2 model/provider/policy settings changed after last sync; "
-                "refusing overwrite")
     else:
         expected_managed = {key: rendered[key] for key in _MANAGED_MODEL_KEYS}
         if managed and managed != expected_managed:
@@ -705,10 +697,9 @@ def merge_host_config(
             not isinstance(item, str) for item in live_plugins):
         raise ConfigContractError("V2 plugins configuration is not a list of strings")
     if prior_apm is not None:
-        # Mirror sync_apm's receipt field rules; hash/snapshot identity with
-        # the filesystem is checked by the CLI preflight, not here.
+        # Validate provenance here; snapshot paths are checked by CLI preflight.
         try:
-            apm._validate_receipt_fields(prior_apm, live_servers, live_plugins)
+            apm._validate_receipt_fields(prior_apm)
         except RuntimeError as exc:
             raise ConfigContractError(str(exc)) from exc
     elif live_servers:
@@ -919,7 +910,7 @@ def _host_preflight(
     )
     if prior_apm is not None:
         try:
-            apm.validate_receipt(home, prior_apm, servers, plugins)
+            apm.validate_receipt(home, prior_apm, servers)
         except RuntimeError as exc:
             raise ConfigContractError(str(exc)) from exc
     elif servers:
@@ -955,17 +946,12 @@ def _host_preflight(
 def _host_check_coherence(
     current: dict, prior_model: dict | None, rendered: dict,
 ) -> None:
-    models = _load_sync_models()
     expected_managed = {key: rendered[key] for key in _MANAGED_MODEL_KEYS}
     existing = {
         key: current[key] for key in _MANAGED_MODEL_KEYS if key in current
     }
     if prior_model is not None:
         _validate_model_receipt(prior_model)
-        if models.fingerprint(existing) != prior_model["managed_sha256"]:
-            raise ConfigContractError(
-                "Host V2 model/provider/policy settings changed after last sync; "
-                "refusing overwrite")
     elif existing and existing != expected_managed:
         raise ConfigContractError(
             "unmanaged V2 model/provider/policy settings already exist; "
@@ -1102,20 +1088,14 @@ def _host_apply(args: argparse.Namespace) -> None:
 
     servers = merged["mcp"]["servers"]
     plugins = list(rendered["plugins"])
-    model_state = {
-        "source": "apm.yml:opencode_v2",
-        "managed_sha256": models.fingerprint(
-            {key: merged[key] for key in _MANAGED_MODEL_KEYS}),
-    }
+    model_state = {"source": "apm.yml:opencode_v2"}
     apm_state = {
         "snapshot": str(snapshot),
-        "mcp_sha256": apm.json_hash(servers),
-        "plugins_sha256": apm.json_hash(plugins),
         "apm_version": apm_version_value,
         "source": apm.APM_SOURCE_FILE,
     }
-    # The files are individually atomic; a failure between writes leaves a
-    # mismatched receipt that blocks later applies until reviewed (§4.4).
+    # Individual writes are atomic. Snapshot/adapter provenance checks still
+    # protect against an interrupted promotion; no config digest is required.
     models.atomic_json(state["config_path"], merged)
     models.atomic_json(state["model_state_path"], model_state)
     models.atomic_json(state["state_path"], apm_state)

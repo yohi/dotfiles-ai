@@ -59,10 +59,6 @@ def stop(message: str) -> NoReturn:
     raise RuntimeError(message)
 
 
-def json_hash(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-
-
 def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     if "x-host-v2-plugins" not in source:
         return None
@@ -513,9 +509,8 @@ def destination_ok(dest: Path, prior: dict | None, name: str) -> None:
         stop(f"changed adapter; refusing replacement: {dest}")
 
 
-def _validate_receipt_fields(
-    prior: dict, servers: dict, plugins: list[str],
-) -> None:
+def _validate_receipt_fields(prior: dict) -> None:
+    """Validate provenance; accept legacy hash fields without consulting them."""
     allowed_fields = {
         "snapshot", "mcp_sha256", "plugins_sha256", "apm_version", "source",
     }
@@ -527,19 +522,7 @@ def _validate_receipt_fields(
     if (not isinstance(version, list) or len(version) != 3
             or any(type(part) is not int or part < 0 for part in version)):
         stop("APM ownership receipt version is invalid")
-    mcp_hash = prior.get("mcp_sha256")
-    plugin_hash = prior.get("plugins_sha256")
-    if not isinstance(mcp_hash, str) or re.fullmatch(r"[0-9a-f]{64}", mcp_hash) is None:
-        stop("APM MCP ownership receipt hash is invalid")
-    if json_hash(servers) != mcp_hash:
-        stop("V2 MCP entries changed since last APM sync; refusing overwrite")
-    if plugin_hash is None:
-        if plugins:
-            stop("unmanaged V2 plugin entries exist; refusing overwrite")
-    elif (not isinstance(plugin_hash, str)
-          or re.fullmatch(r"[0-9a-f]{64}", plugin_hash) is None
-          or json_hash(plugins) != plugin_hash):
-        stop("V2 plugins changed since last APM sync; refusing overwrite")
+
 
 def _validate_receipt_snapshot(home: Path, prior: dict, servers: dict) -> None:
     snapshot_text = prior.get("snapshot")
@@ -566,9 +549,9 @@ def _validate_receipt_snapshot(home: Path, prior: dict, servers: dict) -> None:
 
 
 def validate_receipt(
-    home: Path, prior: dict, servers: dict, plugins: list[str],
+    home: Path, prior: dict, servers: dict,
 ) -> None:
-    _validate_receipt_fields(prior, servers, plugins)
+    _validate_receipt_fields(prior)
     _validate_receipt_snapshot(home, prior, servers)
 
 
@@ -612,7 +595,7 @@ def preflight(
         else None
     )
     if prior is not None:
-        validate_receipt(home, prior, servers, plugins)
+        validate_receipt(home, prior, servers)
     elif servers:
         stop("unmanaged V2 MCP entries exist; refusing overwrite")
     elif plugins:
@@ -649,23 +632,7 @@ def refresh_codegraph_mcp(home: Path) -> None:
     if not isinstance(mcp, dict) or not isinstance(mcp.get("servers"), dict):
         stop("Host V2 has no mcp.servers")
     servers = mcp["servers"]
-    if state.get("source") != APM_SOURCE_FILE or json_hash(servers) != state.get("mcp_sha256"):
-        stop("APM-managed MCP state changed; refusing overwrite")
-    snapshot_text = state.get("snapshot")
-    root = home / APM_SNAPSHOT_DIR
-    if not isinstance(snapshot_text, str) or not snapshot_text:
-        stop("APM snapshot identity is missing")
-    snapshot = Path(snapshot_text)
-    if (not snapshot.is_absolute() or snapshot.is_symlink()
-            or snapshot.parent != root or not snapshot.name.startswith("snapshot-")
-            or not snapshot.is_dir()):
-        stop(APM_SNAPSHOT_ERROR)
-    staged = read_object(snapshot / OPENCODE_JSON_FILE, root=root)
-    staged_mcp = staged.get("mcp")
-    if (not isinstance(staged_mcp, dict)
-            or not isinstance(staged_mcp.get("servers"), dict)
-            or set(staged_mcp["servers"]) != set(servers)):
-        stop("APM snapshot MCP ownership mismatch")
+    validate_receipt(home, state, servers)
     existing = servers.get("codegraph")
     if not isinstance(existing, dict) or existing.get("type") != "local":
         stop("CodeGraph is not an APM-managed local MCP")
@@ -694,27 +661,24 @@ def refresh_codegraph_mcp(home: Path) -> None:
         return
     newer = dict(servers)
     newer["codegraph"] = updated
-    # Check for concurrent edits before replacing either owned state file.
+    # Check for concurrent edits before replacing the live config.
     if (read_object(config_path, root=private) != config
             or read_object(state_path, root=private) != state):
         stop("Host V2 configuration changed during CodeGraph update")
     config["mcp"] = {**mcp, "servers": newer}
-    new_state = {**state, "mcp_sha256": json_hash(newer)}
-    # The files are individually atomic; a failure between the two writes
-    # leaves a mismatched receipt and blocks later APM-managed changes.
-    for target, data in ((config_path, config), (state_path, new_state)):
-        fd, tmp = tempfile.mkstemp(prefix=".codegraph-sync-", dir=private)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(data, stream, indent=2, ensure_ascii=False)
-                stream.write("\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, target)
-        finally:
-            if os.path.lexists(tmp):
-                os.unlink(tmp)
+    # A command refresh does not alter snapshot ownership or need a receipt write.
+    fd, tmp = tempfile.mkstemp(prefix=".codegraph-sync-", dir=private)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(config, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, config_path)
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
     print("UPDATED: Host V2 CodeGraph now uses codegraph serve --mcp")
     print("All MCP enablement flags preserved; no index initialization or network calls.")
 
