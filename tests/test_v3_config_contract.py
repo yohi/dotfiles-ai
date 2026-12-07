@@ -925,17 +925,17 @@ class TestMergeHostOwnership:
         assert merged["mcp"]["servers"]["cf-mcp-portal"]["disabled"] is True
         assert merged["mcp"]["servers"]["example"]["disabled"] is False
 
-    def test_external_managed_edit_stops(self) -> None:
+    def test_external_mcp_enablement_is_preserved(self) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
         plugins = list(rendered["plugins"])
-        prior_apm = _apm_state(LIVE_SERVERS, plugins)  # receipt: example was on
+        prior_apm = _apm_state(LIVE_SERVERS, plugins)
         edited = copy.deepcopy(LIVE_SERVERS)
-        edited["example"]["disabled"] = True           # flag flipped after sync
+        edited["example"]["disabled"] = True
         current = {"mcp": {"servers": edited}, "plugins": plugins}
-        with pytest.raises(mod.ConfigContractError, match="changed"):
-            mod.merge_host_config(current, copy.deepcopy(rendered),
-                                  copy.deepcopy(STAGED_SERVERS), None, prior_apm)
+        merged = mod.merge_host_config(current, copy.deepcopy(rendered),
+                                       copy.deepcopy(STAGED_SERVERS), None, prior_apm)
+        assert merged["mcp"]["servers"]["example"]["disabled"] is True
 
     def test_unmanaged_config_preserved_or_conflict_stops(self) -> None:
         mod = _module()
@@ -953,38 +953,23 @@ class TestMergeHostOwnership:
             mod.merge_host_config(conflict, copy.deepcopy(rendered),
                                   copy.deepcopy(STAGED_SERVERS), None, None)
 
-    def test_managed_receipt_hash_mismatch_stops(self) -> None:
+    def test_managed_legacy_receipt_hashes_do_not_block_sync(self) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
-        current = {"model": rendered["model"],
-                   "providers": copy.deepcopy(rendered["providers"]),
-                   "policies": copy.deepcopy(rendered["policies"])}
-        prior_model = {"source": "apm.yml:opencode_v2", "managed_sha256": "0" * 64}
-        with pytest.raises(mod.ConfigContractError, match="changed after last sync"):
-            mod.merge_host_config(current, copy.deepcopy(rendered),
-                                  {}, prior_model, None)
-
-    def test_partial_promotion_blocks_retry(self) -> None:
-        mod = _module()
-        rendered = _rendered(mod, "host")
-        plugins = list(rendered["plugins"])
-        # Crash between the config write and the receipt write: live already
-        # has the new entry, the old receipt does not cover it.
-        rewritten = {**LIVE_SERVERS, "filesystem": {**_STAGE_FILESYSTEM,
-                                                   "disabled": True}}
-        current = {"mcp": {"servers": rewritten}, "plugins": plugins}
-        stale_apm = _apm_state(LIVE_SERVERS, plugins)
-        with pytest.raises(mod.ConfigContractError, match="changed"):
-            mod.merge_host_config(current, copy.deepcopy(rendered),
-                                  copy.deepcopy(STAGED_SERVERS), None, stale_apm)
-        # A half-written model receipt blocks managed retries the same way.
-        current_managed = {"model": rendered["model"],
-                           "providers": copy.deepcopy(rendered["providers"]),
-                           "policies": copy.deepcopy(rendered["policies"])}
-        stale_model = {"source": "apm.yml:opencode_v2", "managed_sha256": "0" * 64}
-        with pytest.raises(mod.ConfigContractError, match="changed after last sync"):
-            mod.merge_host_config(current_managed, copy.deepcopy(rendered),
-                                  {}, stale_model, None)
+        current, prior_model, prior_apm = _merge_case(mod, rendered)
+        current["model"] = "other/manual-model"
+        current["plugins"] = ["manual-plugin"]
+        prior_model["managed_sha256"] = "0" * 64
+        prior_apm["plugins_sha256"] = "0" * 64
+        prior_apm["mcp_sha256"] = "0" * 64
+        merged = mod.merge_host_config(
+            current, copy.deepcopy(rendered), copy.deepcopy(STAGED_SERVERS),
+            prior_model, prior_apm)
+        assert merged["model"] == rendered["model"]
+        assert merged["plugins"] == rendered["plugins"]
+        assert merged["policies"] == rendered["policies"]
+        assert merged["providers"] == rendered["providers"]
+        assert merged["mcp"]["servers"]["example"]["disabled"] is False
 
     def test_no_secret_materialized(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("OC_CF_API_TOKEN", SECRET_SENTINEL)
@@ -1164,21 +1149,25 @@ class TestGenerateConfigCliTask3:
         assert sandbox_check.returncode == 0, sandbox_check.stderr
         assert _tree(home) == before
 
-    def test_host_check_rejects_tampered_receipt(self, tmp_path: Path) -> None:
+    def test_host_check_accepts_stale_legacy_hashes(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         private = _seed_home(home, config={
             "$schema": "https://opencode.ai/config.json",
             "mcp": {"servers": copy.deepcopy(LIVE_SERVERS)}, "plugins": []})
-        # The receipt recorded the pre-confirmation state (example disabled);
-        # the live config flipped it without a receipt update -> tampered.
-        receipt_servers = {
-            "example": {**_STAGE_EXAMPLE, "disabled": True},
-            "codegraph": {**_STAGE_CODEGRAPH, "disabled": True},
-        }
-        _seed_apm_state(private, _apm_state(receipt_servers, []))
+        snapshot = home / ".local/share/opencode-v2/apm-host-snapshots/snapshot-seed"
+        snapshot.mkdir(parents=True)
+        (snapshot / "opencode.json").write_text(
+            json.dumps({"mcp": {"servers": LIVE_SERVERS}}))
+        prior = _apm_state(LIVE_SERVERS, [], snapshot=str(snapshot))
+        prior["mcp_sha256"] = "0" * 64
+        prior["plugins_sha256"] = "1" * 64
+        _seed_apm_state(private, prior)
+        (private / "model-host-sync-state.json").write_text(
+            json.dumps({"source": "apm.yml:opencode_v2", "managed_sha256": "0" * 64}))
+        before = _tree(home)
         result = _run_gc("--target", "host", "--check", home=home)
-        assert result.returncode == 1, result.stdout
-        assert "changed" in result.stderr
+        assert result.returncode == 0, result.stderr
+        assert _tree(home) == before
 
     def test_host_apply_with_prevalidated_stage(self, tmp_path: Path) -> None:
         mod = _module()
@@ -1227,15 +1216,14 @@ class TestGenerateConfigCliTask3:
         assert v1_sentinel.read_text() == "sentinel-v1\n"
 
         state = json.loads((private / "apm-host-sync-state.json").read_text())
-        assert state["mcp_sha256"] == _canonical(servers)
-        assert state["plugins_sha256"] == _canonical(plugins)
+        assert "mcp_sha256" not in state
+        assert "plugins_sha256" not in state
         assert state["source"] == "apm.yml"
         promoted = Path(state["snapshot"])
         assert promoted.parent == snapshots and promoted.is_dir()
         model_state = json.loads(
             (private / "model-host-sync-state.json").read_text())
-        assert model_state["managed_sha256"] == _canonical({
-            key: config[key] for key in ("model", "providers", "policies")})
+        assert model_state == {"source": "apm.yml:opencode_v2"}
         adapter = (private / "AGENTS.md")
         assert adapter.is_symlink() and adapter.readlink() == promoted / "AGENTS.md"
 
@@ -1281,8 +1269,7 @@ class TestGenerateConfigCliTask3:
         assert adapter.readlink() == Path(state["snapshot"]) / "AGENTS.md"
         model_state = json.loads(
             (private / "model-host-sync-state.json").read_text())
-        assert model_state["managed_sha256"] == _canonical(
-            {key: config[key] for key in ("model", "providers", "policies")})
+        assert model_state == {"source": "apm.yml:opencode_v2"}
         assert v1.read_text() == "sentinel-v1\n"
 
         # The bootstrapped machine keeps the normal repeat-apply contract.
