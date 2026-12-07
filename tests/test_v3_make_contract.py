@@ -293,6 +293,13 @@ class Fixture:
             ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
              "add", "-A"], cwd=repo, check=True, capture_output=True,
         )
+        # Mirror the real repository: the lockfile is tracked
+        # even though its path is listed in .gitignore.
+        if (repo / "apm.lock.yaml").is_file():
+            subprocess.run(
+                ["git", "add", "-f", "apm.lock.yaml"],
+                cwd=repo, check=True, capture_output=True,
+            )
         subprocess.run(
             ["git", "-c", "commit.gpgsign=false",
              "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
