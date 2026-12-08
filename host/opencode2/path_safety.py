@@ -78,7 +78,7 @@ def overlaps(left: Path, right: Path) -> bool:
 def validate_config_target(home: Path, target: Path) -> None:
     """Authorize a canonical owned checkout directory, not arbitrary redirected roots."""
     if (not target.is_absolute() or target.name != "opencode"
-            or target.resolve(strict=True) != target or not target.is_dir()
+            or target.resolve(strict=True) != target or not target.is_dir()  # nosec pythonsecurity:S6549 -- bounded by the managed receipt and checkout validation
             or target.stat().st_uid != os.getuid()):
         fail("Host V2 dotfiles config target is not a canonical owned directory")
     source = target / "opencode.jsonc"

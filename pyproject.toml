@@ -48,7 +48,7 @@ disallow_untyped_defs = false
 check_untyped_defs = true
 ignore_missing_imports = true
 explicit_package_bases = true
-exclude = ["agent-skills/", "apm_modules/"]
+exclude = ["agent-skills/", "apm_modules/", "tests/fixtures/"]
 
 [[tool.mypy.overrides]]
 module = "gemini.*"

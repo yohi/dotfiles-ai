@@ -10,6 +10,7 @@ import re
 import runpy
 import sys
 import tempfile
+from typing import cast
 
 from path_safety import check_chain, config_directory, validate_host_paths
 
@@ -81,7 +82,7 @@ def selection(manifest: dict) -> tuple[bool, dict] | None:
 
 def load_manifest() -> dict:
     contract = runpy.run_path(str(REPO / "_scripts/generate-config.py"))
-    return contract["load_manifest"](REPO / "apm.yml")
+    return cast(dict, contract["load_manifest"](REPO / "apm.yml"))
 
 
 def merge_plugins(current: dict, enabled: bool, desired: dict, home: Path) -> dict:
