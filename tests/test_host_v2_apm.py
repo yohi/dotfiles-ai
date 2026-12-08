@@ -132,7 +132,8 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.7.0',
+            {'package': '@yohi/justice@6.7.0',
+             'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
         ]
         self.assertEqual(obj['plugins'], expected)
@@ -158,6 +159,51 @@ class APMHostV2Tests(unittest.TestCase):
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
             '@yohi/justice@6.5.0',
         ])
+
+    def test_justice_preset_projection_is_host_only_and_opt_in(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        selection = {'enabled': True, 'allowlist': ['justice']}
+        manifest = {'x-host-v2-plugins': selection, 'plugin': ['@yohi/justice@6.7.0']}
+        self.assertEqual(project(manifest), ['@yohi/justice@6.7.0'])
+        selection['justice_presets'] = {'enabled': True, 'disabled': ['gpt-6']}
+        self.assertEqual(project(manifest), [
+            {'package': '@yohi/justice@6.7.0',
+             'options': {'presets': {'enabled': True, 'disabled': ['gpt-6']}}},
+        ])
+        selection['justice_presets'] = {'enabled': False}
+        self.assertEqual(project(manifest), [
+            {'package': '@yohi/justice@6.7.0',
+             'options': {'presets': {'enabled': False}}},
+        ])
+        selection['enabled'] = False
+        self.assertEqual(project(manifest), [])
+        selection['enabled'] = True
+        selection['allowlist'] = ['superpowers']
+        manifest['plugin'].append('superpowers')
+        self.assertEqual(project(manifest), ['superpowers'])
+
+    def test_invalid_justice_preset_options_are_rejected(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        for value in (None, {}, {'enabled': 'true'}, {'enabled': True, 'extra': 1},
+                      {'enabled': True, 'disabled': 'gpt-6'},
+                      {'enabled': True, 'disabled': ['bad id']},
+                      {'enabled': True, 'disabled': ['gpt-6'] * 65}):
+            with self.subTest(value=value), self.assertRaisesRegex(RuntimeError, 'justice_presets'):
+                project({
+                    'x-host-v2-plugins': {
+                        'enabled': True, 'allowlist': ['justice'], 'justice_presets': value,
+                    },
+                    'plugin': ['@yohi/justice@6.7.0'],
+                })
+
+    def test_native_justice_entry_validation_keeps_other_objects_out(self):
+        validate = runpy.run_path(str(SCRIPT))['valid_host_plugin_list']
+        entry = {'package': '@yohi/justice@6.7.0',
+                 'options': {'presets': {'enabled': True, 'disabled': []}}}
+        self.assertTrue(validate(['superpowers', entry]))
+        self.assertFalse(validate([{**entry, 'package': '@yohi/justice-extra@6.7.0'}]))
+        self.assertFalse(validate([{**entry, 'options': {'other': True}}]))
+        self.assertFalse(validate([{**entry, 'options': {'presets': {'enabled': 1}}}]))
 
     def test_quota_requires_explicit_host_selection(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
@@ -325,7 +371,8 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.7.0',
+            {'package': '@yohi/justice@6.7.0',
+             'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)

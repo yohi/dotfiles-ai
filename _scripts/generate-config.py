@@ -684,9 +684,8 @@ def merge_host_config(
     if not isinstance(live_servers, dict):
         raise ConfigContractError("V2 MCP configuration is not an mcp.servers mapping")
     live_plugins = current.get("plugins", [])
-    if not isinstance(live_plugins, list) or any(
-            not isinstance(item, str) for item in live_plugins):
-        raise ConfigContractError("V2 plugins configuration is not a list of strings")
+    if not apm.valid_host_plugin_list(live_plugins):
+        raise ConfigContractError("V2 plugins configuration contains invalid entries")
     if prior_apm is not None:
         # Validate provenance here; snapshot paths are checked by CLI preflight.
         try:
@@ -768,10 +767,8 @@ def validate_config(config: dict) -> None:
                 "V2 policies must start with the fail-closed provider.use deny-all")
 
     plugins = config.get("plugins")
-    if plugins is not None and (
-            not isinstance(plugins, list)
-            or any(not isinstance(item, str) or not item for item in plugins)):
-        raise ConfigContractError("config plugins must be a list of strings")
+    if plugins is not None and not _load_sync_apm().valid_host_plugin_list(plugins):
+        raise ConfigContractError("config plugins contain invalid entries")
 
     mcp = config.get("mcp")
     if mcp is not None:
@@ -876,8 +873,8 @@ def _host_preflight(
         raise ConfigContractError("V2 MCP configuration is not an mcp.servers mapping")
     servers = mcp.get("servers", {})
     plugins = current.get("plugins", [])
-    if not isinstance(plugins, list) or any(not isinstance(item, str) for item in plugins):
-        raise ConfigContractError("V2 plugins configuration is not a list of strings")
+    if not apm.valid_host_plugin_list(plugins):
+        raise ConfigContractError("V2 plugins configuration contains invalid entries")
 
     state_present = state_path.exists() or state_path.is_symlink()
     prior_apm = (

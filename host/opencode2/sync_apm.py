@@ -43,6 +43,7 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
     "opencode-quota": "@slkiser/opencode-quota",
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
+HostPlugin = str | dict[str, object]
 APM_SOURCE_FILE = "apm.yml"
 APM_LOCK_FILE = "apm.lock.yaml"
 OPENCODE_JSON_FILE = "opencode.json"
@@ -61,12 +62,48 @@ def stop(message: str) -> NoReturn:
     raise RuntimeError(message)
 
 
+def _valid_justice_presets(value: object) -> bool:
+    """The supported Justice 6.7.0 preset option, without arbitrary options."""
+    if (not isinstance(value, dict)
+            or not {"enabled"} <= set(value) <= {"enabled", "disabled"}
+            or type(value["enabled"]) is not bool):
+        return False
+    disabled = value.get("disabled", [])
+    return (isinstance(disabled, list) and len(disabled) <= 64
+            and all(isinstance(item, str)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}", item)
+                    is not None for item in disabled))
+
+
+def _valid_host_plugin(entry: object) -> bool:
+    if isinstance(entry, str):
+        return bool(entry)
+    if not isinstance(entry, dict) or set(entry) != {"package", "options"}:
+        return False
+    package = entry["package"]
+    options = entry["options"]
+    justice = HOST_V2_PLUGIN_PACKAGE_NAMES["justice"]
+    return (isinstance(package, str)
+            and (package == justice or package.startswith(f"{justice}@"))
+            and isinstance(options, dict) and set(options) == {"presets"}
+            and _valid_justice_presets(options["presets"]))
+
+
+def valid_host_plugin_list(value: object) -> bool:
+    """Accept legacy strings and only the explicitly supported Justice entry."""
+    return isinstance(value, list) and all(_valid_host_plugin(entry) for entry in value)
+
+
 def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     if "x-host-v2-plugins" not in source:
         return None
     selection = source["x-host-v2-plugins"]
-    if not isinstance(selection, dict) or set(selection) != {"enabled", "allowlist"}:
+    required = {"enabled", "allowlist"}
+    if (not isinstance(selection, dict)
+            or not required <= set(selection) <= required | {"justice_presets"}):
         stop("x-host-v2-plugins fields are invalid")
+    if "justice_presets" in selection and not _valid_justice_presets(selection["justice_presets"]):
+        stop("x-host-v2-plugins.justice_presets is invalid")
     enabled = selection["enabled"]
     allowlist = selection["allowlist"]
     if type(enabled) is not bool:
@@ -83,12 +120,13 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     return enabled, allowlist
 
 
-def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[str]:
+def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[HostPlugin]:
     declarations = source.get("plugin")
     if (not isinstance(declarations, list)
             or any(not isinstance(item, str) or not item for item in declarations)):
         stop("APM plugin declarations must be a list of nonempty strings")
-    projected = []
+    projected: list[HostPlugin] = []
+    selection = source["x-host-v2-plugins"]
     for plugin_id in allowlist:
         package_name = HOST_V2_PLUGIN_PACKAGE_NAMES[plugin_id]
         matches = [
@@ -97,11 +135,18 @@ def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[str
         ]
         if len(matches) != 1:
             stop(f"enabled {plugin_id} plugin must have exactly one APM plugin declaration")
-        projected.append(matches[0])
+        if plugin_id == "justice" and "justice_presets" in selection:
+            presets = selection["justice_presets"]
+            options: dict[str, object] = {"enabled": presets["enabled"]}
+            if "disabled" in presets:
+                options["disabled"] = list(presets["disabled"])
+            projected.append({"package": matches[0], "options": {"presets": options}})
+        else:
+            projected.append(matches[0])
     return projected
 
 
-def project_host_plugins(source: dict) -> list[str]:
+def project_host_plugins(source: dict) -> list[HostPlugin]:
     """Project only explicitly enabled, allowlisted Host V2 plugins."""
     selection = _plugin_selection(source)
     if selection is None:
@@ -191,7 +236,7 @@ def _render_apm_manifest(manifest: dict) -> str:
     )
 
 
-def prepare_apm_manifest() -> tuple[dict, str, list[str]]:
+def prepare_apm_manifest() -> tuple[dict, str, list[HostPlugin]]:
     """Project only APM-owned fields out of the anchor-bearing source SSOT."""
     parsed = _load_apm_source()
     host_plugins = project_host_plugins(parsed)
@@ -581,7 +626,7 @@ def validate_receipt(
 
 def preflight(
     home: Path, *, allow_missing_config: bool = False,
-) -> tuple[dict, dict, dict, list[str], dict, str, list[str]]:
+) -> tuple[dict, dict, dict, list[HostPlugin], dict, str, list[HostPlugin]]:
     """Run the Host V2 ownership, adapter, and SSOT checks.
 
     With ``allow_missing_config`` (the --apply writer) a validated fresh
@@ -609,8 +654,8 @@ def preflight(
         stop("V2 MCP configuration is not an mcp.servers mapping")
     servers = mcp.get("servers", {})
     plugins = config.get("plugins", [])
-    if not isinstance(plugins, list) or any(not isinstance(x, str) for x in plugins):
-        stop("V2 plugins configuration is not a list of strings")
+    if not valid_host_plugin_list(plugins):
+        stop("V2 plugins configuration contains invalid entries")
     state_path = private / APM_STATE_FILE
     prior = (
         read_object(state_path, root=private)

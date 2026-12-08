@@ -786,9 +786,18 @@ class TestHostNativeRender:
         # Host selection stays independent of Sandbox and native TUI-only pins.
         assert plugins == [
             "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2",
-            "@yohi/justice@6.7.0",
+            {"package": "@yohi/justice@6.7.0",
+             "options": {"presets": {"enabled": True, "disabled": []}}},
             "@slkiser/opencode-quota@6.3.0",
         ]
+
+    def test_justice_preset_options_do_not_change_sandbox_render(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        baseline = mod.render_opencode_config(manifest, "sandbox")
+        del manifest["x-host-v2-plugins"]["justice_presets"]
+        assert "@yohi/justice@6.7.0" in mod.render_opencode_config(manifest, "host")["plugins"]
+        assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
     def test_host_render_has_no_custom_mcp_enablement_policy(self) -> None:
         mod = _module()
