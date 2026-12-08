@@ -1,0 +1,25 @@
+{
+  // Show quota below the composer rather than in the session sidebar.
+  "sidebar": {
+    "show": false
+  },
+  "statusLine": {
+    "show": true,
+    "withSidebar": true,
+    "home": true,
+    "hidden": ["opencode-go"],
+    "detail": "full",
+    "width": 0,
+    "autoScrollSeconds": 5
+  },
+  "layout": {
+    "bar": "blocks",
+    "evenUse": false
+  },
+  "colors": {
+    "levelBy": "left"
+  },
+  "words": {
+    "percent": "left"
+  }
+}

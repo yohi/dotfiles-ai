@@ -47,10 +47,17 @@ x-oc2-plugins:
   enabled: true
   allowlist: [superpowers]
 
+## Dedicated Host V2 native shared-service port (separate from global OpenCode).
+x-host-v2-service-port: 49376
+
 ## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true
-  allowlist: [superpowers, justice]
+  allowlist: [superpowers, justice, opencode-quota]
+  # Explicit Host-only opt-in; package pin remains in plugin below.
+  justice_presets:
+    enabled: true
+    disabled: []
 
 # Host native TUI only. Exact published versions; the CLI resolves packages.
 x-host-v2-tui-plugins:
@@ -312,7 +319,9 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.6.0"
+  - "@yohi/justice@6.7.0"
+  # Dual server/TUI package; the native resolver loads both entrypoints.
+  - "@slkiser/opencode-quota@6.3.0"
   - "@yohi/akane@3.0.1"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
@@ -1315,7 +1324,7 @@ provider:
     whitelist:
       - gpt-6-luna
       - gpt-6.1-sol
-      - gpt-6-sol
+      - gpt-6.2-sol
   # Console Free: curated ZDR/no-training models, separate from Go subscription.
   # Listing alone does not guarantee availability or billing fail-closed.
   opencode:

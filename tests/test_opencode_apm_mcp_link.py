@@ -16,7 +16,8 @@ def migration_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     for relative in ("host/opencode2/path_safety.py",
                      "host/opencode2/link_config_root.py",
                      "_scripts/v3_apply_lock.py", "opencode/opencode.jsonc",
-                     "opencode/tui.json"):
+                     "opencode/tui.json", "opencode/justice.jsonc",
+                     "opencode/opencode-quota/settings.jsonc"):
         dest = checkout / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / relative, dest)
@@ -49,6 +50,9 @@ def test_setup_opencode_leaves_apm_managed_config_to_host_owner(tmp_path: Path) 
     assert managed.stat().st_mode & 0o777 == 0o600
     assert (config_dir / "opencode.jsonc").is_file()
     assert (config_dir / "tui.json").is_file()
+    justice = config_dir / "justice.jsonc"
+    assert justice.resolve() == checkout / "opencode/justice.jsonc"
+    assert justice.read_bytes() == (checkout / "opencode/justice.jsonc").read_bytes()
     backups = list((home / ".config/opencode-v2").glob(
         ".config-root-backup-*/previous-config/opencode.json"))
     assert len(backups) == 1 and backups[0].read_text() == content
@@ -63,7 +67,7 @@ def test_migration_preserves_reconciliation_backup_and_justice(tmp_path: Path) -
     backup = config_dir / "apm-reconcile-backup-kyj1w4y4"
     backup.mkdir()
     (backup / "opencode.json").write_bytes(b'{"historical":true}\n')
-    justice_bytes = b'{\n  // Local Justice configuration\n  "enabled": true\n}\n'
+    justice_bytes = (checkout / "opencode/justice.jsonc").read_bytes()
     (config_dir / "justice.jsonc").write_bytes(justice_bytes)
     cli_bytes = b'{"plugins":[{"package":"/local/herdr","options":{}}]}\n'
     (config_dir / "cli.json").write_bytes(cli_bytes)
@@ -88,7 +92,8 @@ def test_migration_preserves_reconciliation_backup_and_justice(tmp_path: Path) -
     assert result.returncode == 0, result.stdout + result.stderr
     assert config_dir.is_symlink()
     assert (config_dir / "justice.jsonc").read_bytes() == justice_bytes
-    assert (config_dir / "justice.jsonc").stat().st_mode & 0o777 == 0o600
+    assert (config_dir / "justice.jsonc").resolve() == checkout / "opencode/justice.jsonc"
+    assert not (config_dir / "justice.jsonc").is_symlink()
     assert (config_dir / "cli.json").read_bytes() == cli_bytes
     assert (config_dir / "commands").readlink() == snapshot / ".opencode/commands"
     assert not (config_dir / backup.name).exists()
@@ -98,6 +103,48 @@ def test_migration_preserves_reconciliation_backup_and_justice(tmp_path: Path) -
     assert (saved[0] / "opencode.json").read_bytes() == b'{"historical":true}\n'
     assert (saved[0].parent / "justice.jsonc").read_bytes() == justice_bytes
     assert migrate(home, checkout).returncode == 0
+
+
+def test_migration_preserves_private_service_config(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    service = config_dir / "service.json"
+    content = b'{"port":49376,"password":"test-credential","env":{"PROVIDER_TOKEN":"test"}}\n'
+    service.write_bytes(content)
+    service.chmod(0o600)
+    result = migrate(home, checkout)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert config_dir.is_symlink()
+    assert service.resolve() == checkout / "opencode/service.json"
+    assert service.read_bytes() == content
+    assert service.stat().st_mode & 0o777 == 0o600
+    saved = list((home / ".config/opencode-v2").glob(
+        ".config-root-backup-*/previous-config/service.json"))
+    assert len(saved) == 1 and saved[0].read_bytes() == content
+    result = migrate(home, checkout)
+    assert result.returncode == 0 and "UNCHANGED" in result.stdout
+
+
+def test_migration_refuses_unsafe_service_config(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    service = config_dir / "service.json"
+    outside = home / "outside-service.json"
+    content = b'{"port":49376}\n'
+    outside.write_bytes(content)
+    outside.chmod(0o600)
+    service.symlink_to(outside)
+    result = migrate(home, checkout)
+    assert result.returncode != 0
+    assert service.is_symlink()
+    assert outside.read_bytes() == content
+    service.unlink()
+    service.write_bytes(content)
+    service.chmod(0o644)
+    result = migrate(home, checkout)
+    assert result.returncode != 0
+    assert service.read_bytes() == content
+    assert not config_dir.is_symlink()
+    assert not (checkout / "opencode/service.json").exists()
+    assert not (home / ".config/opencode-v2/.dotfiles-config-root").exists()
 
 
 def test_migration_refuses_symlinked_reconciliation_backup(tmp_path: Path) -> None:
@@ -119,10 +166,33 @@ def test_migration_refuses_justice_destination_conflict(tmp_path: Path) -> None:
     (config_dir / "justice.jsonc").write_bytes(b'{"old":true}')
     (checkout / "opencode/justice.jsonc").write_bytes(b'{"new":true}')
     result = migrate(home, checkout)
-    assert result.returncode != 0 and "conflicts with old config" in result.stderr
+    assert result.returncode != 0 and "existing user config differs from tracked source: justice.jsonc" in result.stderr
     assert not config_dir.is_symlink()
     assert (config_dir / "justice.jsonc").read_bytes() == b'{"old":true}'
     assert (checkout / "opencode/justice.jsonc").read_bytes() == b'{"new":true}'
+
+
+def test_migration_exposes_tracked_quota_settings(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    tracked = checkout / "opencode/opencode-quota/settings.jsonc"
+    old = config_dir / "opencode-quota/settings.jsonc"
+    old.parent.mkdir()
+    shutil.copy2(tracked, old)
+    result = migrate(home, checkout)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert old.resolve() == tracked
+    assert old.read_bytes() == tracked.read_bytes()
+
+
+def test_migration_refuses_conflicting_quota_settings(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    old = config_dir / "opencode-quota/settings.jsonc"
+    old.parent.mkdir()
+    old.write_text('{"sidebar":{"show":true}}')
+    result = migrate(home, checkout)
+    assert result.returncode != 0 and "quota settings differ" in result.stderr
+    assert not config_dir.is_symlink()
+    assert old.read_text() == '{"sidebar":{"show":true}}'
 
 
 def test_migration_refuses_unknown_config_without_writes(tmp_path: Path) -> None:

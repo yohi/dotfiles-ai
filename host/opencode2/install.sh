@@ -38,6 +38,11 @@ if ! version="$(python3 "$repo_root/_scripts/generate-config.py" \
   printf 'install: cannot resolve the OpenCode V2 pin from the apm.yml SSOT\n' >&2
   exit 73
 fi
+if ! service_port="$(python3 "$repo_root/_scripts/generate-config.py" \
+    --bootstrap-service-port --manifest "$repo_root/apm.yml")"; then
+  printf 'install: cannot resolve Host V2 service port from apm.yml\n' >&2
+  exit 73
+fi
 version_witness="${OPENCODE_V2_VERSION:-}"
 if [[ -n "$version_witness" && "$version_witness" != "$version" ]]; then
   printf 'install: OPENCODE_V2_VERSION (%s) disagrees with the apm.yml SSOT pin (%s); refusing to operate\n' \
@@ -116,6 +121,8 @@ if ! render_artifact "$helper_template" "$helper_source" helper; then
 fi
 
 python3 "$helper_source" --home "$HOME" || exit 73
+# Preflight before deployment; never stop a running service implicitly.
+python3 "$source_dir/sync_service_port.py" --home "$HOME" --port "$service_port" --check || exit 73
 printf 'OpenCode V2 package: %s\nV2 prefix: %s\nV2 launchers: %s, %s\nV2 config: %s\n' \
   "$package" "$prefix" "$launcher_target" "$launcher_compat_target" "$config"
 
@@ -298,8 +305,18 @@ classify_destination() {
     printf 'install: %s holds previous-generation content; refusing to overwrite\n' "$label" >&2
     exit 73
   fi
-  # Exact previously deployed 2.4.2 helper, before config-root link support.
-  if [[ "$kind" == helper ]] && [[ "$(git hash-object --no-filters "$dest")" == 90c0f1bad7969a963f97dfaa3666c7e6287296a8 ]]; then
+  # Exact previously deployed 2.4.2 launcher/helper generations only.
+  local previous_blob
+  previous_blob="$(git hash-object --no-filters "$dest")"
+  # Include the exact config-root migration helper (a1ac5741) and the
+  # intermediate Sonar annotation revision (f9fbe4eb), not just the final
+  # PR #199 helper. All three have the same runtime implementation.
+  if [[ "$kind" == helper && (
+      "$previous_blob" == 90c0f1bad7969a963f97dfaa3666c7e6287296a8 ||
+      "$previous_blob" == f2e5d06e38ae863070d0ae044740f799f477aad7 ||
+      "$previous_blob" == e16f6b6c268a95003338ffd42171599b911bd351 ||
+      "$previous_blob" == 9e1caa9483b0de4fab026f7d62d2286a9ab376ef ) ]] ||
+     [[ "$kind" == launcher && "$previous_blob" == 8382c2967b0be1821b7d7e64999267fbb73bc98f ]]; then
     printf 'managed:2.4.2\n'
     return
   fi
@@ -441,5 +458,6 @@ fi
 if [[ "$helper_state" == legacy ]]; then
   printf 'install: preserved previous-generation helper: %s (2.3.2)\n' "$helper_target"
 fi
+python3 "$source_dir/sync_service_port.py" --home "$HOME" --port "$service_port" --apply || exit 73
 printf 'Host V2 ready: %s (compat: %s)\nRun: %s --version\n' \
   "$launcher_target" "$launcher_compat_target" "$launcher_target"

@@ -16,32 +16,70 @@ else
   path_helper="$script_dir/opencode2-path-safety.py"
   if [[ ! -f "$path_helper" ]]; then path_helper="$script_dir/path_safety.py"; fi
 fi
-python3 "$path_helper" --home "$HOME" --check-cli
 if [[ ! -x "$cli" || -L "$cli" && ! -e "$cli" ]]; then
   printf 'opencode2: V2 executable missing; run host/opencode2/install.sh --install\n' >&2
   exit 69
 fi
 
-# The shared service and upgrade/uninstall operations can cross host version
-# boundaries. The launcher deliberately accepts neither service commands nor
-# an explicit remote/shared server connection.
-case "${1:-}" in
-  upgrade|uninstall|service)
-    printf 'opencode2: %s is disabled in the coexistence launcher\n' "$1" >&2
-    exit 64
-    ;;
-esac
+# Standard name uses the native V2 service; compatibility name stays private.
+standalone=0
+compat=0
+if [[ "${BASH_SOURCE[0]##*/}" != opencode ]]; then
+  compat=1
+  standalone=1
+fi
+args=()
 for arg in "$@"; do
   case "$arg" in
-    --server|--server=*|--standalone)
-      printf 'opencode2: server flags are managed by the coexistence launcher\n' >&2
+    --server|--server=*|--remote|--remote=*|--standalone=*)
+      printf 'opencode2: explicit server/remote overrides are disabled in the coexistence launcher\n' >&2
       exit 64
       ;;
+    --standalone)
+      if (( compat )); then
+        printf 'opencode2: compatibility launcher already selects standalone\n' >&2
+        exit 64
+      fi
+      standalone=1
+      ;;
+    *) args+=("$arg") ;;
   esac
 done
+case "${args[0]:-}" in
+  upgrade|uninstall)
+    printf 'opencode2: %s is disabled in the coexistence launcher\n' "${args[0]}" >&2
+    exit 64
+    ;;
+  service)
+    if (( standalone )); then
+      printf 'opencode2: service control requires the standard shared launcher\n' >&2
+      exit 64
+    fi
+    # Native lifecycle and local port/disabled configuration only. Remote
+    # exposure and persisted environment changes require separate ownership.
+    case "${args[1]:-}" in
+      status|start|stop|restart)
+        [[ "${#args[@]}" == 2 ]] || exit 64
+        ;;
+      set)
+        [[ "${#args[@]}" == 4 ]] || exit 64
+        case "${args[2]}" in port|disabled) ;; *) exit 64 ;; esac
+        ;;
+      unset)
+        [[ "${#args[@]}" == 3 ]] || exit 64
+        case "${args[2]}" in port|disabled) ;; *) exit 64 ;; esac
+        ;;
+      *) printf 'opencode2: unsupported local service operation\n' >&2; exit 64 ;;
+    esac
+    ;;
+esac
 
 case "${OPENCODE2_ALLOW_PROJECT_CONFIG:-0}" in
-  0|1) ;;
+  0) ;;
+  1) if (( ! standalone )); then
+       printf 'opencode2: project config opt-in requires --standalone\n' >&2
+       exit 64
+     fi ;;
   *) printf 'opencode2: OPENCODE2_ALLOW_PROJECT_CONFIG must be 0 or 1\n' >&2; exit 64 ;;
 esac
 
@@ -50,6 +88,7 @@ esac
 unset OPENCODE_DB OPENCODE_CONFIG OPENCODE_CONFIG_DIR OPENCODE_CONFIG_CONTENT
 unset OPENCODE_CLI_CONFIG_CONTENT OPENCODE_TEST_HOME OPENCODE_PASSWORD
 unset OPENCODE_SERVER_HOSTNAME OPENCODE_SERVER_PORT OPENCODE_SERVER_PASSWORD
+unset OPENCODE_CONFIG_PROJECT_DISABLE
 
 export XDG_CONFIG_HOME="$HOME/.config/opencode-v2"
 export XDG_DATA_HOME="$HOME/.local/share/opencode-v2"
@@ -66,6 +105,12 @@ else
   export OPENCODE_DISABLE_PROJECT_CONFIG=1
 fi
 
-# A dedicated private server avoids attaching to the V2 shared background
-# service (and, potentially, a V1 server from an existing installation).
-exec "$cli" --standalone "$@"
+# Validate the native service namespace before discovery or lifecycle changes.
+# The upstream service uses the private XDG state/config roots; no custom
+# process manager, credentials, or registration file are generated here.
+if (( standalone )); then
+  python3 "$path_helper" --home "$HOME" --check-cli
+  exec "$cli" --standalone "${args[@]}"
+fi
+python3 "$path_helper" --home "$HOME" --check-cli --check-service
+exec "$cli" "${args[@]}"

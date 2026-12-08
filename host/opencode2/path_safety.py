@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import stat
 import sys
+from urllib.parse import urlsplit
 
 
 VERSION = "2.4.2"
@@ -207,21 +209,79 @@ def validate_cli(home: Path) -> Path:
     return cli
 
 
+def _validate_service_object(path: Path, *, registration: bool) -> None:
+    """Read only owned, private native service metadata; never print its secrets."""
+    if path.is_symlink() or not path.is_file():
+        fail("Host V2 service metadata must be a regular file")
+    info = path.stat()
+    if (info.st_uid != os.getuid() or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) & 0o077 or info.st_size > 1024 * 1024):
+        fail("Host V2 service metadata is not private and owned")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        fail("Host V2 service metadata must be a JSON object")
+    if registration:
+        url = value.get("url")
+        if not isinstance(url, str):
+            fail("Host V2 service registration lacks a local URL")
+        parsed = urlsplit(url)
+        if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1")
+                or parsed.username is not None or parsed.password is not None
+                or parsed.port is None or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment):
+            fail("Host V2 service registration must use a loopback HTTP endpoint")
+    else:
+        if value.get("hostname", "127.0.0.1") not in ("127.0.0.1", "::1"):
+            fail("Host V2 shared service must bind to loopback")
+        if value.get("remote") not in (None, False):
+            fail("Host V2 remote service exposure is not authorized")
+        env = value.get("env", {})
+        if not isinstance(env, dict):
+            fail("Host V2 service environment must be an object")
+        for key in env:
+            if (key in {"HOME", "OPENCODE_DB", "OPENCODE_TEST_HOME",
+                        "OPENCODE_PASSWORD", "OPENCODE_CLI_CONFIG_CONTENT",
+                        "OPENCODE2_ALLOW_PROJECT_CONFIG"}
+                    or key.startswith(("XDG_", "OPENCODE_CONFIG",
+                                       "OPENCODE_DISABLE_", "OPENCODE_SERVER_"))):
+                fail("Host V2 service environment would override launcher isolation")
+
+
+def validate_service_namespace(home: Path) -> None:
+    """Validate native service files in the private V2 XDG roots.
+
+    The pinned CLI discovers a channel-specific registration in state and
+    reads its settings from config. Include legacy channel filenames because
+    the native CLI can migrate them. Port allocation and service lifecycle
+    remain native responsibilities.
+    """
+    config = config_directory(home)
+    state = check_chain(home, PRIVATE_STATE_DIR)
+    for directory, registration in ((config, False), (state, True)):
+        if not directory.exists():
+            continue
+        for path in sorted(directory.glob("service*.json")):
+            _validate_service_object(path, registration=registration)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, required=True)
     parser.add_argument("--check-cli", action="store_true")
+    parser.add_argument("--check-service", action="store_true")
     args = parser.parse_args(argv)
     if args.check_cli:
         validate_cli(args.home)
     else:
         validate_host_paths(args.home)
+    if args.check_service:
+        validate_service_namespace(args.home)
     return 0
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"HOST_V2_PATH_STOP: {exc}", file=sys.stderr)
         sys.exit(1)

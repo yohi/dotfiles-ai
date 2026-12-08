@@ -269,6 +269,21 @@ _XVERSIONS_ENTRY_RE = re.compile(r'^(  [a-z][a-z0-9]+): "([^"]*)"$')
 _BLOCK_COMMENT_RE = re.compile(r"^(#|\s*$)")
 
 
+def _bootstrap_service_port(path: Path) -> int:
+    """Read the fixed top-level port scalar before the project venv exists."""
+    lines = _read_text(path).splitlines()
+    matches = [line for line in lines if re.match(
+        r"""^(?:x-host-v2-service-port|"x-host-v2-service-port"|'x-host-v2-service-port')\s*:""",
+        line,
+    )]
+    if len(matches) != 1:
+        raise ManifestContractError("expected exactly one x-host-v2-service-port scalar")
+    match = re.fullmatch(r"x-host-v2-service-port: ([1-9][0-9]{0,4})", matches[0])
+    if match is None or not 1024 <= int(match.group(1)) <= 65535:
+        raise ManifestContractError("x-host-v2-service-port must be a fixed integer 1024..65535")
+    return int(match.group(1))
+
+
 def _bootstrap_versions(path: Path) -> dict[str, str]:
     """Parse the version block with the standard library only.
 
@@ -669,9 +684,8 @@ def merge_host_config(
     if not isinstance(live_servers, dict):
         raise ConfigContractError("V2 MCP configuration is not an mcp.servers mapping")
     live_plugins = current.get("plugins", [])
-    if not isinstance(live_plugins, list) or any(
-            not isinstance(item, str) for item in live_plugins):
-        raise ConfigContractError("V2 plugins configuration is not a list of strings")
+    if not apm.valid_host_plugin_list(live_plugins):
+        raise ConfigContractError("V2 plugins configuration contains invalid entries")
     if prior_apm is not None:
         # Validate provenance here; snapshot paths are checked by CLI preflight.
         try:
@@ -753,10 +767,8 @@ def validate_config(config: dict) -> None:
                 "V2 policies must start with the fail-closed provider.use deny-all")
 
     plugins = config.get("plugins")
-    if plugins is not None and (
-            not isinstance(plugins, list)
-            or any(not isinstance(item, str) or not item for item in plugins)):
-        raise ConfigContractError("config plugins must be a list of strings")
+    if plugins is not None and not _load_sync_apm().valid_host_plugin_list(plugins):
+        raise ConfigContractError("config plugins contain invalid entries")
 
     mcp = config.get("mcp")
     if mcp is not None:
@@ -861,8 +873,8 @@ def _host_preflight(
         raise ConfigContractError("V2 MCP configuration is not an mcp.servers mapping")
     servers = mcp.get("servers", {})
     plugins = current.get("plugins", [])
-    if not isinstance(plugins, list) or any(not isinstance(item, str) for item in plugins):
-        raise ConfigContractError("V2 plugins configuration is not a list of strings")
+    if not apm.valid_host_plugin_list(plugins):
+        raise ConfigContractError("V2 plugins configuration contains invalid entries")
 
     state_present = state_path.exists() or state_path.is_symlink()
     prior_apm = (
@@ -1167,6 +1179,10 @@ def main(argv: list[str] | None = None) -> int:
              "library only",
     )
     commands.add_argument(
+        "--bootstrap-service-port", action="store_true",
+        help="print the Host V2 service port with the standard library only",
+    )
+    commands.add_argument(
         "--check", action="store_true",
         help="read-only compatibility check (requires --target)",
     )
@@ -1179,6 +1195,13 @@ def main(argv: list[str] | None = None) -> int:
         help="render the isolated Sandbox V2 config (requires --target sandbox)",
     )
     args = parser.parse_args(argv)
+
+    if args.bootstrap_service_port:
+        try:
+            print(_bootstrap_service_port(args.manifest))
+        except ManifestContractError as exc:
+            _fail(str(exc))
+        return EXIT_OK
 
     if args.bootstrap_version is not None:
         if args.bootstrap_version not in VERSION_KEYS:

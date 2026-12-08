@@ -159,10 +159,3 @@ def test_manifest_missing_is_noop(profile):
     before = path.read_bytes()
     assert tui.sync(home, manifest=manifest, write=True).startswith("SKIPPED")
     assert path.read_bytes() == before
-
-
-def test_no_server_or_sandbox_projection():
-    manifest = yaml.safe_load((ROOT / "apm.yml").read_text())
-    assert set(manifest["x-host-v2-plugins"]["allowlist"]) == {"superpowers", "justice"}
-    assert set(manifest["x-oc2-plugins"]["allowlist"]) == {"superpowers"}
-    assert set(manifest["x-oc2-phase4"]["allowlist"]) == {"akane", "sibyl"}

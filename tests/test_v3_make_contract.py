@@ -1517,7 +1517,7 @@ def test_launcher_preserves_guards(tmp_path: Path) -> None:
     result = run("run", "hello world")
     assert result.returncode == 0, result.stderr
     obj = json.loads(result.stdout)
-    assert obj["args"] == ["--standalone", "run", "hello world"]
+    assert obj["args"] == ["run", "hello world"]
     for key, suffix in (
         ("XDG_CONFIG_HOME", ".config/opencode-v2"),
         ("XDG_DATA_HOME", ".local/share/opencode-v2"),
@@ -1537,18 +1537,22 @@ def test_launcher_preserves_guards(tmp_path: Path) -> None:
     assert obj["env"]["OPENCODE_DISABLE_CLAUDE_CODE"] == "1"
 
     # explicit opt-in only for project config
-    allowed = run(env_extra={"OPENCODE2_ALLOW_PROJECT_CONFIG": "1"})
+    assert run(env_extra={"OPENCODE2_ALLOW_PROJECT_CONFIG": "1"}).returncode == 64
+    allowed = run("--standalone", env_extra={"OPENCODE2_ALLOW_PROJECT_CONFIG": "1"})
     assert allowed.returncode == 0, allowed.stderr
     assert json.loads(allowed.stdout)["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] is None
     bad = run(env_extra={"OPENCODE2_ALLOW_PROJECT_CONFIG": "yes"})
     assert bad.returncode == 64
 
-    # shared servers and destructive subcommands stay rejected
+    # Explicit foreign servers and destructive subcommands stay rejected.
     for args in (
         ("--server", "http://localhost"), ("--server=http://localhost",),
-        ("upgrade",), ("uninstall",), ("service", "stop"), ("--standalone",),
+        ("upgrade",), ("uninstall",), ("service", "set", "remote", "true"),
     ):
         assert run(*args).returncode == 64, args
+    assert json.loads(run("--standalone", "run", "hello").stdout)["args"] == [
+        "--standalone", "run", "hello"]
+    assert json.loads(run("service", "status").stdout)["args"] == ["service", "status"]
 
 
 # -- 15. unmanaged symlinks at the destination are refused -----------------
