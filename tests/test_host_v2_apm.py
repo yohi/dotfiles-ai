@@ -132,7 +132,7 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.5.0',
+            '@yohi/justice@6.6.0',
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -305,7 +305,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.5.0',
+            '@yohi/justice@6.6.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
@@ -347,7 +347,7 @@ class APMHostV2Tests(unittest.TestCase):
     def test_check_logs_only_explicit_host_dependency_changes(self):
         result = self.run_cli('--check')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('22 packages, 12 MCP entries', result.stdout)
+        self.assertIn('22 packages, 9 MCP entries', result.stdout)
         self.assertEqual(result.stderr.count('APM_HOST_V2_REWRITE:'), 0)
         self.assertEqual(result.stderr.count('APM_HOST_V2_EXCLUDE:'), 1)
         self.assertNotIn('greptileai/skills/skills/check-pr', result.stderr)

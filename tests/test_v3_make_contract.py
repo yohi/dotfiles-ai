@@ -929,19 +929,7 @@ def test_sync_refuses_when_tracked_generated_file_is_dirty(tmp_path: Path) -> No
     overwrite unsaved edits to generated tracked files (E-1: the SSOT lock
     remains a protected generated asset)."""
     fixture = _sync_fixture(tmp_path)
-    # The real repository tracks apm.lock.yaml even though .gitignore lists
-    # it (the lock was added against the rule); mirror that tracked-ignored
-    # state in the fixture so edits appear in `git diff` as they do for real.
-    subprocess.run(
-        ["git", "add", "-f", "apm.lock.yaml"], cwd=fixture.repo, check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ["git", "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
-         "-c", "user.email=fixture@example.invalid",
-         "commit", "-q", "-m", "track the committed lock"],
-        cwd=fixture.repo, check=True, capture_output=True,
-    )
+    # Fixture.create already committed the ignored lockfile as tracked.
     dirty = fixture.repo / "apm.lock.yaml"
     dirty.write_text(
         dirty.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8")
