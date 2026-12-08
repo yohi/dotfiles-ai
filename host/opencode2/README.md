@@ -373,10 +373,14 @@ compatibility pair remains preserved.
   private-server path. The native `service set disabled true` setting can
   still opt out of shared service discovery.
 - Local service lifecycle: `opencode service status|start|stop|restart`.
-  If the native default port is occupied by another profile, the upstream
-  service fails rather than attaching; choose an available local port with
-  `opencode service set port <port>` and start it again. No port is reserved
-  or written by dotfiles. Configuration/registration files must be owned,
+  The dedicated port is declared in `apm.yml` as `x-host-v2-service-port`
+  (49376 initially). `make install-opencode` reconciles only the port of the
+  stable native `service.json`, preserving other settings and credentials.
+  It refuses a changed port while a dedicated registration exists; stop the
+  dedicated service explicitly before reinstalling. Do not launch it concurrently
+  with installation. No global service is stopped or port reserved. If another
+  process occupies the chosen port, update the SSOT and reinstall; upstream
+  rejects the conflict instead of attaching. Configuration/registration files must be owned,
   private, regular files; non-loopback addresses, remote exposure and saved
   environment overrides of launcher isolation are refused. Explicit
   `--server`, remote flags, upgrade and uninstall remain blocked.

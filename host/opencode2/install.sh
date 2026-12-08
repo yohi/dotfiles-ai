@@ -38,6 +38,11 @@ if ! version="$(python3 "$repo_root/_scripts/generate-config.py" \
   printf 'install: cannot resolve the OpenCode V2 pin from the apm.yml SSOT\n' >&2
   exit 73
 fi
+if ! service_port="$(python3 "$repo_root/_scripts/generate-config.py" \
+    --bootstrap-service-port --manifest "$repo_root/apm.yml")"; then
+  printf 'install: cannot resolve Host V2 service port from apm.yml\n' >&2
+  exit 73
+fi
 version_witness="${OPENCODE_V2_VERSION:-}"
 if [[ -n "$version_witness" && "$version_witness" != "$version" ]]; then
   printf 'install: OPENCODE_V2_VERSION (%s) disagrees with the apm.yml SSOT pin (%s); refusing to operate\n' \
@@ -116,6 +121,8 @@ if ! render_artifact "$helper_template" "$helper_source" helper; then
 fi
 
 python3 "$helper_source" --home "$HOME" || exit 73
+# Preflight before deployment; never stop a running service implicitly.
+python3 "$source_dir/sync_service_port.py" --home "$HOME" --port "$service_port" --check || exit 73
 printf 'OpenCode V2 package: %s\nV2 prefix: %s\nV2 launchers: %s, %s\nV2 config: %s\n' \
   "$package" "$prefix" "$launcher_target" "$launcher_compat_target" "$config"
 
@@ -451,5 +458,6 @@ fi
 if [[ "$helper_state" == legacy ]]; then
   printf 'install: preserved previous-generation helper: %s (2.3.2)\n' "$helper_target"
 fi
+python3 "$source_dir/sync_service_port.py" --home "$HOME" --port "$service_port" --apply || exit 73
 printf 'Host V2 ready: %s (compat: %s)\nRun: %s --version\n' \
   "$launcher_target" "$launcher_compat_target" "$launcher_target"

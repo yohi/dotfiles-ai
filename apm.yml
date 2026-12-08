@@ -47,6 +47,9 @@ x-oc2-plugins:
   enabled: true
   allowlist: [superpowers]
 
+## Dedicated Host V2 native shared-service port (separate from global OpenCode).
+x-host-v2-service-port: 49376
+
 ## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true

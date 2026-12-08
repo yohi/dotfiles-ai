@@ -277,6 +277,43 @@ class HostOpenCode2Tests(unittest.TestCase):
         self.assertEqual(json.loads(config.read_text())["mcp"]["servers"], {})
         self.assertEqual(config.stat().st_mode & 0o777, 0o600)
 
+    def test_install_manages_service_port_and_preserves_native_settings(self) -> None:
+        self._cli()
+        config = self.home / ".config/opencode-v2/opencode/service.json"
+        config.parent.mkdir(parents=True)
+        original = {"port": 49374, "password": "test-credential", "env": {"PROVIDER_TOKEN": "test"}}
+        config.write_text(json.dumps(original))
+        config.chmod(0o600)
+        global_config = self.home / ".config/opencode/service.json"
+        global_config.parent.mkdir(parents=True)
+        global_config.write_text('{"port":49374}')
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(config.read_text()), {**original, "port": 49376})
+        self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+        before = config.read_bytes()
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(config.read_bytes(), before)
+        self.assertEqual(global_config.read_text(), '{"port":49374}')
+
+    def test_install_refuses_service_port_change_with_registration(self) -> None:
+        self._cli()
+        config = self.home / ".config/opencode-v2/opencode/service.json"
+        config.parent.mkdir(parents=True)
+        config.write_text('{"port":49374}')
+        config.chmod(0o600)
+        state = self.home / ".local/state/opencode-v2/opencode/service.json"
+        state.parent.mkdir(parents=True)
+        state.write_text('{"url":"http://127.0.0.1:49374"}')
+        state.chmod(0o600)
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self.assertIn("registration exists", result.stderr)
+        self.assertEqual(config.read_text(), '{"port":49374}')
+        self.assertTrue(state.exists())
+        self.assertFalse((self.home / ".local/bin/opencode").exists())
+
     def test_wrong_version_stops_before_installing_launcher(self) -> None:
         self._mock_npm()
         self.fake.write_text(FAKE_CLI.replace("opencode v2.4.2", "opencode v2.4.3"))

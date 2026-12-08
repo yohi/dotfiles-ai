@@ -269,6 +269,21 @@ _XVERSIONS_ENTRY_RE = re.compile(r'^(  [a-z][a-z0-9]+): "([^"]*)"$')
 _BLOCK_COMMENT_RE = re.compile(r"^(#|\s*$)")
 
 
+def _bootstrap_service_port(path: Path) -> int:
+    """Read the fixed top-level port scalar before the project venv exists."""
+    lines = _read_text(path).splitlines()
+    matches = [line for line in lines if re.match(
+        r"""^(?:x-host-v2-service-port|"x-host-v2-service-port"|'x-host-v2-service-port')\s*:""",
+        line,
+    )]
+    if len(matches) != 1:
+        raise ManifestContractError("expected exactly one x-host-v2-service-port scalar")
+    match = re.fullmatch(r"x-host-v2-service-port: ([1-9][0-9]{0,4})", matches[0])
+    if match is None or not 1024 <= int(match.group(1)) <= 65535:
+        raise ManifestContractError("x-host-v2-service-port must be a fixed integer 1024..65535")
+    return int(match.group(1))
+
+
 def _bootstrap_versions(path: Path) -> dict[str, str]:
     """Parse the version block with the standard library only.
 
@@ -1167,6 +1182,10 @@ def main(argv: list[str] | None = None) -> int:
              "library only",
     )
     commands.add_argument(
+        "--bootstrap-service-port", action="store_true",
+        help="print the Host V2 service port with the standard library only",
+    )
+    commands.add_argument(
         "--check", action="store_true",
         help="read-only compatibility check (requires --target)",
     )
@@ -1179,6 +1198,13 @@ def main(argv: list[str] | None = None) -> int:
         help="render the isolated Sandbox V2 config (requires --target sandbox)",
     )
     args = parser.parse_args(argv)
+
+    if args.bootstrap_service_port:
+        try:
+            print(_bootstrap_service_port(args.manifest))
+        except ManifestContractError as exc:
+            _fail(str(exc))
+        return EXIT_OK
 
     if args.bootstrap_version is not None:
         if args.bootstrap_version not in VERSION_KEYS:
