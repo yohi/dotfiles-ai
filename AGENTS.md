@@ -31,7 +31,8 @@ Gemini CLI remains excluded because of its local config structure; Codex is gene
 `apm.yml` is the single source of truth for OpenCode V2:
 
 - The `x-opencode` block declares the V2 SSOT (enabled providers, the
-  default model, and `common.forced_disabled_mcp`).
+  default model). APM owns MCP enablement and native passthrough options
+  through `dependencies.mcp`.
 - `opencode/opencode.jsonc` is a **tracked, owner-edited user asset**.
   Edit it directly; it is not generated from `apm.yml`.
 - The canonical deployment is `make setup` / `make sync`: the Make

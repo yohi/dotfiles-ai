@@ -163,11 +163,8 @@ dependencies:
 
     - "com.atlassian/atlassian-mcp-server"
 
-    # Cloudflare Portal mappings. The default portal is forced-disabled by the
-    # V2 SSOT (x-opencode.common.forced_disabled_mcp) until its current
-    # account-bound upstreams have been removed in the Cloudflare dashboard.
-    # Plain /mcp selects direct tools after Portal Code Mode becomes opt_in;
-    # while Portal remains enforced, the server still uses Code Mode.
+    # Cloudflare Portal mappings. MCP enablement and native passthrough
+    # options are owned by APM (enabled, codemode, etc.).
     - name: cf-mcp-portal
       title: "Cloudflare MCP Portal (Default / Common)"
       registry: false
@@ -640,13 +637,9 @@ x-versions:
 # The V2 renderer selects IDs from these sections once; legacy keys (provider,
 # enabled_providers, opencode_v2, x-host-v2-plugins, x-oc2-*) remain
 # authoritative for their current consumers until Task 3/4 replace them and
-# Task 5 deletes them. forced_disabled_mcp lists MCP server IDs that every
-# rendered OpenCode config must keep disabled:true (approval cannot
-# re-enable them from this SSOT).
+# Task 5 deletes them. MCP enablement is declared in dependencies.mcp.
 # --------------------------------------------------------------------------
 x-opencode:
-  common:
-    forced_disabled_mcp: []
   host:
     enabled_providers:
       - openai

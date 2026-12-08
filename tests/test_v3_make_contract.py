@@ -569,8 +569,8 @@ def test_sync_bootstraps_fresh_private_area(tmp_path: Path) -> None:
     assert config.is_file(), (
         "sync must deploy the first managed config without the retired Make seed")
     assert config.stat().st_mode & 0o777 == 0o600
-    assert json.loads(
-        config.read_text(encoding="utf-8"))["mcp"]["servers"]["codegraph"]["disabled"] is True
+    assert "disabled" not in json.loads(
+        config.read_text(encoding="utf-8"))["mcp"]["servers"]["codegraph"]
     assert (fixture.home / ".config/opencode-v2/opencode"
             / "apm-host-sync-state.json").is_file()
     # F-002: the single managed writer also deploys the rendered model

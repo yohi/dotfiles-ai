@@ -24,7 +24,7 @@ are not removed by this repository. The `sandbox/` OC2 runtime is unchanged.
 `apm.yml` is the SSOT for all OpenCode V2 flows (the `x-opencode` block
 declares the V2 provider/model SSOT). The APM Host sync creates
 a separate APM deployment snapshot, links selected asset directories into
-Host V2, and adds **disabled-by-default** APM MCP declarations. The
+Host V2, and deploys native APM MCP declarations. The
 `opencode/opencode.jsonc` user asset and the `sandbox/` runtime are not
 rewritten by the sync. No credentials are copied or moved.
 
@@ -120,9 +120,11 @@ opencode2 mcp list
   `~/.config/opencode-v2/opencode/`. Existing unrelated files/links cause
   a stop rather than being overwritten.
 - The APM-generated `opencode.json` must contain native V2
-  `mcp.servers`. New servers start disabled; existing server enablement
-  is preserved except for the SSOT forced-disabled policy. No MCP process
-  is launched during the sync. Inspect new servers before enabling them.
+  `mcp.servers`. APM owns enablement (`enabled: false` becomes
+  `disabled: true`; otherwise the native enabled default applies) and
+  passthrough options such as `codemode`. A sync restores the manifest
+  settings, including after a temporary live toggle. No MCP process is
+  launched during the sync.
 - Explicit `make sync` regenerates managed MCP definitions, plugins, models,
   providers and policies from SSOT, preserving unrelated configuration keys.
   Make persistent changes to these managed definitions in `apm.yml`.
@@ -138,13 +140,7 @@ opencode2 mcp list
   active project directory; it never performs an implicit `codegraph init`.
   The CLI must already be installed on the Host and any per-project index
   must be initialized explicitly with `codegraph init`.
-  For an existing Host V2 snapshot whose CodeGraph command still points
-  at the old wrapper, use the targeted, no-network update:
-  `uv run --no-project --with PyYAML python host/opencode2/sync_apm.py --refresh-codegraph`.
-  It validates APM ownership, updates only CodeGraph's native command,
-  preserves all current MCP enabled/disabled flags and the other Host V2
-  settings, without rewriting the APM receipt. A full sync also regenerates
-  other SSOT-managed settings; use the targeted command for CodeGraph alone.
+  Existing snapshots migrate to the official command through ordinary APM sync.
 - APM v0.39.4 real dependency-resolution and Host V2 live MCP/skill
   recognition have not been verified by the offline mock tests. Treat the
   first `--apply` as live acceptance. The actual APM manifest may require
@@ -426,13 +422,13 @@ independent platform configs. Its current routing:
 - Gemini CLI: only if explicitly included in root `targets` and already
   configured; the current disabled Gemini integration stays off
 - Existing Host OpenCode V2: model/provider sync and APM MCP/skill/command
-  snapshot sync, with Owner-selected MCP `disabled` flags preserved
+  snapshot sync, with MCP fields supplied by APM
 - OC2 Sandboxes: live runtime explicitly excluded; require separate Owner
   approval and runtime-specific acceptance for any changed Sandbox
 
-New MCP names remain **disabled by default**. The shared `cf-mcp-portal`
-remains disabled by policy. The sync does not copy credentials, install
-binaries, pull Git, toggle disabled features, or modify running Sandboxes.
+MCP enablement is declared in `dependencies.mcp` in `apm.yml`. The sync
+restores those declarations, does not copy credentials, install binaries,
+pull Git, or modify running Sandboxes.
 If a generated tracked file has local edits, the preflight stops before any
 apply steps. Existing user changes in unrelated working-tree paths are
 not reset or stashed.

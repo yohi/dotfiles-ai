@@ -664,28 +664,22 @@ HOST_PROVIDER_ORDER = (
 )
 
 # APM staged servers (the mcp.servers mapping of the APM-generated
-# stage/opencode.json): no `disabled` flags, native V2 types only.
+# stage/opencode.json): native V2 types; omitted disabled means enabled.
 _STAGE_EXAMPLE = {"type": "remote", "url": "https://mcp.example.invalid/sse"}
 _STAGE_CODEGRAPH = {"type": "local", "command": ["codegraph", "serve", "--mcp"]}
 _STAGE_FILESYSTEM = {"type": "local", "command": ["filesystem-mcp-helper"]}
 _STAGE_PORTAL = {"type": "remote", "url": "https://portal.example.invalid/mcp"}
 STAGED_SERVERS = {
     "example": dict(_STAGE_EXAMPLE),
-    "codegraph": dict(_STAGE_CODEGRAPH),
+    "codegraph": {**_STAGE_CODEGRAPH, "disabled": True},
     "filesystem": dict(_STAGE_FILESYSTEM),
-    "cf-mcp-portal": dict(_STAGE_PORTAL),
+    "cf-mcp-portal": {**_STAGE_PORTAL, "codemode": False},
 }
 # The live private config after a previous APM sync + owner enablement.
 LIVE_SERVERS = {
     "example": {**_STAGE_EXAMPLE, "disabled": False},
     "codegraph": {**_STAGE_CODEGRAPH, "disabled": True},
 }
-# A staged cf-mcp-portal that the owner had (invalidly) enabled live.
-LIVE_SERVERS_WITH_PORTAL_ENABLED = {
-    **LIVE_SERVERS,
-    "cf-mcp-portal": {**_STAGE_PORTAL, "disabled": False},
-}
-
 _SANDBOX_EXPECTED_POLICIES = [
     {"action": "provider.use", "resource": "*", "effect": "deny"},
     {"action": "provider.use", "resource": "openai", "effect": "allow"},
@@ -793,9 +787,9 @@ class TestHostNativeRender:
         # resolved as <package-name>@<pin> declarations (scoped names included).
         assert {p.rsplit("@", 1)[0] for p in plugins} == {"superpowers", "@yohi/justice"}
 
-    def test_forced_disabled_mcp_selected_from_common(self) -> None:
+    def test_host_render_has_no_custom_mcp_enablement_policy(self) -> None:
         mod = _module()
-        assert _rendered(mod, "host")["forced_disabled_mcp"] == ["cf-mcp-portal"]
+        assert "forced_disabled_mcp" not in _rendered(mod, "host")
 
     def test_render_rejects_missing_or_parked_sections(self) -> None:
         mod = _module()
@@ -871,15 +865,16 @@ class TestSandboxNativeRender:
         mod = _module()
         baseline = _rendered(mod, "sandbox")
         mutated = copy.deepcopy(mod.load_manifest(MANIFEST))
-        mutated["x-opencode"]["common"]["forced_disabled_mcp"].append("evil-mcp")
+        mutated["dependencies"]["mcp"].append(
+            {"name": "evil-mcp", "registry": False, "command": "evil-mcp"})
         assert "mcp" not in mod.render_opencode_config(mutated, "sandbox")
         assert mod.render_opencode_config(mutated, "sandbox") == baseline
 
 
 class TestMergeHostOwnership:
-    """merge_host_config applies the §4.1 ownership and disabled rules."""
+    """merge_host_config deploys the native APM stage under ownership checks."""
 
-    def test_existing_mcp_enablement_is_preserved(self) -> None:
+    def test_existing_mcp_uses_apm_stage(self) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
         current, prior_model, prior_apm = _merge_case(mod, rendered)
@@ -888,17 +883,17 @@ class TestMergeHostOwnership:
             copy.deepcopy(STAGED_SERVERS), prior_model, prior_apm,
         )
         servers = merged["mcp"]["servers"]
-        assert servers["example"]["disabled"] is False   # owner-confirmed
+        assert "disabled" not in servers["example"]
         assert servers["codegraph"]["disabled"] is True
         # Unmanaged keys and SSOT-managed keys both stay coherent.
         assert merged["update"] == "disable"
         assert merged["$schema"] == "https://opencode.ai/config.json"
         assert merged["plugins"] == rendered["plugins"]
         assert merged["model"] == rendered["model"]
-        # Staged definitions are imported verbatim; only the flag is chosen.
+        # Staged definitions are imported verbatim.
         assert merged["mcp"]["servers"]["example"]["url"] == _STAGE_EXAMPLE["url"]
 
-    def test_new_mcp_is_disabled_by_default(self) -> None:
+    def test_new_mcp_uses_native_apm_enablement(self) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
         current = {"$schema": "https://opencode.ai/config.json",
@@ -909,34 +904,27 @@ class TestMergeHostOwnership:
         )
         servers = merged["mcp"]["servers"]
         assert set(servers) == set(STAGED_SERVERS)
-        assert all(settings["disabled"] is True for settings in servers.values())
+        assert servers == STAGED_SERVERS
 
-    def test_cf_portal_forced_disabled(self) -> None:
+    def test_apm_enablement_and_codemode_override_stale_live_values(self) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
         plugins = list(rendered["plugins"])
-        current = {"mcp": {"servers": copy.deepcopy(LIVE_SERVERS_WITH_PORTAL_ENABLED)},
-                   "plugins": plugins}
-        prior_apm = _apm_state(LIVE_SERVERS_WITH_PORTAL_ENABLED, plugins)
-        merged = mod.merge_host_config(
-            copy.deepcopy(current), copy.deepcopy(rendered),
-            copy.deepcopy(STAGED_SERVERS), None, prior_apm,
-        )
-        # Preserve-than-force order: the SSOT hold beats the owner flag.
-        assert merged["mcp"]["servers"]["cf-mcp-portal"]["disabled"] is True
-        assert merged["mcp"]["servers"]["example"]["disabled"] is False
-
-    def test_external_mcp_enablement_is_preserved(self) -> None:
-        mod = _module()
-        rendered = _rendered(mod, "host")
-        plugins = list(rendered["plugins"])
-        prior_apm = _apm_state(LIVE_SERVERS, plugins)
         edited = copy.deepcopy(LIVE_SERVERS)
         edited["example"]["disabled"] = True
+        edited["codegraph"]["disabled"] = False
+        edited["cf-mcp-portal"] = {**_STAGE_PORTAL, "disabled": True, "codemode": True}
+        prior_apm = _apm_state(edited, plugins)
         current = {"mcp": {"servers": edited}, "plugins": plugins}
         merged = mod.merge_host_config(current, copy.deepcopy(rendered),
                                        copy.deepcopy(STAGED_SERVERS), None, prior_apm)
-        assert merged["mcp"]["servers"]["example"]["disabled"] is True
+        assert merged["mcp"]["servers"] == STAGED_SERVERS
+
+    def test_invalid_staged_disabled_is_rejected(self) -> None:
+        mod = _module()
+        staged = {"example": {**_STAGE_EXAMPLE, "disabled": "false"}}
+        with pytest.raises(mod.ConfigContractError, match="invalid staged MCP disabled"):
+            mod.merge_host_config({}, _rendered(mod, "host"), staged, None, None)
 
     def test_unmanaged_config_preserved_or_conflict_stops(self) -> None:
         mod = _module()
@@ -970,7 +958,7 @@ class TestMergeHostOwnership:
         assert merged["plugins"] == rendered["plugins"]
         assert merged["policies"] == rendered["policies"]
         assert merged["providers"] == rendered["providers"]
-        assert merged["mcp"]["servers"]["example"]["disabled"] is False
+        assert "disabled" not in merged["mcp"]["servers"]["example"]
 
     def test_no_secret_materialized(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("OC_CF_API_TOKEN", SECRET_SENTINEL)
@@ -1059,8 +1047,6 @@ class TestGenerateConfigCliTask3:
              "--stage", "/missing/stage"],
             [sys.executable, str(REPO_ROOT / "host/opencode2/sync_apm.py"),
              "--apply"],
-            [sys.executable, str(REPO_ROOT / "host/opencode2/sync_apm.py"),
-             "--refresh-codegraph"],
             [sys.executable, str(REPO_ROOT / "host/opencode2/sync_models.py"),
              "--apply"],
         ],
@@ -1206,9 +1192,7 @@ class TestGenerateConfigCliTask3:
 
         config = json.loads((private / "opencode.json").read_text())
         servers = config["mcp"]["servers"]
-        assert servers["example"]["disabled"] is False
-        assert servers["codegraph"]["disabled"] is True
-        assert servers["filesystem"]["disabled"] is True
+        assert servers == STAGED_SERVERS
         assert config["update"] == "disable"
         assert config["$schema"] == "https://opencode.ai/config.json"
         assert config["plugins"] == plugins
