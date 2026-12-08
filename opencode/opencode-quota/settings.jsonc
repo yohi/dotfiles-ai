@@ -7,6 +7,7 @@
     "show": true,
     "withSidebar": true,
     "home": true,
+    "hidden": ["opencode-go"],
     "detail": "auto",
     "width": 0,
     "autoScrollSeconds": 5
