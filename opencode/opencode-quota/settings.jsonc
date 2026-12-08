@@ -13,7 +13,7 @@
     "autoScrollSeconds": 5
   },
   "layout": {
-    "bar": "line",
+    "bar": "blocks",
     "evenUse": true
   },
   "colors": {
