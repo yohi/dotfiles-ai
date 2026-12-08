@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-12-08T06:08:01.209363+00:00'
+generated_at: '2026-12-08T06:11:37.258304+00:00'
 apm_version: 0.39.4
 manifest_targets:
 - codex
@@ -9091,15 +9091,6 @@ deployments:
   content_hash: sha256:573458ad2db7be3cf38de4473f66be8a7d17d3c75a37aa64edda37ca36901131
 - kind: uri
   target: mcp
-  value: io.github.SonarSource/sonarqube-mcp-server
-  runtime: antigravity
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:a7fe063b8a1837a4c49926dabed9973d4db76be13141e770beab90b16213a02f
-- kind: uri
-  target: mcp
   value: nexus
   runtime: antigravity
   scope: project
@@ -9179,15 +9170,6 @@ deployments:
   - .
   active_owner: .
   content_hash: sha256:a70f3ba35582b967a7ec0d6cd2cbf0bc483ae8abdfdebe2c229a6c130206283e
-- kind: uri
-  target: mcp
-  value: io.github.SonarSource/sonarqube-mcp-server
-  runtime: codex
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:20d2b311ba6370ce4a8bc205085f0b83bd86c17c765e07866d97b879c3c432f5
 - kind: uri
   target: mcp
   value: nexus
@@ -9271,15 +9253,6 @@ deployments:
   content_hash: sha256:7d45b69567be729c37ba4ae31f62a9f0b0305534c1f66cc88193197538b4bfb1
 - kind: uri
   target: mcp
-  value: io.github.SonarSource/sonarqube-mcp-server
-  runtime: opencode
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:65cb67502df868214ce5b3f34500239a2b0ffa0306982dbcf0635c56c4198921
-- kind: uri
-  target: mcp
   value: nexus
   runtime: opencode
   scope: project
@@ -9331,7 +9304,6 @@ mcp_servers:
 - chronos-graph
 - codegraph
 - com.atlassian/atlassian-mcp-server
-- io.github.SonarSource/sonarqube-mcp-server
 - nexus
 - skillport
 mcp_configs:
@@ -9429,8 +9401,6 @@ mcp_configs:
     title: CodeGraph MCP
   com.atlassian/atlassian-mcp-server:
     name: com.atlassian/atlassian-mcp-server
-  io.github.SonarSource/sonarqube-mcp-server:
-    name: io.github.SonarSource/sonarqube-mcp-server
   nexus:
     name: nexus
     transport: stdio
@@ -9469,7 +9439,6 @@ mcp_target_servers:
   - chronos-graph
   - codegraph
   - com.atlassian/atlassian-mcp-server
-  - io.github.SonarSource/sonarqube-mcp-server
   - nexus
   - skillport
   codex:
@@ -9480,7 +9449,6 @@ mcp_target_servers:
   - chronos-graph
   - codegraph
   - com.atlassian/atlassian-mcp-server
-  - io.github.SonarSource/sonarqube-mcp-server
   - nexus
   - skillport
   opencode:
@@ -9491,6 +9459,5 @@ mcp_target_servers:
   - chronos-graph
   - codegraph
   - com.atlassian/atlassian-mcp-server
-  - io.github.SonarSource/sonarqube-mcp-server
   - nexus
   - skillport
