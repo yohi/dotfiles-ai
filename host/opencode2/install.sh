@@ -301,7 +301,14 @@ classify_destination() {
   # Exact previously deployed 2.4.2 launcher/helper generations only.
   local previous_blob
   previous_blob="$(git hash-object --no-filters "$dest")"
-  if [[ "$kind" == helper && ( "$previous_blob" == 90c0f1bad7969a963f97dfaa3666c7e6287296a8 || "$previous_blob" == 9e1caa9483b0de4fab026f7d62d2286a9ab376ef ) ]] ||
+  # Include the exact config-root migration helper (a1ac5741) and the
+  # intermediate Sonar annotation revision (f9fbe4eb), not just the final
+  # PR #199 helper. All three have the same runtime implementation.
+  if [[ "$kind" == helper && (
+      "$previous_blob" == 90c0f1bad7969a963f97dfaa3666c7e6287296a8 ||
+      "$previous_blob" == f2e5d06e38ae863070d0ae044740f799f477aad7 ||
+      "$previous_blob" == e16f6b6c268a95003338ffd42171599b911bd351 ||
+      "$previous_blob" == 9e1caa9483b0de4fab026f7d62d2286a9ab376ef ) ]] ||
      [[ "$kind" == launcher && "$previous_blob" == 8382c2967b0be1821b7d7e64999267fbb73bc98f ]]; then
     printf 'managed:2.4.2\n'
     return

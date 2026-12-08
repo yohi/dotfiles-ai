@@ -230,20 +230,30 @@ class HostOpenCode2Tests(unittest.TestCase):
         self._cli()
         local_bin = self.home / ".local/bin"
         local_bin.mkdir(parents=True)
-        for name, fixture in (
-            ("opencode", "launcher.txt"), ("opencode2", "launcher.txt"),
-            ("path_safety.py", "helper.txt"), ("opencode2-path-safety.py", "helper.txt"),
+        fixtures = ROOT / "tests/fixtures/opencode2-standalone-2.4.2"
+        old_launcher = (fixtures / "launcher.txt").read_bytes()
+        old_helper = (fixtures / "helper.txt").read_bytes()
+        annotation = b"  # nosec S6549 -- bounded by the managed receipt and checkout validation"
+        self.assertEqual(old_helper.count(annotation), 1)
+        for revision, helper in (
+            ("a1ac5741", old_helper.replace(annotation, b"")),
+            ("f9fbe4eb", old_helper.replace(b"# nosec S6549", b"# nosec pythonsecurity:S6549")),
+            ("c97f12c1", old_helper),
         ):
-            old = ROOT / "tests/fixtures/opencode2-standalone-2.4.2" / fixture
-            (local_bin / name).write_bytes(old.read_bytes())
-            (local_bin / name).chmod(0o755 if name.startswith("opencode") and not name.endswith(".py") else 0o644)
-        result = self._run(INSTALLER, "--install")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        for name in ("opencode", "opencode2"):
-            self.assertEqual((local_bin / name).read_bytes(), LAUNCHER.read_bytes())
-        for name in ("path_safety.py", "opencode2-path-safety.py"):
-            self.assertEqual((local_bin / name).read_bytes(), HELPER.read_bytes())
-        self.assertEqual(self._run(INSTALLER, "--check").returncode, 0)
+            with self.subTest(revision=revision):
+                for name in ("opencode", "opencode2"):
+                    (local_bin / name).write_bytes(old_launcher)
+                    (local_bin / name).chmod(0o755)
+                for name in ("path_safety.py", "opencode2-path-safety.py"):
+                    (local_bin / name).write_bytes(helper)
+                    (local_bin / name).chmod(0o644)
+                result = self._run(INSTALLER, "--install")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in ("opencode", "opencode2"):
+                    self.assertEqual((local_bin / name).read_bytes(), LAUNCHER.read_bytes())
+                for name in ("path_safety.py", "opencode2-path-safety.py"):
+                    self.assertEqual((local_bin / name).read_bytes(), HELPER.read_bytes())
+                self.assertEqual(self._run(INSTALLER, "--check").returncode, 0)
 
     def _mock_npm(self) -> None:
         mock_bin = Path(self.dir.name) / "mockbin"
