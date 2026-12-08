@@ -164,6 +164,15 @@ Plugin package resolution, shared-service/TUI compatibility and actual quota
 responses must be verified on the host. The APM dependency lock is not a
 lock for native npm plugin packages.
 
+The tracked `opencode/opencode-quota/settings.jsonc` is the native Quota
+configuration, loaded through the existing config-root link. It hides the
+Quota sidebar and shows the Status Line below the composer, including on
+Home, with automatic width/detail and 5-second scrolling. No new sync
+writer is needed. The plugin's settings UI writes this same tracked file;
+review local edits before committing them. Keep credentials out of it.
+Other Quota runtime files remain ignored. Status Line is not the core TUI
+footer; coexistence with Compact is subject to host acceptance.
+
 Upstream: https://github.com/slkiser/opencode-quota/tree/v6.3.0
 
 ## Host V2 Native TUI plugins

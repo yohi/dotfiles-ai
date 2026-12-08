@@ -16,7 +16,7 @@ def migration_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     for relative in ("host/opencode2/path_safety.py",
                      "host/opencode2/link_config_root.py",
                      "_scripts/v3_apply_lock.py", "opencode/opencode.jsonc",
-                     "opencode/tui.json"):
+                     "opencode/tui.json", "opencode/opencode-quota/settings.jsonc"):
         dest = checkout / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / relative, dest)
@@ -123,6 +123,29 @@ def test_migration_refuses_justice_destination_conflict(tmp_path: Path) -> None:
     assert not config_dir.is_symlink()
     assert (config_dir / "justice.jsonc").read_bytes() == b'{"old":true}'
     assert (checkout / "opencode/justice.jsonc").read_bytes() == b'{"new":true}'
+
+
+def test_migration_exposes_tracked_quota_settings(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    tracked = checkout / "opencode/opencode-quota/settings.jsonc"
+    old = config_dir / "opencode-quota/settings.jsonc"
+    old.parent.mkdir()
+    shutil.copy2(tracked, old)
+    result = migrate(home, checkout)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert old.resolve() == tracked
+    assert old.read_bytes() == tracked.read_bytes()
+
+
+def test_migration_refuses_conflicting_quota_settings(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    old = config_dir / "opencode-quota/settings.jsonc"
+    old.parent.mkdir()
+    old.write_text('{"sidebar":{"show":true}}')
+    result = migrate(home, checkout)
+    assert result.returncode != 0 and "quota settings differ" in result.stderr
+    assert not config_dir.is_symlink()
+    assert old.read_text() == '{"sidebar":{"show":true}}'
 
 
 def test_migration_refuses_unknown_config_without_writes(tmp_path: Path) -> None:

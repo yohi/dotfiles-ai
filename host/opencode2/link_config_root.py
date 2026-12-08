@@ -19,7 +19,8 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "_scripts"))
 from v3_apply_lock import apply_lock  # noqa: E402
 
-TRACKED = {"README.md", "opencode.jsonc", "tui.json", "omo.jsonc", "docs"}
+TRACKED = {"README.md", "opencode.jsonc", "tui.json", "omo.jsonc", "docs",
+           "opencode-quota"}
 MIGRATED = {"opencode.json", "cli.json", "cli.jsonc", "apm-host-sync-state.json",
             "model-host-sync-state.json", "antigravity.json", "justice.jsonc"}
 ADAPTERS = {"AGENTS.md": "AGENTS.md", "skills": ".agents/skills",
@@ -86,6 +87,19 @@ def migration_plan(home: Path, old: Path, target: Path) -> tuple[list[Path], boo
         for item in sorted(old.iterdir()):
             name = item.name
             dest = target / name
+            if name == "opencode-quota":
+                # Admit only identical portable settings. Unknown runtime files
+                # or local edits must be reconciled by the owner, never dropped.
+                if (not item.is_symlink() and item.is_dir()
+                        and not dest.is_symlink() and dest.is_dir()
+                        and {entry.name for entry in item.iterdir()} == {"settings.jsonc"}):
+                    old_settings = item / "settings.jsonc"
+                    new_settings = dest / "settings.jsonc"
+                    if (not old_settings.is_symlink() and old_settings.is_file()
+                            and not new_settings.is_symlink() and new_settings.is_file()
+                            and old_settings.read_bytes() == new_settings.read_bytes()):
+                        continue
+                stop("existing quota settings differ from tracked source; reconcile before migration")
             if name in TRACKED:
                 previous = target / ("tui.jsonc" if name == "tui.json" else name)
                 if item.is_symlink() and os.readlink(item) in (str(previous), str(dest)):
@@ -117,6 +131,12 @@ def migration_plan(home: Path, old: Path, target: Path) -> tuple[list[Path], boo
             copies.append(item)
     # A checkout with unrelated generated state must not become a live config.
     for item in target.iterdir():
+        if item.name == "opencode-quota":
+            settings = item / "settings.jsonc"
+            if (item.is_symlink() or not item.is_dir()
+                    or {entry.name for entry in item.iterdir()} != {"settings.jsonc"}
+                    or settings.is_symlink() or not settings.is_file()):
+                stop("unsafe or unmanaged repo quota configuration")
         if item.name in TRACKED or item.name in CACHE:
             continue
         if item.name == "commands" and old_aliases:

@@ -161,21 +161,20 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_quota_requires_explicit_host_selection(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
-        manifest = {
-            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice', 'opencode-quota']},
-            'plugin': [
-                '@slkiser/opencode-quota@6.3.0',
-                '@yohi/justice@6.6.0',
-                '@slkiser/opencode-quota-extra@1.0.0',
-            ],
-        }
+        selection = {'enabled': True, 'allowlist': ['justice', 'opencode-quota']}
+        declarations = [
+            '@slkiser/opencode-quota@6.3.0',
+            '@yohi/justice@6.6.0',
+            '@slkiser/opencode-quota-extra@1.0.0',
+        ]
+        manifest = {'x-host-v2-plugins': selection, 'plugin': declarations}
         self.assertEqual(project_plugins(manifest), [
             '@yohi/justice@6.6.0', '@slkiser/opencode-quota@6.3.0',
         ])
-        manifest['x-host-v2-plugins']['allowlist'] = ['justice']
+        selection['allowlist'] = ['justice']
         self.assertEqual(project_plugins(manifest), ['@yohi/justice@6.6.0'])
-        manifest['x-host-v2-plugins']['allowlist'] = ['opencode-quota']
-        manifest['plugin'].remove('@slkiser/opencode-quota@6.3.0')
+        selection['allowlist'] = ['opencode-quota']
+        declarations.remove('@slkiser/opencode-quota@6.3.0')
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
             project_plugins(manifest)
 

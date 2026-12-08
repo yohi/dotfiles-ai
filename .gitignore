@@ -46,6 +46,9 @@ codex/skills/.system/
 !/opencode/opencode.jsonc
 !/opencode/tui.json
 !/opencode/omo.jsonc
+!/opencode/opencode-quota/
+/opencode/opencode-quota/*
+!/opencode/opencode-quota/settings.jsonc
 !/opencode/docs/
 /opencode/docs/*
 !/opencode/docs/global-rules
