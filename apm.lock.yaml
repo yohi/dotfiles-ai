@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-12-08T05:28:42.500715+00:00'
+generated_at: '2026-12-08T06:08:01.209363+00:00'
 apm_version: 0.39.4
 manifest_targets:
 - codex
@@ -9091,15 +9091,6 @@ deployments:
   content_hash: sha256:573458ad2db7be3cf38de4473f66be8a7d17d3c75a37aa64edda37ca36901131
 - kind: uri
   target: mcp
-  value: filesystem
-  runtime: antigravity
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:f7831f770404352f3b623e812961a8a838d90dd5417ec2394ae0bbb8fdbb031f
-- kind: uri
-  target: mcp
   value: io.github.SonarSource/sonarqube-mcp-server
   runtime: antigravity
   scope: project
@@ -9116,15 +9107,6 @@ deployments:
   - .
   active_owner: .
   content_hash: sha256:c9332f158cfbc0c69d4a86cbcca20286261553e90fb120e1cb4420567e654ecd
-- kind: uri
-  target: mcp
-  value: semgrep
-  runtime: antigravity
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:cdc155869e77e775f695ea4786c0947720301ba6512b202b039694b3dcf0086a
 - kind: uri
   target: mcp
   value: skillport
@@ -9199,15 +9181,6 @@ deployments:
   content_hash: sha256:a70f3ba35582b967a7ec0d6cd2cbf0bc483ae8abdfdebe2c229a6c130206283e
 - kind: uri
   target: mcp
-  value: filesystem
-  runtime: codex
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:6a41385b3d0f7050a0f18497de5b6c17c041e68a15b7aaf6c89cea6b5fd3e618
-- kind: uri
-  target: mcp
   value: io.github.SonarSource/sonarqube-mcp-server
   runtime: codex
   scope: project
@@ -9224,15 +9197,6 @@ deployments:
   - .
   active_owner: .
   content_hash: sha256:3ce92c3c1115cf28b1fb47ce736c226a5bedcad9c39a93e5a6a27b36f33e9152
-- kind: uri
-  target: mcp
-  value: semgrep
-  runtime: codex
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:fc6af5d0b826b564feb2d2b81ca6bd30747d7c02d1dc423e7a345ba7d1581a44
 - kind: uri
   target: mcp
   value: skillport
@@ -9307,15 +9271,6 @@ deployments:
   content_hash: sha256:7d45b69567be729c37ba4ae31f62a9f0b0305534c1f66cc88193197538b4bfb1
 - kind: uri
   target: mcp
-  value: filesystem
-  runtime: opencode
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:791efbdfa446709dd26af4becdd1e7a241d5169eef1c505d008307b241a949b2
-- kind: uri
-  target: mcp
   value: io.github.SonarSource/sonarqube-mcp-server
   runtime: opencode
   scope: project
@@ -9332,15 +9287,6 @@ deployments:
   - .
   active_owner: .
   content_hash: sha256:4d2c3ca36aa841c7409afde52a1e4046356f0b7e364b75620f9cbf3787792540
-- kind: uri
-  target: mcp
-  value: semgrep
-  runtime: opencode
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:5dd3fb51c600dc5bb8f963c3e7dd272696d27ea99b2cacfd78551e73a3cd1149
 - kind: uri
   target: mcp
   value: skillport
@@ -9385,10 +9331,8 @@ mcp_servers:
 - chronos-graph
 - codegraph
 - com.atlassian/atlassian-mcp-server
-- filesystem
 - io.github.SonarSource/sonarqube-mcp-server
 - nexus
-- semgrep
 - skillport
 mcp_configs:
   aws-mcp:
@@ -9485,18 +9429,6 @@ mcp_configs:
     title: CodeGraph MCP
   com.atlassian/atlassian-mcp-server:
     name: com.atlassian/atlassian-mcp-server
-  filesystem:
-    name: filesystem
-    transport: stdio
-    args:
-    - -y
-    - '@modelcontextprotocol/server-filesystem'
-    - ${env:PWD}
-    registry: false
-    command: npx
-    title: Filesystem MCP
-    standalone: true
-    timeout: 60000
   io.github.SonarSource/sonarqube-mcp-server:
     name: io.github.SonarSource/sonarqube-mcp-server
   nexus:
@@ -9518,23 +9450,6 @@ mcp_configs:
     title: Nexus
     timeout: 60000
     standalone: true
-  semgrep:
-    name: semgrep
-    transport: stdio
-    env:
-      SEMGREP_APP_TOKEN: ${env:SEMGREP_APP_TOKEN}
-    args:
-    - --python
-    - '3.13'
-    - semgrep-mcp
-    - -t
-    - stdio
-    - --semgrep-path
-    - ${env:HOME}/.local/bin/semgrep
-    registry: false
-    command: uvx
-    title: Semgrep MCP
-    timeout: 60000
   skillport:
     name: skillport
     transport: stdio
@@ -9554,10 +9469,8 @@ mcp_target_servers:
   - chronos-graph
   - codegraph
   - com.atlassian/atlassian-mcp-server
-  - filesystem
   - io.github.SonarSource/sonarqube-mcp-server
   - nexus
-  - semgrep
   - skillport
   codex:
   - aws-mcp
@@ -9567,10 +9480,8 @@ mcp_target_servers:
   - chronos-graph
   - codegraph
   - com.atlassian/atlassian-mcp-server
-  - filesystem
   - io.github.SonarSource/sonarqube-mcp-server
   - nexus
-  - semgrep
   - skillport
   opencode:
   - aws-mcp
@@ -9580,8 +9491,6 @@ mcp_target_servers:
   - chronos-graph
   - codegraph
   - com.atlassian/atlassian-mcp-server
-  - filesystem
   - io.github.SonarSource/sonarqube-mcp-server
   - nexus
-  - semgrep
   - skillport
