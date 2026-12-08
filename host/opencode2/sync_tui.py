@@ -15,7 +15,7 @@ from path_safety import check_chain, config_directory, validate_host_paths
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "_scripts"))
-from v3_apply_lock import apply_lock
+from v3_apply_lock import apply_lock  # noqa: E402
 
 SECTION = "x-host-v2-tui-plugins"
 CONFIG = ".config/opencode-v2/opencode/cli.json"

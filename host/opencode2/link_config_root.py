@@ -17,7 +17,7 @@ from path_safety import (
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "_scripts"))
-from v3_apply_lock import apply_lock
+from v3_apply_lock import apply_lock  # noqa: E402
 
 TRACKED = {"README.md", "opencode.jsonc", "tui.json", "omo.jsonc", "docs"}
 MIGRATED = {"opencode.json", "cli.json", "cli.jsonc", "apm-host-sync-state.json",
