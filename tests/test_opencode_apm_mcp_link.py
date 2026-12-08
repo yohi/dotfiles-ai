@@ -100,6 +100,48 @@ def test_migration_preserves_reconciliation_backup_and_justice(tmp_path: Path) -
     assert migrate(home, checkout).returncode == 0
 
 
+def test_migration_preserves_private_service_config(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    service = config_dir / "service.json"
+    content = b'{"port":49376,"password":"test-credential","env":{"PROVIDER_TOKEN":"test"}}\n'
+    service.write_bytes(content)
+    service.chmod(0o600)
+    result = migrate(home, checkout)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert config_dir.is_symlink()
+    assert service.resolve() == checkout / "opencode/service.json"
+    assert service.read_bytes() == content
+    assert service.stat().st_mode & 0o777 == 0o600
+    saved = list((home / ".config/opencode-v2").glob(
+        ".config-root-backup-*/previous-config/service.json"))
+    assert len(saved) == 1 and saved[0].read_bytes() == content
+    result = migrate(home, checkout)
+    assert result.returncode == 0 and "UNCHANGED" in result.stdout
+
+
+def test_migration_refuses_unsafe_service_config(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    service = config_dir / "service.json"
+    outside = home / "outside-service.json"
+    content = b'{"port":49376}\n'
+    outside.write_bytes(content)
+    outside.chmod(0o600)
+    service.symlink_to(outside)
+    result = migrate(home, checkout)
+    assert result.returncode != 0
+    assert service.is_symlink()
+    assert outside.read_bytes() == content
+    service.unlink()
+    service.write_bytes(content)
+    service.chmod(0o644)
+    result = migrate(home, checkout)
+    assert result.returncode != 0
+    assert service.read_bytes() == content
+    assert not config_dir.is_symlink()
+    assert not (checkout / "opencode/service.json").exists()
+    assert not (home / ".config/opencode-v2/.dotfiles-config-root").exists()
+
+
 def test_migration_refuses_symlinked_reconciliation_backup(tmp_path: Path) -> None:
     home, checkout, config_dir = migration_fixture(tmp_path)
     outside = tmp_path / "outside-backup"
