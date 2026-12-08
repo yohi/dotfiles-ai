@@ -14,10 +14,12 @@
   },
   "layout": {
     "bar": "blocks",
-    "evenUse": true
+    "evenUse": false
   },
   "colors": {
-    // Color by consumption pace relative to the quota reset window.
-    "levelBy": "pace"
+    "levelBy": "left"
+  },
+  "words": {
+    "percent": "left"
   }
 }
