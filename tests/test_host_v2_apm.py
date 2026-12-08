@@ -179,7 +179,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(project(manifest), [])
         selection['enabled'] = True
         selection['allowlist'] = ['superpowers']
-        manifest['plugin'].append('superpowers')
+        manifest['plugin'] = ['@yohi/justice@6.7.0', 'superpowers']
         self.assertEqual(project(manifest), ['superpowers'])
 
     def test_invalid_justice_preset_options_are_rejected(self):
