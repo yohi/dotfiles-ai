@@ -315,7 +315,7 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.6.0"
+  - "@yohi/justice@6.7.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.3.0"
   - "@yohi/akane@3.0.1"

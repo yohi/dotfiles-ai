@@ -1,7 +1,7 @@
 // vim: ft=jsonc
 // Justice Global configuration (schemaVersion 1); tracked owner asset.
 // Host V2 config root links to this checkout. Do not put credentials here.
-// Baseline: Justice 6.6.0 (apm.yml pin); schema also used by 6.7.0.
+// Baseline: Justice 6.7.0 (apm.yml pin).
 // Model IDs follow this branch's apm.yml. Native claude-agent/sonnet and
 // general/explore are from prior Host observations, not verified on 2.4.2.
 // gpt-6-sol is a distinct configured ID, not gpt-6.2-sol or a preset match.
