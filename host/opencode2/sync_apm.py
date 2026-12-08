@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
 from v3_apply_lock import apply_lock
 
 import yaml
-from path_safety import check_chain, validate_host_paths
+from path_safety import check_chain, config_directory, validate_host_paths
+from sync_tui import sync as sync_native_tui
 
 REPO = Path(__file__).resolve().parents[2]
 REQUIRED_APM = (0, 37, 0)
@@ -266,23 +267,45 @@ def stage_apm_source(stage: Path, rendered: str) -> None:
             shutil.copyfile(item, target / item.name)
 
 
+def stage_shared_commands(stage: Path) -> None:
+    """One writer for commands: add local command originals to the APM snapshot."""
+    source = REPO / "agent-commands"
+    if not source.exists():
+        return
+    if source.is_symlink() or not source.is_dir():
+        stop("unsafe shared command source")
+    target = check_chain(stage, COMMANDS_ADAPTER_PATH)
+    target.mkdir(parents=True, exist_ok=True)
+    for item in sorted(source.glob("*.md")):
+        if item.is_symlink() or not item.is_file():
+            stop("unsafe shared command source file")
+        dest = check_chain(stage, f"{COMMANDS_ADAPTER_PATH}/{item.name}")
+        if dest.exists():
+            if not dest.is_file():
+                stop("unsafe staged command destination")
+            # APM owns an existing same-name command; never overwrite it.
+            continue
+        shutil.copyfile(item, dest)
+
+
 def normalize_host_v2_stage(stage: Path) -> None:
-    """Adapt APM's unconverted SkillPort default to the private V2 adapter."""
+    """Keep Host V2 SkillPort isolated from the shared default skills path."""
     config_path = stage / OPENCODE_JSON_FILE
     config = read_object(config_path, root=stage)
     mcp = config.get("mcp")
     servers = mcp.get("servers") if isinstance(mcp, dict) else None
     skillport = servers.get("skillport") if isinstance(servers, dict) else None
-    environment = (
-        skillport.get("environment") if isinstance(skillport, dict) else None)
+    if not isinstance(skillport, dict):
+        return
+    environment = skillport.setdefault("environment", {})
     if not isinstance(environment, dict):
-        return
-
+        stop("invalid SkillPort environment in staged V2 config")
+    # APM no longer receives the default-expression env entry; use the native
+    # private path for V2 only. Other runtimes use SkillPort's own default.
     source_value = "${env:SKILLPORT_SKILLS_DIR:-.agents/skills}"
-    private_adapter = f"{{env:HOME}}/{PRIVATE_CONFIG_DIR}/skills"
-    if environment.get("SKILLPORT_SKILLS_DIR") != source_value:
+    if environment.get("SKILLPORT_SKILLS_DIR") not in (None, source_value):
         return
-    environment["SKILLPORT_SKILLS_DIR"] = private_adapter
+    environment["SKILLPORT_SKILLS_DIR"] = f"{{env:HOME}}/{PRIVATE_CONFIG_DIR}/skills"
     config_path.write_text(
         json.dumps(config, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
@@ -322,7 +345,7 @@ def _runtime_skill_ownership() -> set[str]:
 
 def _previous_snapshot_skill_names(home: Path) -> set[str]:
     """Recover the prior APM-owned skill set when upgrading from no receipt."""
-    private = home / PRIVATE_CONFIG_DIR
+    private = config_directory(home)
     state_path = private / APM_STATE_FILE
     if not state_path.exists() and not state_path.is_symlink():
         return set()
@@ -564,14 +587,13 @@ def preflight(
     machine is bootstrapped: the read-only path validation happens first, and
     only then the missing private area is created and the missing live
     config is treated as empty so the atomic writer deploys it. The
-    read-only --check keeps requiring an installed, non-symlinked area.
+    read-only --check requires a validated installed area.
     """
     validate_host_paths(home)
-    private = home / PRIVATE_CONFIG_DIR
+    private = config_directory(home)
     config_path = private / OPENCODE_JSON_FILE
-    if allow_missing_config and (not private.is_dir() or private.is_symlink()):
-        # check_chain rejected every symlink and V1 overlap above, so this
-        # leaf is either absent or absent under absent real directories.
+    if allow_missing_config and not private.exists():
+        # Fresh unlinked hosts are supported before explicit root migration.
         private.mkdir(parents=True)
     if not private.is_dir() or private.is_symlink():
         stop("V2 private configuration directory is unsafe")
@@ -603,84 +625,12 @@ def preflight(
     for name, settings in servers.items():
         if (not isinstance(name, str) or not name or not isinstance(settings, dict)
                 or settings.get("type") not in ("local", "remote")
-                or type(settings.get("disabled")) is not bool):
+                or ("disabled" in settings and type(settings["disabled"]) is not bool)):
             stop(f"V2 MCP server structure is invalid: {name}")
     for name in ("skills", "commands", AGENTS_FILE):
         destination_ok(private / name, prior, name)
     manifest, rendered, host_plugins = prepare_apm_manifest()
     return config, mcp, servers, plugins, manifest, rendered, host_plugins
-
-
-def refresh_codegraph_mcp(home: Path) -> None:
-    """Refresh only CodeGraph's Host V2 command, retaining MCP enablement."""
-    validate_host_paths(home)
-    manifest, _, _ = prepare_apm_manifest()
-    matches = [item for item in manifest["dependencies"]["mcp"]
-               if isinstance(item, dict) and item.get("name") == "codegraph"]
-    if (len(matches) != 1 or matches[0].get("command") != "codegraph"
-            or matches[0].get("args") != ["serve", "--mcp"]
-            or "cwd" in matches[0]):
-        stop("CodeGraph SSOT must use the official direct 'codegraph serve --mcp' entrypoint")
-    private = home / PRIVATE_CONFIG_DIR
-    if not private.is_dir() or private.is_symlink():
-        stop("Host V2 private configuration directory is unsafe")
-    config_path = private / OPENCODE_JSON_FILE
-    state_path = private / APM_STATE_FILE
-    config = read_object(config_path, root=private)
-    state = read_object(state_path, root=private)
-    mcp = config.get("mcp")
-    if not isinstance(mcp, dict) or not isinstance(mcp.get("servers"), dict):
-        stop("Host V2 has no mcp.servers")
-    servers = mcp["servers"]
-    validate_receipt(home, state, servers)
-    existing = servers.get("codegraph")
-    if not isinstance(existing, dict) or existing.get("type") != "local":
-        stop("CodeGraph is not an APM-managed local MCP")
-    command = existing.get("command")
-    args = existing.get("args")
-    if isinstance(command, list):
-        if (len(command) != 3 or command[1:] != ["serve", "--mcp"]
-                or not isinstance(command[0], str)):
-            stop("CodeGraph MCP command has unexpected structure")
-        executable = command[0]
-    elif isinstance(command, str) and args == ["serve", "--mcp"]:
-        executable = command
-    else:
-        stop("CodeGraph MCP command has unexpected structure")
-    legacy = (executable in ("_scripts/codegraph-bootstrap.sh",
-                             "./_scripts/codegraph-bootstrap.sh")
-              or executable.endswith("/_scripts/codegraph-bootstrap.sh"))
-    if not legacy and executable != "codegraph":
-        stop("CodeGraph MCP is not on the known bootstrap or official entrypoint")
-    # Keep every other CodeGraph attribute (including disabled/codemode/env)
-    # and every other MCP entry intact. Convert into native V2 command list.
-    updated = {k: v for k, v in existing.items() if k not in ("command", "args", "cwd")}
-    updated["command"] = ["codegraph", "serve", "--mcp"]
-    if updated == existing:
-        print("NO_CHANGE: CodeGraph already uses codegraph serve --mcp")
-        return
-    newer = dict(servers)
-    newer["codegraph"] = updated
-    # Check for concurrent edits before replacing the live config.
-    if (read_object(config_path, root=private) != config
-            or read_object(state_path, root=private) != state):
-        stop("Host V2 configuration changed during CodeGraph update")
-    config["mcp"] = {**mcp, "servers": newer}
-    # A command refresh does not alter snapshot ownership or need a receipt write.
-    fd, tmp = tempfile.mkstemp(prefix=".codegraph-sync-", dir=private)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(config, stream, indent=2, ensure_ascii=False)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, config_path)
-    finally:
-        if os.path.lexists(tmp):
-            os.unlink(tmp)
-    print("UPDATED: Host V2 CodeGraph now uses codegraph serve --mcp")
-    print("All MCP enablement flags preserved; no index initialization or network calls.")
 
 
 def _run_managed_writer(
@@ -718,6 +668,7 @@ def _run_managed_writer(
 
 
 def apply(apm: str, home: Path, version: str) -> None:
+    print(sync_native_tui(home))
     _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
     previously_managed = _runtime_skill_ownership()
     previously_managed.update(_previous_snapshot_skill_names(home))
@@ -737,6 +688,7 @@ def apply(apm: str, home: Path, version: str) -> None:
             # --root redirects writes only; it cannot redirect manifest input.
             subprocess.run([apm, *args], cwd=stage, check=True)
         normalize_host_v2_stage(stage)
+        stage_shared_commands(stage)
         # The staged git worktree exists only to back APM's deployed-file
         # gitignore check while APM runs; it is not part of the snapshot.
         shutil.rmtree(stage / ".git", ignore_errors=True)
@@ -747,6 +699,7 @@ def apply(apm: str, home: Path, version: str) -> None:
         # the stage. The prior snapshot/receipt identify stale owned skills;
         # unrelated runtime entries remain untouched.
         refresh_runtime_skills(stage, previously_managed=previously_managed)
+        print(sync_native_tui(home, write=True))
     finally:
         # The stage was either consumed into the snapshot by the writer or is
         # abandoned after a failure; it is unpublished process scaffolding.
@@ -758,8 +711,6 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--check", action="store_true", help="read-only compatibility check")
     group.add_argument("--apply", action="store_true", help="explicit APM staging and V2-only sync")
-    group.add_argument("--refresh-codegraph", action="store_true",
-                       help="repair only CodeGraph MCP entry from SSOT without reinstalling APM")
     args = parser.parse_args()
     home = Path(os.environ.get("HOME", ""))
     if not home.is_absolute() or not home.is_dir():
@@ -776,6 +727,7 @@ def main() -> int:
                  f"{expected_version}")
         print(f"APM {version}; source={REPO / 'apm.yml'}; target=opencode")
         manifest, rendered, host_plugins = preflight(home)[4:]
+        print(sync_native_tui(home))
         print(f"CHECK_ONLY: APM-only manifest valid; "
               f"{len(manifest['dependencies']['apm'])} packages, "
               f"{len(manifest['dependencies']['mcp'])} MCP entries, "
@@ -784,9 +736,6 @@ def main() -> int:
         print("No files changed; this does not resolve or execute dependencies.")
         return 0
     with apply_lock(home):
-        if args.refresh_codegraph:
-            refresh_codegraph_mcp(home)
-            return 0
         apm = os.environ.get("HOST_V2_APM_BIN", "apm")
         version = apm_version(apm)
         expected_version = expected_apm_version()

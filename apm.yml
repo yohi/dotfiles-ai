@@ -47,9 +47,26 @@ x-oc2-plugins:
   enabled: true
   allowlist: [superpowers]
 
+## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true
   allowlist: [superpowers, justice]
+
+# Host native TUI only. Exact published versions; the CLI resolves packages.
+x-host-v2-tui-plugins:
+  enabled: true
+  plugins:
+    herdr-opencode-child-panes:
+      version: "2.1.0"
+      options: {}
+    opencode-tui-compact:
+      version: "0.1.0"
+      options:
+        mode: comfortable
+        metrics: true
+        adaptive: true
+        adaptiveComposer: true
+        statusColors: true
 
 x-oc2-phase4:
   enabled: true
@@ -89,28 +106,30 @@ skills:
 # fingerprint, while its cursor-only hook file stays unapproved (parked, never
 # deployed) -- the reach APM <= 0.31 filename routing gave it (cursor only;
 # cursor is not an active target). Fingerprints are content-bound: re-pin
-# after a superpowers update. Without this pin, pinned APM 0.39.1 refuses the
+# after a superpowers update. With APM 0.39.1, removing this pin refused the
 # whole install: its hook filename routing migration guard fails closed on
 # the cursor file that targets=[opencode, codex] would newly reach.
-# APM 0.39.1 also records the package as gated_pending_approval in the lock,
+# APM 0.39.1 also recorded the package as gated_pending_approval in the lock,
 # so `apm audit --ci` fails its hook-approval-pins check on the merged
 # .codex/hooks.json entry the install itself keeps; whole-plugin approval
 # would clear that check but then the migration guard refuses the install
 # instead. Both paths cannot pass at once (known APM 0.39.1 contract gap,
-# recorded at .apm/instructions and carried to the Owner checkpoint); CI
-# does not run audit --ci, so CI is unaffected.
+# recorded at .apm/instructions). Re-evaluate both behaviors during the
+# 0.39.4 lockfile regeneration; do not remove the per-hook approval or
+# approve the whole plugin as an automatic workaround.
 # --------------------------------------------------------------------------
 executables:
   allow:
-    obra/superpowers#v6.4.2:
+    obra/superpowers#v7.0.2:
       hooks:
-        hooks/hooks.json: "sha256:b4c57e20f6fc2d58f9d00e03c7e5aa62b8849293f1117e059b04a58ed790b7d1"
+        hooks/hooks.json: "sha256:445b8e860bf0c10a497a6a4f72467b1ba6d25b0718208b145b47693ad063fe65"
 
 # APM Standard Dependencies
 dependencies:
   # Skills
   apm:
-    - obra/superpowers#v6.4.2
+    # Keep the OpenCode native plugin ref below on this same release.
+    - obra/superpowers#v7.0.2
     - anthropics/skills
     - coderabbitai/skills
     - greptileai/skills//check-pr
@@ -144,13 +163,8 @@ dependencies:
 
     - "com.atlassian/atlassian-mcp-server"
 
-    - "io.github.SonarSource/sonarqube-mcp-server"
-
-    # Cloudflare Portal mappings. The default portal is forced-disabled by the
-    # V2 SSOT (x-opencode.common.forced_disabled_mcp) until its current
-    # account-bound upstreams have been removed in the Cloudflare dashboard.
-    # Plain /mcp selects direct tools after Portal Code Mode becomes opt_in;
-    # while Portal remains enforced, the server still uses Code Mode.
+    # Cloudflare Portal mappings. MCP enablement and native passthrough
+    # options are owned by APM (enabled, codemode, etc.).
     - name: cf-mcp-portal
       title: "Cloudflare MCP Portal (Default / Common)"
       registry: false
@@ -210,35 +224,6 @@ dependencies:
         - "serve"
         - "--mcp"
 
-    - name: filesystem
-      title: "Filesystem MCP"
-      registry: false
-      transport: stdio
-      command: "npx"
-      args:
-        - "-y"
-        - "@modelcontextprotocol/server-filesystem"
-        - "${env:PWD}"
-      standalone: true
-      timeout: 60000
-
-    - name: semgrep
-      title: "Semgrep MCP"
-      registry: false
-      transport: stdio
-      command: "uvx"
-      args:
-        - "--python"
-        - "3.13"
-        - "semgrep-mcp"
-        - "-t"
-        - "stdio"
-        - "--semgrep-path"
-        - "${env:HOME}/.local/bin/semgrep"
-      env:
-        SEMGREP_APP_TOKEN: "${env:SEMGREP_APP_TOKEN}"
-      timeout: 60000
-
     - name: skillport
       title: "Skillport"
       registry: false
@@ -246,8 +231,8 @@ dependencies:
       command: "uvx"
       args:
         - "skillport-mcp"
-      env:
-        SKILLPORT_SKILLS_DIR: "${env:SKILLPORT_SKILLS_DIR:-.agents/skills}"
+      # SkillPort uses ~/.skillport/skills by default. sync-profiles links
+      # that directory to the shared runtime; Host V2 uses its private adapter.
       standalone: true
       timeout: 60000
 
@@ -258,7 +243,7 @@ dependencies:
       command: "npx"
       args:
         - "-y"
-        - "@yohi/nexus@2.10.1"
+        - "@yohi/nexus@2.11.1"
         - "http-bridge"
       env:
         LOG_LEVEL: "ERROR"
@@ -319,19 +304,20 @@ shell: bash
 snapshot: true
 
 plugin:
+  # Native bootstrap/skill registration required by the upstream OpenCode integration.
+  # Keep this ref aligned with dependencies.apm; the manifest contract rejects YAML aliases.
   - "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2"
-  # - "@yohi/sibyl/server@1.0.0"
-  - "file://{env:HOME}/program/private/sibyl/dist/server.js"
+  # Sibyl 3.x is TUI-only; it is not a server plugin. Keep its sandbox artifact
+  # pin in x-oc2-phase4. Host TUI registration requires a separate cli.json entry.
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  # - "file://{env:HOME}/program/private/justice-v4/dist/opencode-plugin.js"
-  - "@yohi/justice@6.0.0-rc.1"
-  - "@yohi/akane@1.6.2"
+  - "@yohi/justice@6.6.0"
+  - "@yohi/akane@3.0.1"
   - "@yohi/chronos-gate@1.1.0"
-  - "@yohi/cloudflare-ai-gateway-chatgpt@0.3.0"
+  - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
   # - "./plugins/herdr-opencode-child-panes/index.js"
-  - "@yohi/herdr-opencode-child-panes@1.0.1"
+  - "@yohi/herdr-opencode-child-panes@2.0.0"
 
 disabled_providers: []
 
@@ -642,7 +628,7 @@ opencode_v2:
 # project venv does not exist yet, so keep the fixed form below.
 # --------------------------------------------------------------------------
 x-versions:
-  apm: "0.39.1"
+  apm: "0.39.4"
   opencode: "2.4.2"
   uv: "0.11.19"
 
@@ -651,14 +637,9 @@ x-versions:
 # The V2 renderer selects IDs from these sections once; legacy keys (provider,
 # enabled_providers, opencode_v2, x-host-v2-plugins, x-oc2-*) remain
 # authoritative for their current consumers until Task 3/4 replace them and
-# Task 5 deletes them. forced_disabled_mcp lists MCP server IDs that every
-# rendered OpenCode config must keep disabled:true (approval cannot
-# re-enable them from this SSOT).
+# Task 5 deletes them. MCP enablement is declared in dependencies.mcp.
 # --------------------------------------------------------------------------
 x-opencode:
-  common:
-    forced_disabled_mcp:
-      - cf-mcp-portal
   host:
     enabled_providers:
       - openai
@@ -676,9 +657,7 @@ x-opencode:
     allowed_models:
       - openai/gpt-6-luna
       - cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code
-    plugins_allowlist:
-      - superpowers
-      - justice
+    # Host plugin selection is owned by x-host-v2-plugins above.
 
   sandbox:
     enabled_providers:

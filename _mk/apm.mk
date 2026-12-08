@@ -101,8 +101,8 @@ update-lock-impl: ## (内部) apm install --no-frozen で apm.lock.yaml を更�
 		echo "   変更をコミットまたは退避してから再実行してください"; \
 		exit 1; \
 	fi
-	@echo "📝 apm install --no-frozen で apm.lock.yaml を更新中 (明示入口のみ)..."
-	@apm install --no-frozen
+	@echo "📝 隔離 worktree で APM lockfile を更新・検証中..."
+	@python3 -B _scripts/update_apm_lock.py
 	@echo "✅ apm.lock.yaml を更新しました。コミット後に 'make sync' を実行してください"
 
 # [互換] 旧 apm-install 入口 → v3 sync への薄い委譲

@@ -16,7 +16,7 @@ are not removed by this repository. The `sandbox/` OC2 runtime is unchanged.
 | Item | v3 Host V2 |
 | --- | --- |
 | CLI | `~/.local/bin/opencode2` launcher (manual `install.sh`) and pinned `@opencode/cli@2.4.2` (`make install-opencode`) |
-| Config | ~/.config/opencode-v2/opencode |
+| Config | ~/.config/opencode-v2/opencode → current dotfiles-ai/opencode (one managed root link) |
 | Data and auth DB | ~/.local/share/opencode-v2/opencode |
 | Cache and state | ~/.cache/opencode-v2 and ~/.local/state/opencode-v2 |
 | Service | --standalone private server per invocation |
@@ -24,19 +24,64 @@ are not removed by this repository. The `sandbox/` OC2 runtime is unchanged.
 `apm.yml` is the SSOT for all OpenCode V2 flows (the `x-opencode` block
 declares the V2 provider/model SSOT). The APM Host sync creates
 a separate APM deployment snapshot, links selected asset directories into
-Host V2, and adds **disabled-by-default** APM MCP declarations. The
+Host V2, and deploys native APM MCP declarations. The
 `opencode/opencode.jsonc` user asset and the `sandbox/` runtime are not
 rewritten by the sync. No credentials are copied or moved.
 
 
+## Config-root migration
+
+The complete Host configuration directory is linked to the current checkout's
+`opencode/` directory. Git tracks only portable source files (including
+`tui.json`, without the old V1 plugin declarations); `opencode.json`,
+`cli.json`, ownership receipts, snapshot adapters and other runtime files are
+ignored by default. Native TUI plugins remain in the `apm.yml` SSOT.
+The old file-level links are no longer created.
+
+On an existing machine, stop the running Host TUI, update the standard
+launcher/path helper, then migrate the root explicitly:
+
+```sh
+make install-opencode
+make setup-opencode
+make check-host-tui
+make sync-host-tui
+# Once the APM lockfile is current:
+make sync
+```
+
+The migration verifies the exact checkout, rejects V1 overlap and foreign
+links, and records the canonical target in a mode-0600 receipt outside the
+linked directory. Old configuration and generated command aliases are
+preserved in a private backup under `~/.config/opencode-v2/`. Managed JSON,
+local `justice.jsonc` and snapshot links are carried forward byte-for-byte;
+historical `apm-reconcile-backup-*` directories remain in the saved old
+configuration, never copied into the active root. Old CLI install caches
+are left in the backup for regeneration. Conflicting user configs, unknown entries or
+pre-existing foreign runtime state stop before migration; reconcile them
+rather than discarding user data. A source-tree writer refuses a link into
+another checkout. An older preserved compatibility launcher may not support
+the root link; use the updated standard `opencode` launcher.
+Data, authentication DBs, caches, state and APM snapshots outside the config
+root remain private and are not moved. Do not share the checkout with the
+V1 config root. `.gitignore` is not a secret-storage security boundary.
+
+Shared commands are copied from `agent-commands/` into the APM snapshot
+after compile, with existing APM same-name outputs taking precedence. The
+APM snapshot is the only owner of the live commands adapter; the legacy
+Make command linker and cleaner no longer write/remove it.
+
 ## Microsoft APM (Host V2 only, opt-in)
 
-Microsoft APM **v0.39.1 exactly** is required (pinned by `apm.yml`; any other
-runtime version fails closed). It is installed by `make install-apm`. The lockfile's
-`apm_version: 0.31.0` is a previous generation marker, not necessarily
-the installed APM CLI version. Install/upgrade APM separately using its
-current package manager, and verify `apm --version`. No APM upgrade is
-performed automatically.
+Microsoft APM **v0.39.4 exactly** is required (pinned by `apm.yml`; any other
+runtime version fails closed). Install or update it with `make install-apm`
+or `make update-apm`, and verify `apm --version`. Before deploying a version
+update, regenerate the lockfile with `make update-lock` from a clean checkout.
+The command creates a temporary detached Git worktree, verifies frozen replay,
+and imports only the generated lockfile; commit it before syncing. APM 0.39.2 and later write lockfiles that older
+APM 0.37.0–0.39.1 cannot read; update all consumers together.
+APM 0.39.4 changes sibling-skill links and Gemini/Codex MCP environment
+references; verify the frozen replay and affected MCP declarations.
 
 ```bash
 uv run --no-project --with PyYAML python -m unittest discover -s tests -p 'test_host_v2_apm.py' -v
@@ -75,9 +120,11 @@ opencode2 mcp list
   `~/.config/opencode-v2/opencode/`. Existing unrelated files/links cause
   a stop rather than being overwritten.
 - The APM-generated `opencode.json` must contain native V2
-  `mcp.servers`. New servers start disabled; existing server enablement
-  is preserved except for the SSOT forced-disabled policy. No MCP process
-  is launched during the sync. Inspect new servers before enabling them.
+  `mcp.servers`. APM owns enablement (`enabled: false` becomes
+  `disabled: true`; otherwise the native enabled default applies) and
+  passthrough options such as `codemode`. A sync restores the manifest
+  settings, including after a temporary live toggle. No MCP process is
+  launched during the sync.
 - Explicit `make sync` regenerates managed MCP definitions, plugins, models,
   providers and policies from SSOT, preserving unrelated configuration keys.
   Make persistent changes to these managed definitions in `apm.yml`.
@@ -93,19 +140,66 @@ opencode2 mcp list
   active project directory; it never performs an implicit `codegraph init`.
   The CLI must already be installed on the Host and any per-project index
   must be initialized explicitly with `codegraph init`.
-  For an existing Host V2 snapshot whose CodeGraph command still points
-  at the old wrapper, use the targeted, no-network update:
-  `uv run --no-project --with PyYAML python host/opencode2/sync_apm.py --refresh-codegraph`.
-  It validates APM ownership, updates only CodeGraph's native command,
-  preserves all current MCP enabled/disabled flags and the other Host V2
-  settings, without rewriting the APM receipt. A full sync also regenerates
-  other SSOT-managed settings; use the targeted command for CodeGraph alone.
-- APM v0.39.1 real dependency-resolution and Host V2 live MCP/skill
+  Existing snapshots migrate to the official command through ordinary APM sync.
+- APM v0.39.4 real dependency-resolution and Host V2 live MCP/skill
   recognition have not been verified by the offline mock tests. Treat the
   first `--apply` as live acceptance. The actual APM manifest may require
   explicit trust/approval for some MCP and package dependencies.
 
-APM release: https://github.com/microsoft/apm/releases/tag/v0.39.1
+APM release: https://github.com/microsoft/apm/releases/tag/v0.39.4
+
+## Host V2 Native TUI plugins
+
+`x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI selection.
+It does not enter the APM dependency projection, the Host server plugin list
+or Sandbox. Each entry pins an exact published GitHub Packages version.
+OpenCode resolves packages using its registry configuration on TUI startup.
+No local checkout, independent installer or source build is required by sync.
+
+Before applying the new pins, ensure the host can read the `@yohi` scope
+from `https://npm.pkg.github.com`. Configure registry access and read-only
+package authentication outside this repository; never put credentials in
+`apm.yml` or `cli.json`. Check npm registry access without installing:
+
+```bash
+npm view @yohi/herdr-opencode-child-panes@2.1.0 version --registry=https://npm.pkg.github.com
+npm view @yohi/opencode-tui-compact@0.1.0 version --registry=https://npm.pkg.github.com
+make check-host-tui
+make sync-host-tui
+```
+
+The npm checks prove registry access for npm, not OpenCode's resolver.
+The targeted make commands only reconcile configuration offline; they do not
+fetch packages, verify registry availability, run APM or update its lock.
+Restart the TUI and verify package loading. This is not a frozen transitive
+dependency or tarball integrity guarantee.
+
+The writer preserves unrelated CLI keys, plugin entries and unspecified
+options. Explicit SSOT options win. It migrates the exact two old checkout
+paths and the old Herdr 2.1.0 installation path without deleting any local
+files; exact versioned references to the two managed package identities
+are updated to the current pins. Duplicates or unmanaged alternative
+references, invalid JSON and symlinked config paths are refused.
+`enabled: false` removes only these managed entries; absent selection is a
+no-op. The canonical `make sync` / `make setup` Host APM step validates
+before staging and reconciles after successful APM deployment, including
+on fresh hosts. The old `make install-host-tui` target is retired.
+Keep previous local packages and checkouts until registry loading is
+verified. Back up cli.json before migration; if the native resolver fails,
+stop the TUI and restore the saved cli.json (do not rerun sync until the
+registry issue is resolved).
+
+The default Compact options are comfortable, metrics, adaptive status,
+adaptive Composer and semantic colors. Restart the affected TUI to load
+changes. This configuration does not change authentication profiles,
+Herdr ownership checks or launcher/service behavior. The existing standard
+Host launcher uses standalone mode, which is outside the Herdr management
+profile; actual pane management requires the separately authorized
+registered local-service Root TUI environment and its existing authentication
+opt-in. The two plugins are registered assuming OpenCode 2.4.2 compatibility
+for this integration; their current source version gates/profile contracts
+still target 2.3.2. No 2.4.2 runtime acceptance is claimed and this sync does
+not bypass those checks. The older V1/legacy assets are not modified.
 
 ## Host V2 model settings (SSOT-driven)
 
@@ -322,19 +416,19 @@ independent platform configs. Its current routing:
 
 - Root APM `targets` (`opencode`, `codex`): install/compile, skill adapters,
   generated instructions and commands, then the OpenCode V2 and Codex host
-  bindings (`setup-opencode` user-config link, Codex config link)
+  bindings (`setup-opencode` config-root link, Codex config link)
 - Existing Claude Code profile: Claude user-scope APM MCP/settings sync
 - Existing Antigravity profile: explicit Antigravity APM target sync
 - Gemini CLI: only if explicitly included in root `targets` and already
   configured; the current disabled Gemini integration stays off
 - Existing Host OpenCode V2: model/provider sync and APM MCP/skill/command
-  snapshot sync, with Owner-selected MCP `disabled` flags preserved
+  snapshot sync, with MCP fields supplied by APM
 - OC2 Sandboxes: live runtime explicitly excluded; require separate Owner
   approval and runtime-specific acceptance for any changed Sandbox
 
-New MCP names remain **disabled by default**. The shared `cf-mcp-portal`
-remains disabled by policy. The sync does not copy credentials, install
-binaries, pull Git, toggle disabled features, or modify running Sandboxes.
+MCP enablement is declared in `dependencies.mcp` in `apm.yml`. The sync
+restores those declarations, does not copy credentials, install binaries,
+pull Git, or modify running Sandboxes.
 If a generated tracked file has local edits, the preflight stops before any
 apply steps. Existing user changes in unrelated working-tree paths are
 not reset or stashed.

@@ -32,9 +32,6 @@ enabled_providers:
 # OpenCode V2 native selection (v3 SSOT). Must stay consistent with the
 # legacy enabled_providers/opencode_v2 mirror above until Task 5 deletes it.
 x-opencode:
-  common:
-    forced_disabled_mcp:
-      - cf-mcp-portal
   host:
     enabled_providers:
       - openai

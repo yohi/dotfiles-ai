@@ -38,12 +38,18 @@ codex/.tmp/
 .tmp/
 codex/skills/.system/
 
-# OpenCode
-opencode/oh-my-*.json*
-!opencode/oh-my-*.json*.template
-!opencode/personal.env
-!opencode/work.env
-!opencode/oh-my-openagent.jsonc
+# OpenCode Host config root: track only intentional portable source assets.
+# Runtime outputs, local config, credentials, receipts, caches and adapters
+# are ignored by default. Already tracked assets require explicit removal.
+/opencode/*
+!/opencode/README.md
+!/opencode/opencode.jsonc
+!/opencode/tui.json
+!/opencode/omo.jsonc
+!/opencode/docs/
+/opencode/docs/*
+!/opencode/docs/global-rules
+!/opencode/docs/agent-skills
 .mcp.json
 .serena/
 .env

@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -7,52 +8,145 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 V2_FIXED_CONFIG_ROOT = ".config/opencode-v2/opencode"
 
 
-def test_setup_opencode_leaves_apm_managed_config_to_host_owner(
-    tmp_path: Path,
-) -> None:
-    """v3: opencode.json / AGENTS.md / skills / commands in the V2 private
-    config dir are owned by host/opencode2/sync_apm.py (APM stage adapter,
-    design §119 single writer). setup-opencode must not replace them.
-
-    A-8 / M-20: the link mechanism is exercised on the default fixed config
-    root under a tmp HOME (the only root the V2 launcher reads)."""
+def migration_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Never populate the real checkout when testing a linked config root."""
     home = tmp_path / "home"
     home.mkdir()
+    checkout = tmp_path / "checkout"
+    for relative in ("host/opencode2/path_safety.py",
+                     "host/opencode2/link_config_root.py",
+                     "_scripts/v3_apply_lock.py", "opencode/opencode.jsonc",
+                     "opencode/tui.json"):
+        dest = checkout / relative
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / relative, dest)
     config_dir = home / V2_FIXED_CONFIG_ROOT
     config_dir.mkdir(parents=True)
-    # The APM-managed opencode.json is deployed by sync_apm.py as a regular
-    # file (chmod 600); setup-opencode is a different writer and must keep it.
-    managed_mcp_config = config_dir / "opencode.json"
-    managed_bytes = '{"mcp":{}}\n'
-    managed_mcp_config.write_text(managed_bytes, encoding="utf-8")
-    managed_mcp_config.chmod(0o600)
-    env = os.environ.copy()
-    env["HOME"] = str(home)
-    result = subprocess.run(
-        [
-            "make",
-            "--no-print-directory",
-            "setup-opencode",
-        ],
-        cwd=REPO_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+    return home, checkout, config_dir
+
+
+def migrate(home: Path, checkout: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["python3", str(checkout / "host/opencode2/link_config_root.py"),
+         "--home", str(home)],
+        cwd=checkout, capture_output=True, text=True, check=False,
     )
 
+
+def test_setup_opencode_leaves_apm_managed_config_to_host_owner(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    managed = config_dir / "opencode.json"
+    content = '{"mcp":{}}\n'
+    managed.write_text(content)
+    managed.chmod(0o600)
+    (config_dir / "opencode.jsonc").symlink_to(checkout / "opencode/opencode.jsonc")
+    (config_dir / "tui.json").symlink_to(checkout / "opencode/tui.jsonc")
+    result = migrate(home, checkout)
     assert result.returncode == 0, result.stdout + result.stderr
-    # The APM-managed config is preserved verbatim: ownership stayed with
-    # sync_apm.py, and setup-opencode never rewrites opencode.json.
-    assert managed_mcp_config.read_text(encoding="utf-8") == managed_bytes, (
-        "the APM-managed opencode.json must stay untouched by setup-opencode")
-    assert managed_mcp_config.stat().st_mode & 0o777 == 0o600
-    assert list(config_dir.glob("opencode.json.bak.*")) == []
-    assert not (config_dir / "AGENTS.md").exists()
-    # The dotfiles-owned user config is still deployed to the fixed root.
-    assert (config_dir / "opencode.jsonc").resolve() == (
-        REPO_ROOT / "opencode" / "opencode.jsonc"
-    ).resolve()
+    assert config_dir.is_symlink()
+    assert config_dir.resolve() == checkout / "opencode"
+    assert managed.read_text() == content
+    assert managed.stat().st_mode & 0o777 == 0o600
+    assert (config_dir / "opencode.jsonc").is_file()
+    assert (config_dir / "tui.json").is_file()
+    backups = list((home / ".config/opencode-v2").glob(
+        ".config-root-backup-*/previous-config/opencode.json"))
+    assert len(backups) == 1 and backups[0].read_text() == content
+    receipt = home / ".config/opencode-v2/.dotfiles-config-root"
+    assert receipt.stat().st_mode & 0o777 == 0o600
+    result = migrate(home, checkout)
+    assert result.returncode == 0 and "UNCHANGED" in result.stdout
+
+
+def test_migration_preserves_reconciliation_backup_and_justice(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    backup = config_dir / "apm-reconcile-backup-kyj1w4y4"
+    backup.mkdir()
+    (backup / "opencode.json").write_bytes(b'{"historical":true}\n')
+    justice_bytes = b'{\n  // Local Justice configuration\n  "enabled": true\n}\n'
+    (config_dir / "justice.jsonc").write_bytes(justice_bytes)
+    cli_bytes = b'{"plugins":[{"package":"/local/herdr","options":{}}]}\n'
+    (config_dir / "cli.json").write_bytes(cli_bytes)
+    snapshot = home / ".local/share/opencode-v2/apm-host-snapshots/snapshot-fixture"
+    for relative in (".agents/skills", ".opencode/commands"):
+        (snapshot / relative).mkdir(parents=True)
+    (snapshot / "AGENTS.md").write_text("instructions")
+    (config_dir / "apm-host-sync-state.json").write_text(
+        '{"snapshot": "' + str(snapshot) + '"}\n')
+    (config_dir / "model-host-sync-state.json").write_text('{"source":"apm.yml:opencode_v2"}\n')
+    (config_dir / "opencode.json").write_text('{"mcp":{"servers":{}}}\n')
+    for name, relative in (("skills", ".agents/skills"),
+                           ("commands", ".opencode/commands"),
+                           ("AGENTS.md", "AGENTS.md")):
+        (config_dir / name).symlink_to(snapshot / relative)
+    (checkout / "opencode/docs").mkdir()
+    (config_dir / "docs").symlink_to(checkout / "opencode/docs")
+    (config_dir / "opencode.jsonc").symlink_to(checkout / "opencode/opencode.jsonc")
+    (config_dir / "tui.json").symlink_to(checkout / "opencode/tui.jsonc")
+
+    result = migrate(home, checkout)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert config_dir.is_symlink()
+    assert (config_dir / "justice.jsonc").read_bytes() == justice_bytes
+    assert (config_dir / "justice.jsonc").stat().st_mode & 0o777 == 0o600
+    assert (config_dir / "cli.json").read_bytes() == cli_bytes
+    assert (config_dir / "commands").readlink() == snapshot / ".opencode/commands"
+    assert not (config_dir / backup.name).exists()
+    saved = list((home / ".config/opencode-v2").glob(
+        ".config-root-backup-*/previous-config/apm-reconcile-backup-kyj1w4y4"))
+    assert len(saved) == 1
+    assert (saved[0] / "opencode.json").read_bytes() == b'{"historical":true}\n'
+    assert (saved[0].parent / "justice.jsonc").read_bytes() == justice_bytes
+    assert migrate(home, checkout).returncode == 0
+
+
+def test_migration_refuses_symlinked_reconciliation_backup(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    outside = tmp_path / "outside-backup"
+    outside.mkdir()
+    sentinel = outside / "sentinel"
+    sentinel.write_text("untouched")
+    (config_dir / "apm-reconcile-backup-foreign").symlink_to(outside)
+    result = migrate(home, checkout)
+    assert result.returncode != 0 and "unsafe existing APM reconciliation backup" in result.stderr
+    assert not config_dir.is_symlink()
+    assert sentinel.read_text() == "untouched"
+    assert not (home / ".config/opencode-v2/.dotfiles-config-root").exists()
+
+
+def test_migration_refuses_justice_destination_conflict(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    (config_dir / "justice.jsonc").write_bytes(b'{"old":true}')
+    (checkout / "opencode/justice.jsonc").write_bytes(b'{"new":true}')
+    result = migrate(home, checkout)
+    assert result.returncode != 0 and "conflicts with old config" in result.stderr
+    assert not config_dir.is_symlink()
+    assert (config_dir / "justice.jsonc").read_bytes() == b'{"old":true}'
+    assert (checkout / "opencode/justice.jsonc").read_bytes() == b'{"new":true}'
+
+
+def test_migration_refuses_unknown_config_without_writes(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    unknown = config_dir / "custom.json"
+    unknown.write_text("{}")
+    result = migrate(home, checkout)
+    assert result.returncode != 0 and "unclassified" in result.stderr
+    assert not config_dir.is_symlink()
+    assert unknown.read_text() == "{}"
+    assert not (home / ".config/opencode-v2/.dotfiles-config-root").exists()
+
+
+def test_migration_refuses_retargeted_root(tmp_path: Path) -> None:
+    home, checkout, config_dir = migration_fixture(tmp_path)
+    assert migrate(home, checkout).returncode == 0
+    outside = tmp_path / "elsewhere" / "opencode"
+    outside.mkdir(parents=True)
+    (outside / "opencode.jsonc").write_text("{}")
+    config_dir.unlink()
+    config_dir.symlink_to(outside, target_is_directory=True)
+    result = migrate(home, checkout)
+    assert result.returncode != 0
+    assert config_dir.resolve() == outside
 
 
 def test_setup_opencode_refuses_a_non_default_config_dir_before_writes(

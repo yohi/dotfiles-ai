@@ -48,7 +48,7 @@ Each skill contains step-by-step instructions, templates, and scripts.
 </skill>
 <skill>
   <name>brainstorming</name>
-  <description>You MUST use this before any creative work - creating features, building components, adding functionality, or modifying behavior. Explores user intent, requirements and design before implementation.</description>
+  <description>You MUST use this before any creative work - creating features, building components, adding functionality, modifying behavior, or planning anything new, in software or out of it (a talk, a business, a renovation).</description>
   <location>.agents/skills/brainstorming/SKILL.md</location>
 </skill>
 <skill>
@@ -60,6 +60,11 @@ Each skill contains step-by-step instructions, templates, and scripts.
   <name>canvas-design</name>
   <description>Create beautiful visual art in .png and .pdf documents using design philosophy. You should use this skill when the user asks to create a poster, piece of art, design, or other static piece. Create original visual designs, never copying existing artists' work to avoid copyright violations.</description>
   <location>.agents/skills/canvas-design/SKILL.md</location>
+</skill>
+<skill>
+  <name>cf-cli</name>
+  <description>Cloudflare's official cf CLI (beta) for the public Cloudflare API and Workers projects. Use for finding and running Cloudflare commands from the terminal — sign-in and profiles, cf cli search, cf schema, cf deploy/dev/build, resource commands for DNS, zones, D1, KV, and R2 — and for choosing between cf and Wrangler in a project.</description>
+  <location>.agents/skills/cf-cli/SKILL.md</location>
 </skill>
 <skill>
   <name>check-pr</name>
@@ -80,6 +85,16 @@ Each skill contains step-by-step instructions, templates, and scripts.
   <name>claude-api</name>
   <description>Reference for the Claude API / Anthropic SDK. Use when working with Claude/Anthropic APIs, model selection, pricing, tool use. Skip when working with other providers like OpenAI or Gemini.</description>
   <location>.agents/skills/claude-api/SKILL.md</location>
+</skill>
+<skill>
+  <name>cloudflare</name>
+  <description>Discover and choose Cloudflare products for apps, APIs, AI agents, storage, networking, and security. Use for architecture and product selection, including when the user describes a need without naming a Cloudflare product; then find the relevant skill or documentation.</description>
+  <location>.agents/skills/cloudflare/SKILL.md</location>
+</skill>
+<skill>
+  <name>cloudflare-one</name>
+  <description>Design, configure, troubleshoot, or review Cloudflare One Zero Trust and SASE deployments. Use cloudflare-one-migrations for migration planning from other vendors.</description>
+  <location>.agents/skills/cloudflare-one/SKILL.md</location>
 </skill>
 <skill>
   <name>code-review</name>
@@ -137,6 +152,11 @@ Each skill contains step-by-step instructions, templates, and scripts.
   <location>.agents/skills/frontend-design/SKILL.md</location>
 </skill>
 <skill>
+  <name>gateway-workers</name>
+  <description>Build, debug, or review Cloudflare Workers invoked by the Forward action in Gateway HTTP policies, including the GatewayMiddleware entrypoint, Gateway types, context, and continuation.</description>
+  <location>.agents/skills/gateway-workers/SKILL.md</location>
+</skill>
+<skill>
   <name>gh-stack</name>
   <description>Manages stacked PRs and splits multi-part work into reviewable branches with gh-stack. Use for stack creation, viewing, edits, push, submit, sync, rebase, merge, or checkout; when asked to split or isolate work for review; whenever a user mentions a stack, branch layers, dependent PRs, or gh stack; or when a stack is checked out.</description>
   <location>.agents/skills/gh-stack/SKILL.md</location>
@@ -180,6 +200,16 @@ Each skill contains step-by-step instructions, templates, and scripts.
   <name>mcp-builder</name>
   <description>Guide for creating high-quality MCP (Model Context Protocol) servers that enable LLMs to interact with external services through well-designed tools. Use when building MCP servers to integrate external APIs or services, whether in Python (FastMCP) or Node/TypeScript (MCP SDK).</description>
   <location>.agents/skills/mcp-builder/SKILL.md</location>
+</skill>
+<skill>
+  <name>moshi-visuals</name>
+  <description>Show a chart, diagram, table, report or mockup inline in the user's Moshi chat as an HTML page. Use when a visual would make your answer clearer than text.</description>
+  <location>.agents/skills/moshi-visuals/SKILL.md</location>
+</skill>
+<skill>
+  <name>nextjs-on-cloudflare</name>
+  <description>Build, migrate, and deploy Next.js apps on Cloudflare Workers with vinext. Use when starting a Next.js project on Cloudflare, moving an existing app to Workers, choosing between vinext and OpenNext, or setting up vinext for Workers. For setup, migration, or deployment, install vinext's upstream skills with `npx skills add cloudflare/vinext` if missing, then read and follow the applicable skill and docs.</description>
+  <location>.agents/skills/nextjs-on-cloudflare/SKILL.md</location>
 </skill>
 <skill>
   <name>pdf</name>
@@ -260,6 +290,21 @@ Each skill contains step-by-step instructions, templates, and scripts.
   <name>webapp-testing</name>
   <description>Toolkit for interacting with and testing local web applications using Playwright. Supports verifying frontend functionality, debugging UI behavior, capturing browser screenshots, and viewing browser logs.</description>
   <location>.agents/skills/webapp-testing/SKILL.md</location>
+</skill>
+<skill>
+  <name>workers-best-practices</name>
+  <description>Cloudflare Workers best practices for production applications. Use when writing, reviewing, or configuring Workers.</description>
+  <location>.agents/skills/workers-best-practices/SKILL.md</location>
+</skill>
+<skill>
+  <name>workers-profiling</name>
+  <description>Profile or debug CPU usage and memory allocation in deployed Cloudflare Workers and Durable Objects. Then use this information to optimize your code.</description>
+  <location>.agents/skills/workers-profiling/SKILL.md</location>
+</skill>
+<skill>
+  <name>wrangler</name>
+  <description>Run or troubleshoot Wrangler CLI commands in projects that have a wrangler.jsonc, wrangler.json, or wrangler.toml file, including local development, Previews, deployment, and resource management. For new projects and projects without a Wrangler configuration file, use the cf CLI instead.</description>
+  <location>.agents/skills/wrangler/SKILL.md</location>
 </skill>
 <skill>
   <name>writing-plans</name>

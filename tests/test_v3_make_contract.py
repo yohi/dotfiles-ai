@@ -28,7 +28,7 @@ INSTALLER = REPO_ROOT / "host/opencode2/install.sh"
 
 # Pinned versions; the single source of truth is apm.yml x-versions and the
 # tests read them through generate-config.py when they must not duplicate.
-APM_PIN = "0.39.1"
+APM_PIN = "0.39.4"
 OPENCODE_PIN = "2.4.2"
 UV_PIN = "0.11.19"
 
@@ -125,7 +125,7 @@ if [[ "${1:-}" == "install" ]]; then
         # writes only) and verifies locked deployed files with `git
         # check-ignore` against that root: the frozen stage must hold the
         # lock and the staged gitignore worktree.
-        [[ -f "$root/apm.lock.yaml" && -f "$root/.gitignore" && -d "$root/.git" ]] || {
+        [[ -f "$root/apm.lock.yaml" && -f "$root/.gitignore" && -e "$root/.git" ]] || {
             echo "fake apm: --frozen requires the staged apm.lock.yaml, .gitignore and git worktree" >&2
             exit 1
         }
@@ -293,6 +293,13 @@ class Fixture:
             ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
              "add", "-A"], cwd=repo, check=True, capture_output=True,
         )
+        # Mirror the real repository: the lockfile is tracked
+        # even though its path is listed in .gitignore.
+        if (repo / "apm.lock.yaml").is_file():
+            subprocess.run(
+                ["git", "add", "-f", "apm.lock.yaml"],
+                cwd=repo, check=True, capture_output=True,
+            )
         subprocess.run(
             ["git", "-c", "commit.gpgsign=false",
              "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
@@ -477,7 +484,7 @@ def test_setup_installs_pinned_versions(tmp_path: Path) -> None:
     opencode_install = _index(lines, "npm", f"@opencode/cli@{OPENCODE_PIN}", "install")
     frozen = _index(lines, "apm", "install", "--frozen")
     assert uv_sync is not None, "bootstrap must run uv sync --locked"
-    assert apm_install is not None, "install-apm must pin apm-cli==0.39.1"
+    assert apm_install is not None, "install-apm must pin apm-cli==0.39.4"
     assert opencode_install is not None, "install-opencode must pin @opencode/cli@2.4.2"
     assert frozen is not None, "setup's sync stage must replay the frozen lockfile"
     assert uv_sync < apm_install < opencode_install < frozen
@@ -562,8 +569,8 @@ def test_sync_bootstraps_fresh_private_area(tmp_path: Path) -> None:
     assert config.is_file(), (
         "sync must deploy the first managed config without the retired Make seed")
     assert config.stat().st_mode & 0o777 == 0o600
-    assert json.loads(
-        config.read_text(encoding="utf-8"))["mcp"]["servers"]["codegraph"]["disabled"] is True
+    assert "disabled" not in json.loads(
+        config.read_text(encoding="utf-8"))["mcp"]["servers"]["codegraph"]
     assert (fixture.home / ".config/opencode-v2/opencode"
             / "apm-host-sync-state.json").is_file()
     # F-002: the single managed writer also deploys the rendered model
@@ -691,8 +698,9 @@ def test_sync_deploys_configured_optional_profiles(
     assert (fixture.repo / "agent-commands" / command).is_file()
     assert (fixture.repo / "claude/commands" / command).is_symlink(), (
         "shared commands must be deployed to the configured Claude profile")
-    assert (fixture.repo / "opencode/commands" / command).is_symlink(), (
-        "shared commands must be deployed to the approved OpenCode profile")
+    assert (fixture.repo / "opencode/commands").is_symlink()
+    assert (fixture.repo / "opencode/commands" / command).is_file(), (
+        "shared commands must be deployed by the OpenCode APM snapshot")
     assert (fixture.repo / "codex/skills" / command).is_file(), (
         "shared commands must be regenerated as Codex skill files")
 
@@ -728,7 +736,7 @@ def test_sync_skips_unconfigured_optional_profiles(tmp_path: Path) -> None:
         "no shared commands for an unconfigured Claude profile")
     commands = sorted(p.name for p in (fixture.repo / "agent-commands").glob("*.md"))
     assert commands, "the fixture must carry the agent-commands catalog"
-    assert (fixture.repo / "opencode/commands" / commands[0]).is_symlink(), (
+    assert (fixture.repo / "opencode/commands" / commands[0]).is_file(), (
         "approved OpenCode keeps its shared commands deployment")
     # E-2/M-08: opencode/codex are unconditional approved targets — the
     # shared catalogs deploy on the FIRST sync even when no home profile
@@ -921,19 +929,7 @@ def test_sync_refuses_when_tracked_generated_file_is_dirty(tmp_path: Path) -> No
     overwrite unsaved edits to generated tracked files (E-1: the SSOT lock
     remains a protected generated asset)."""
     fixture = _sync_fixture(tmp_path)
-    # The real repository tracks apm.lock.yaml even though .gitignore lists
-    # it (the lock was added against the rule); mirror that tracked-ignored
-    # state in the fixture so edits appear in `git diff` as they do for real.
-    subprocess.run(
-        ["git", "add", "-f", "apm.lock.yaml"], cwd=fixture.repo, check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ["git", "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
-         "-c", "user.email=fixture@example.invalid",
-         "commit", "-q", "-m", "track the committed lock"],
-        cwd=fixture.repo, check=True, capture_output=True,
-    )
+    # Fixture.create already committed the ignored lockfile as tracked.
     dirty = fixture.repo / "apm.lock.yaml"
     dirty.write_text(
         dirty.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8")
@@ -1050,12 +1046,20 @@ def test_update_lock_explicit_only(tmp_path: Path) -> None:
     assert lock.read_bytes() == lock_before
     assert not _has(fixture.trace_lines(), "apm", "--no-frozen")
 
+    # The existing ignored runtime must not enter the isolated update checkout.
+    sentinel = fixture.repo / ".agents/skills/local-only/SKILL.md"
+    sentinel.parent.mkdir(parents=True, exist_ok=True)
+    sentinel.write_text("local-only", encoding="utf-8")
+    fixture.trace.unlink(missing_ok=True)
     update_lock = fixture.make("update-lock")
     assert update_lock.returncode == 0, update_lock.stdout + update_lock.stderr
-    assert _has(fixture.trace_lines(), "apm", "install", "--no-frozen"), (
-        "make update-lock is the only entry allowed to run apm without --frozen"
-    )
-    assert lock_before == lock.read_bytes(), "the lockfile must not be rewritten"
+    lines = fixture.trace_lines()
+    assert _has(lines, "apm", "install", "--no-frozen")
+    assert _has(lines, "apm", "install", "--frozen")
+    assert _has(lines, "git", "worktree", "add", "--detach")
+    assert _has(lines, "git", "worktree", "remove", "--force")
+    assert sentinel.read_text(encoding="utf-8") == "local-only"
+    assert lock_before == lock.read_bytes(), "fixture APM does not change lock bytes"
 
     # An edited checkout is not isolated; update-lock must refuse.
     tracked = fixture.repo / "README.md"
@@ -1173,7 +1177,7 @@ def test_concurrent_apply_refused(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)
     fake_apm = fixture.root / "fake-host-apm"
     fake_apm.write_text(
-        "#!/usr/bin/env sh\nprintf '%s\\n' 'APM CLI version 0.39.1'\n",
+        "#!/usr/bin/env sh\nprintf '%s\\n' 'APM CLI version 0.39.4'\n",
         encoding="utf-8",
     )
     fake_apm.chmod(0o755)
@@ -1602,7 +1606,7 @@ def test_no_v1_managed_execution_path(tmp_path: Path) -> None:
         "retired V1 generator")
 
     link = fixture.home / ".config/opencode-v2/opencode/opencode.jsonc"
-    assert link.is_symlink(), "the V2 user config link must be deployed by sync"
+    assert link.parent.is_symlink(), "the V2 config root link must be deployed by sync"
     assert link.resolve() == (
         fixture.repo / "opencode/opencode.jsonc").resolve()
 
@@ -1700,10 +1704,10 @@ def test_v3_end_to_end_fake_setup(tmp_path: Path) -> None:
     assert auth_sentinel.read_text() == "E2E-SENTINEL", (
         "the V2 data root must never move or be rewritten"
     )
-    assert user_link.is_symlink()
+    assert user_link.parent.is_symlink()
     assert user_link.resolve() == (
         fixture.repo / "opencode/opencode.jsonc").resolve(), (
-        "the already-correct user config link must be preserved as-is")
+        "the already-correct user config must be preserved by the root link")
 
     # The canonical stage flow deployed the APM-managed config + state.
     managed_config = fixture.home / ".config/opencode-v2/opencode/opencode.json"

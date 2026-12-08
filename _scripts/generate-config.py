@@ -28,7 +28,7 @@ CLI (stdout is data, diagnostics go to stderr):
 The Task 3 renderer (design §4.3) is the single entry point for the native
 OpenCode V2 config: ``render_opencode_config(manifest, target)`` is pure and
 never generates MCP definitions, ``merge_host_config(...)`` applies the §4.1
-ownership/disabled rules, and ``validate_config(config)`` enforces the output
+ownership rules, and ``validate_config(config)`` enforces the output
 structure. Existing safe logic is reused by importlib (sync_models.py,
 sync_apm.py, prepare_opencode_v2.py, oc2_native.py) instead of being
 duplicated. Secrets are never resolved, echoed, or materialized.
@@ -349,11 +349,10 @@ class ConfigContractError(RuntimeError):
 
 _MANAGED_MODEL_KEYS = ("model", "providers", "policies")
 
-_X_OPENCODE_KEYS = frozenset({"common", "host", "sandbox"})
-_X_OPENCODE_COMMON_KEYS = frozenset({"forced_disabled_mcp"})
+_X_OPENCODE_KEYS = frozenset({"host", "sandbox"})
 _X_OPENCODE_HOST_KEYS = frozenset({
     "enabled_providers", "native_providers", "default_model",
-    "allowed_models", "plugins_allowlist",
+    "allowed_models",
 })
 _X_OPENCODE_SANDBOX_KEYS = frozenset({
     "enabled_providers", "default_model",
@@ -450,9 +449,6 @@ def _x_opencode_sections(manifest: dict) -> dict:
     unknown = set(section) - _X_OPENCODE_KEYS
     if unknown:
         raise ConfigContractError(f"x-opencode has unexpected key(s) {sorted(unknown)}")
-    common = section.get("common")
-    if not isinstance(common, dict) or set(common) != _X_OPENCODE_COMMON_KEYS:
-        raise ConfigContractError("x-opencode.common must declare exactly forced_disabled_mcp")
     return section
 
 
@@ -533,26 +529,9 @@ def _render_host(manifest: dict) -> dict:
         plugins = apm.project_host_plugins(manifest)
     except RuntimeError as exc:
         raise ConfigContractError(str(exc)) from exc
-    allowlist = _string_list(
-        host.get("plugins_allowlist", []), "x-opencode.host.plugins_allowlist")
-    package_names = apm.HOST_V2_PLUGIN_PACKAGE_NAMES
-    unsupported = sorted({name for name in allowlist if name not in package_names})
-    if unsupported:
-        raise ConfigContractError(
-            f"unsupported Host V2 plugin candidate(s): {unsupported}")
-    mapped = {package_names[name] for name in allowlist}
-    resolved = {
-        package for package in set(package_names.values())
-        if any(plugin == package or plugin.startswith(f"{package}@")
-               for plugin in plugins)
-    }
-    if resolved != mapped:
-        raise ConfigContractError(
-            "Host V2 plugin selection changed; explicit owner decision required")
+    # project_host_plugins validates the sole Host V2 selection in
+    # x-host-v2-plugins; do not maintain a second allowlist here.
 
-    forced = _string_list(
-        section["common"]["forced_disabled_mcp"],
-        "x-opencode.common.forced_disabled_mcp")
     return {
         "model": default_model,
         "providers": providers,
@@ -564,8 +543,6 @@ def _render_host(manifest: dict) -> dict:
              "resource": models.CLAUDE_AGENT_PROVIDER, "effect": "allow"},
         ],
         "plugins": list(plugins),
-        # Merge metadata (an SSOT hold), not an OpenCode top-level config key.
-        "forced_disabled_mcp": forced,
     }
 
 
@@ -660,9 +637,8 @@ def merge_host_config(
     - MCP/plugins: regenerated from the staged SSOT for managed configs;
       without a receipt, existing entries are unmanaged and stop the merge.
       Legacy content hashes are ignored; receipt provenance remains checked.
-    - disabled: previous explicit flags are preserved (missing -> True), new
-      servers start disabled, and any forced_disabled_mcp entry from the SSOT
-      hold is always disabled — the hold beats the owner selection.
+    - MCP server fields, including enablement and codemode, come directly
+      from the native APM stage. Missing disabled means enabled in V2.
     """
     if not isinstance(current, dict):
         raise ConfigContractError("current config must be a mapping")
@@ -709,24 +685,15 @@ def merge_host_config(
         raise ConfigContractError(
             "unmanaged V2 plugin entries exist; refusing overwrite")
 
-    forced = rendered.get("forced_disabled_mcp", [])
-    forced = _string_list(forced, "rendered forced_disabled_mcp")
     servers: dict[str, Any] = {}
     for name, settings in staged_servers.items():
         if not isinstance(name, str) or not name or not isinstance(settings, dict):
             raise ConfigContractError("invalid APM MCP server declaration")
         if settings.get("type") not in ("local", "remote"):
             raise ConfigContractError(f"unsupported MCP type in APM output: {name}")
-        previous = live_servers.get(name)
-        if previous is not None and not isinstance(previous, dict):
-            raise ConfigContractError(f"invalid previously deployed MCP server: {name}")
-        # Preserve the Owner-selected state; a missing flag counts as disabled.
-        disabled = previous.get("disabled", True) if previous is not None else True
-        if not isinstance(disabled, bool):
-            raise ConfigContractError(f"invalid MCP disabled state: {name}")
-        if name in forced:
-            disabled = True
-        servers[name] = {**settings, "disabled": disabled}
+        if "disabled" in settings and type(settings["disabled"]) is not bool:
+            raise ConfigContractError(f"invalid staged MCP disabled state: {name}")
+        servers[name] = copy.deepcopy(settings)
 
     return {
         **current,
@@ -866,7 +833,7 @@ def _host_preflight(
     fresh machine is bootstrapped: the missing private area is created after
     the read-only path validation and the missing live config starts from an
     empty base, so the atomic --apply writer deploys the first managed config.
-    The read-only --check keeps requiring an installed, non-symlinked area.
+    The read-only --check requires a validated installed area.
     """
     models = _load_sync_models()
     apm = _load_sync_apm()
@@ -874,8 +841,8 @@ def _host_preflight(
     # path_safety validated every existing ancestor; a missing private leaf
     # may be bootstrapped before the receipts and paths are read (same leaf
     # rule as sync_apm.preflight, so both entry points keep one contract).
-    private = home / apm.PRIVATE_CONFIG_DIR
-    if allow_missing_config and (not private.is_dir() or private.is_symlink()):
+    private = models.config_directory(home)
+    if allow_missing_config and not private.exists():
         private.mkdir(parents=True)
     config_path, model_state_path = models.target(home)
     state_path = private / apm.APM_STATE_FILE

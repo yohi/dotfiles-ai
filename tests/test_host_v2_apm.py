@@ -18,7 +18,7 @@ MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 if args == ['--version']:
-    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 0.39.1'))
+    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 0.39.4'))
     sys.exit()
 if os.environ.get('FAKE_APM_FAIL') == args[0]:
     sys.exit(25)
@@ -46,11 +46,10 @@ if args[0] == 'install':
     (root / '.opencode/commands').mkdir(parents=True, exist_ok=True)
     (root / '.opencode/commands/test.md').write_text('command')
     (root / 'opencode.json').write_text(json.dumps({'mcp':{'servers':{
-        'example':{'type':'remote', 'url':'https://example.invalid/mcp', 'disabled':False},
-        'codegraph':{'type':'local', 'command':['_scripts/codegraph-bootstrap.sh','serve','--mcp'],
-                     'cwd':'.', 'disabled':True},
+        'example':{'type':'remote', 'url':'https://example.invalid/mcp', 'codemode':False},
+        'codegraph':{'type':'local', 'command':['codegraph','serve','--mcp'],
+                     'disabled':True},
         'skillport':{'type':'local', 'command':['uvx','skillport-mcp'],
-                     'environment':{'SKILLPORT_SKILLS_DIR':'${env:SKILLPORT_SKILLS_DIR:-.agents/skills}'},
                      'disabled':False}}}}))
 if args[0] == 'compile':
     (root / 'AGENTS.md').write_text('instructions')
@@ -103,21 +102,21 @@ class APMHostV2Tests(unittest.TestCase):
         before = self.config.read_bytes()
         result = self.run_cli(
             '--apply',
-            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 0.39.1-rc.1'},
+            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 0.39.4-rc.1'},
         )
 
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('0.39.1-rc.1', result.stderr)
+        self.assertIn('0.39.4-rc.1', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse(
             (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
 
-    def test_initial_apply_disables_mcp_and_preserves_v1(self):
+    def test_initial_apply_uses_apm_mcp_and_preserves_v1(self):
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(self.global_v1.read_text(),'sentinel-v1')
         obj = json.loads(self.config.read_text())
-        self.assertTrue(obj['mcp']['servers']['example']['disabled'])
+        self.assertNotIn('disabled', obj['mcp']['servers']['example'])
         self.assertEqual(obj['update'], 'disable')
         self.assertEqual(
             obj['mcp']['servers']['skillport']['environment']['SKILLPORT_SKILLS_DIR'],
@@ -133,7 +132,7 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.0.0-rc.1',
+            '@yohi/justice@6.6.0',
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -148,7 +147,7 @@ class APMHostV2Tests(unittest.TestCase):
                 'allowlist': ['superpowers', 'justice'],
             },
             'plugin': [
-                '@yohi/justice@6.0.0-rc.1',
+                '@yohi/justice@6.5.0',
                 'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
                 '@yohi/akane@3.0.1',
                 '@nick-vi/opencode-type-inject@latest',
@@ -156,7 +155,7 @@ class APMHostV2Tests(unittest.TestCase):
         })
         self.assertEqual(result, [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.0.0-rc.1',
+            '@yohi/justice@6.5.0',
         ])
 
     def test_missing_host_v2_plugin_selection_projects_none(self):
@@ -165,7 +164,7 @@ class APMHostV2Tests(unittest.TestCase):
             'x-oc2-plugins': {'enabled': True, 'allowlist': ['superpowers']},
             'plugin': [
                 'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-                '@yohi/justice@6.0.0-rc.1',
+                '@yohi/justice@6.5.0',
                 '@nick-vi/opencode-type-inject@latest',
             ],
         }), [])
@@ -179,7 +178,7 @@ class APMHostV2Tests(unittest.TestCase):
             },
             'plugin': [
                 'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-                '@yohi/justice@6.0.0-rc.1',
+                '@yohi/justice@6.5.0',
                 '@nick-vi/opencode-type-inject@latest',
             ],
         }), [])
@@ -217,7 +216,7 @@ class APMHostV2Tests(unittest.TestCase):
                     'enabled': True,
                     'allowlist': ['justice', 'justice'],
                 },
-                'plugin': ['@yohi/justice@6.0.0-rc.1'],
+                'plugin': ['@yohi/justice@6.5.0'],
             })
 
     def test_malformed_host_v2_plugin_selection_is_rejected(self):
@@ -259,8 +258,8 @@ class APMHostV2Tests(unittest.TestCase):
             project_plugins({
                 'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
                 'plugin': [
-                    '@yohi/justice@6.0.0-rc.1',
-                    '@yohi/justice@6.0.0-rc.1',
+                    '@yohi/justice@6.5.0',
+                    '@yohi/justice@6.5.0',
                 ],
             })
 
@@ -306,7 +305,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.0.0-rc.1',
+            '@yohi/justice@6.6.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
@@ -348,7 +347,7 @@ class APMHostV2Tests(unittest.TestCase):
     def test_check_logs_only_explicit_host_dependency_changes(self):
         result = self.run_cli('--check')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('22 packages, 12 MCP entries', result.stdout)
+        self.assertIn('22 packages, 9 MCP entries', result.stdout)
         self.assertEqual(result.stderr.count('APM_HOST_V2_REWRITE:'), 0)
         self.assertEqual(result.stderr.count('APM_HOST_V2_EXCLUDE:'), 1)
         self.assertNotIn('greptileai/skills/skills/check-pr', result.stderr)
@@ -367,15 +366,16 @@ class APMHostV2Tests(unittest.TestCase):
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode,0,result.stderr)
 
-    def test_resync_preserves_confirmed_enabled_mcp(self):
+    def test_resync_restores_apm_enablement(self):
         self.assertEqual(self.run_cli('--apply').returncode, 0)
         obj = json.loads(self.config.read_text())
-        obj['mcp']['servers']['example']['disabled'] = False
+        obj['mcp']['servers']['example']['disabled'] = True
+        obj['mcp']['servers']['codegraph']['disabled'] = False
         self.config.write_text(json.dumps(obj))
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         updated = json.loads(self.config.read_text())
-        self.assertFalse(updated['mcp']['servers']['example']['disabled'])
+        self.assertNotIn('disabled', updated['mcp']['servers']['example'])
         self.assertTrue(updated['mcp']['servers']['codegraph']['disabled'])
         self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
 
@@ -390,7 +390,8 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         entry = json.loads(self.config.read_text())['mcp']['servers']['example']
         self.assertEqual(entry['url'], expected)
-        self.assertFalse(entry['disabled'])
+        self.assertNotIn('disabled', entry)
+        self.assertFalse(entry['codemode'])
         self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
 
     def test_unmanaged_adapter_is_rejected(self):
@@ -409,56 +410,18 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(servers[0]['args'], ['serve', '--mcp'])
         self.assertNotIn('cwd', servers[0])
 
-    def test_refresh_codegraph_updates_only_command(self):
+    def test_resync_replaces_legacy_codegraph_command_from_apm(self):
         self.assertEqual(self.run_cli('--apply').returncode, 0)
-        original = json.loads(self.config.read_text())
-        state_file = self.config.parent / 'apm-host-sync-state.json'
-        old_state = json.loads(state_file.read_text())
-        # Ordinary user enablement does not require a receipt update.
-        original['mcp']['servers']['codegraph']['disabled'] = False
-        original['mcp']['servers']['example']['disabled'] = True
-        original['model'] = 'openai/gpt-6-luna'
-        self.config.write_text(json.dumps(original))
-        result = self.run_cli('--refresh-codegraph', env={
-            **self.env, 'HOST_V2_APM_BIN': '/not/installed/apm'
-        })
+        obj = json.loads(self.config.read_text())
+        obj['mcp']['servers']['codegraph']['command'] = [
+            '_scripts/codegraph-bootstrap.sh', 'serve', '--mcp']
+        obj['mcp']['servers']['codegraph']['cwd'] = '.'
+        self.config.write_text(json.dumps(obj))
+        result = self.run_cli('--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
-        changed = json.loads(self.config.read_text())
-        self.assertEqual(changed['model'], original['model'])
-        self.assertEqual(changed['mcp']['servers']['example'],
-                         original['mcp']['servers']['example'])
-        entry = changed['mcp']['servers']['codegraph']
+        entry = json.loads(self.config.read_text())['mcp']['servers']['codegraph']
         self.assertEqual(entry['command'], ['codegraph', 'serve', '--mcp'])
         self.assertNotIn('cwd', entry)
-        self.assertFalse(entry['disabled'])
-        self.assertEqual(self.global_v1.read_text(), 'sentinel-v1')
-        state = json.loads(state_file.read_text())
-        self.assertEqual(state['snapshot'], old_state['snapshot'])
-        self.assertEqual(state, old_state)
-        self.assertNotIn('mcp_sha256', state)
-        self.assertEqual(self.run_cli('--refresh-codegraph').returncode, 0)
-
-    def test_refresh_codegraph_rejects_unowned_config_without_write(self):
-        self.assertEqual(self.run_cli('--apply').returncode, 0)
-        obj = json.loads(self.config.read_text())
-        obj['mcp']['servers']['unowned'] = {'type': 'remote', 'disabled': True}
-        self.config.write_text(json.dumps(obj))
-        before = self.config.read_bytes()
-        result = self.run_cli('--refresh-codegraph')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('ownership mismatch', result.stderr)
-        self.assertEqual(self.config.read_bytes(), before)
-
-    def test_refresh_codegraph_rejects_unknown_command_without_write(self):
-        self.assertEqual(self.run_cli('--apply').returncode, 0)
-        obj = json.loads(self.config.read_text())
-        obj['mcp']['servers']['codegraph']['command'] = ['other-tool', 'serve', '--mcp']
-        self.config.write_text(json.dumps(obj))
-        before = self.config.read_bytes()
-        result = self.run_cli('--refresh-codegraph')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('not on the known', result.stderr)
-        self.assertEqual(self.config.read_bytes(), before)
 
     def test_unparseable_apm_version_is_rejected_before_writing(self):
         before = self.config.read_bytes()
@@ -577,7 +540,7 @@ class APMHostV2Tests(unittest.TestCase):
         result=self.run_cli('--apply')
         self.assertEqual(result.returncode,0,result.stderr)
         obj = json.loads(self.config.read_text())
-        self.assertTrue(obj['mcp']['servers']['example']['disabled'])
+        self.assertNotIn('disabled', obj['mcp']['servers']['example'])
         self.assertTrue(obj['mcp']['servers']['codegraph']['disabled'])
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
         self.assertTrue(

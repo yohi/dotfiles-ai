@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import stat
 import sys
 
 
@@ -25,12 +26,12 @@ V1_ROOTS = (
     ".local/opt/opencode",
 )
 PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
+CONFIG_ROOT_RECEIPT = ".config/opencode-v2/.dotfiles-config-root"
 PRIVATE_DATA_DIR = ".local/share/opencode-v2/opencode"
 APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
 PRIVATE_CACHE_DIR = ".cache/opencode-v2/opencode"
 PRIVATE_STATE_DIR = ".local/state/opencode-v2/opencode"
 PRIVATE_DIRECTORIES = (
-    PRIVATE_CONFIG_DIR,
     PRIVATE_DATA_DIR,
     APM_SNAPSHOT_DIR,
     PRIVATE_CACHE_DIR,
@@ -41,6 +42,7 @@ PRIVATE_FILES = (
     f"{PRIVATE_CONFIG_DIR}/opencode.json",
     f"{PRIVATE_CONFIG_DIR}/model-host-sync-state.json",
     f"{PRIVATE_CONFIG_DIR}/apm-host-sync-state.json",
+    f"{PRIVATE_CONFIG_DIR}/cli.json",
 )
 
 
@@ -73,6 +75,50 @@ def overlaps(left: Path, right: Path) -> bool:
     return left == right or left in right.parents or right in left.parents
 
 
+def validate_config_target(home: Path, target: Path) -> None:
+    """Authorize a canonical owned checkout directory, not arbitrary redirected roots."""
+    if (not target.is_absolute() or target.name != "opencode"
+            or target.resolve(strict=True) != target or not target.is_dir()  # nosec S6549 -- bounded by the managed receipt and checkout validation
+            or target.stat().st_uid != os.getuid()):
+        fail("Host V2 dotfiles config target is not a canonical owned directory")
+    source = target / "opencode.jsonc"
+    if source.is_symlink() or not source.is_file():
+        fail("Host V2 dotfiles config target lacks its tracked user configuration")
+    roots = [(home / item).resolve(strict=False) for item in (*V1_ROOTS, *PRIVATE_ROOTS)]
+    if any(overlaps(target, root) for root in roots):
+        fail("Host V2 dotfiles config target overlaps a V1 or private runtime root")
+    # The source-tree writer must use this checkout, never another checkout.
+    here = Path(__file__).resolve()
+    if here.parent.name == "opencode2" and here.parent.parent.name == "host":
+        if target != here.parents[2] / "opencode":
+            fail("Host V2 config root points to a different dotfiles-ai checkout")
+
+
+def config_directory(home: Path) -> Path:
+    """Resolve only the explicitly recorded config-root link; other links stay denied."""
+    home = absolute_home(home)
+    parent = check_chain(home, ".config/opencode-v2")
+    config = parent / "opencode"
+    receipt = check_chain(home, CONFIG_ROOT_RECEIPT)
+    if not config.is_symlink():
+        if receipt.exists():
+            fail("Host V2 config root receipt exists without its managed link")
+        if config.exists() and not config.is_dir():
+            fail("Host V2 private configuration directory is unsafe")
+        return config
+    if not receipt.is_file():
+        fail("Host V2 config root symlink lacks its managed identity receipt")
+    info = receipt.stat()
+    if (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1 or info.st_size > 4096):
+        fail("Host V2 config root identity receipt is unsafe")
+    target = Path(receipt.read_text(encoding="utf-8").rstrip("\n"))
+    validate_config_target(home, target)
+    if os.readlink(config) != str(target):
+        fail("Host V2 config root symlink differs from its managed identity")
+    return target
+
+
 def _validate_private_roots(root: Path) -> None:
     private = [check_chain(root, item) for item in PRIVATE_ROOTS]
     for path in private:
@@ -96,8 +142,11 @@ def _validate_private_directories(root: Path) -> None:
 
 
 def _validate_private_files(root: Path) -> None:
+    directory = config_directory(root)
+    if not directory.exists():
+        return
     for relative in PRIVATE_FILES:
-        path = check_chain(root, relative)
+        path = check_chain(directory, Path(relative).name)
         if path.is_symlink() or (path.exists() and not path.is_file()):
             fail(f"Host V2 configuration file is unsafe: {path}")
 

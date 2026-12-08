@@ -298,6 +298,11 @@ classify_destination() {
     printf 'install: %s holds previous-generation content; refusing to overwrite\n' "$label" >&2
     exit 73
   fi
+  # Exact previously deployed 2.4.2 helper, before config-root link support.
+  if [[ "$kind" == helper ]] && [[ "$(git hash-object --no-filters "$dest")" == 90c0f1bad7969a963f97dfaa3666c7e6287296a8 ]]; then
+    printf 'managed:2.4.2\n'
+    return
+  fi
   local managed
   if managed="$(managed_pin "$dest" "$template" "$kind")"; then
     printf 'managed:%s\n' "$managed"

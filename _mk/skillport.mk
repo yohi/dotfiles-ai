@@ -2,7 +2,7 @@
 # SkillPort (skillport): インストール・設定
 # ============================================================
 
-SKILLPORT_SKILLS_DIR ?= $(HOME)/.skillport/skills
+SKILLPORT_LINK_DIR ?= $(HOME)/.skillport/skills
 SKILLPORT_RUNTIME_SKILLS_DIR ?= $(RUNTIME_SKILLS_DIR)
 
 .PHONY: skillport install-skillport install-skills-ref setup-skillport check-skillport check-skillport-version stats-skillport status-skillport
@@ -59,9 +59,10 @@ install-skills-ref: ## skills-ref (agentskills CLI) をインストール
 
 # SkillPort の設定（ディレクトリ作成とリンク）
 setup-skillport: ## SkillPort のディレクトリ構成をセットアップ
+	@python3 -c 'from pathlib import Path; import sys; d, t = map(Path, sys.argv[1:]); sys.exit("SkillPort: refusing self-referential link") if d.absolute() == t.absolute() or d.parent.resolve() / d.name == t.resolve() else None' "$(SKILLPORT_LINK_DIR)" "$(SKILLPORT_RUNTIME_SKILLS_DIR)"
 	@if $(call check_marker,setup-skillport); then \
-		if [ -L "$(SKILLPORT_SKILLS_DIR)" ] && \
-		   [ "$$(readlink "$(SKILLPORT_SKILLS_DIR)")" = "$(SKILLPORT_RUNTIME_SKILLS_DIR)" ]; then \
+		if [ -L "$(SKILLPORT_LINK_DIR)" ] && \
+		   [ "$$(readlink "$(SKILLPORT_LINK_DIR)")" = "$(SKILLPORT_RUNTIME_SKILLS_DIR)" ]; then \
 			echo "$(call IDEMPOTENCY_SKIP_MSG,setup-skillport)"; \
 			exit 0; \
 		fi; \
@@ -69,13 +70,13 @@ setup-skillport: ## SkillPort のディレクトリ構成をセットアップ
 	fi
 	@echo "🚀 SkillPort のセットアップを開始中..."
 	@mkdir -p "$(HOME)/.skillport"
-	@if [ -e "$(SKILLPORT_SKILLS_DIR)" ] && [ ! -L "$(SKILLPORT_SKILLS_DIR)" ]; then \
-		backup="$(SKILLPORT_SKILLS_DIR).bak.$$(date +%Y%m%d%H%M%S)"; \
+	@if [ -e "$(SKILLPORT_LINK_DIR)" ] && [ ! -L "$(SKILLPORT_LINK_DIR)" ]; then \
+		backup="$(SKILLPORT_LINK_DIR).bak.$$(date +%Y%m%d%H%M%S)"; \
 		echo "⚠️  既存の skills ディレクトリを退避します: $$backup"; \
-		mv "$(SKILLPORT_SKILLS_DIR)" "$$backup"; \
+		mv "$(SKILLPORT_LINK_DIR)" "$$backup"; \
 	fi
-	@ln -sfn "$(SKILLPORT_RUNTIME_SKILLS_DIR)" "$(SKILLPORT_SKILLS_DIR)"
-	@echo "✅ セットアップが完了しました: $(SKILLPORT_SKILLS_DIR) -> $(SKILLPORT_RUNTIME_SKILLS_DIR)"
+	@ln -sfnT "$(SKILLPORT_RUNTIME_SKILLS_DIR)" "$(SKILLPORT_LINK_DIR)"
+	@echo "✅ セットアップが完了しました: $(SKILLPORT_LINK_DIR) -> $(SKILLPORT_RUNTIME_SKILLS_DIR)"
 	$(Q_ECHO) "💡 使い方を確認するには 'make help-skillport' を実行してください。"
 	@$(call create_marker,setup-skillport,1)
 
@@ -102,7 +103,7 @@ check-skillport: ## SkillPort の状態確認
 	else \
 		echo "⚠️  agentskills (skills-ref) が見つかりません"; \
 	fi
-	@if [ -L "$(SKILLPORT_SKILLS_DIR)" ]; then \
+	@if [ -L "$(SKILLPORT_LINK_DIR)" ]; then \
 		get_realpath() { \
 			if command -v realpath >/dev/null 2>&1; then \
 				realpath "$$1"; \
@@ -114,17 +115,17 @@ check-skillport: ## SkillPort の状態確認
 				readlink -f "$$1" 2>/dev/null || readlink "$$1" 2>/dev/null || echo "$$1"; \
 			fi; \
 		}; \
-		actual=$$(get_realpath "$(SKILLPORT_SKILLS_DIR)"); \
+		actual=$$(get_realpath "$(SKILLPORT_LINK_DIR)"); \
 		expected=$$(get_realpath "$(SKILLPORT_RUNTIME_SKILLS_DIR)"); \
 		if [ -n "$$actual" ] && [ "$$actual" = "$$expected" ]; then \
-			echo "✅ skills: $(SKILLPORT_SKILLS_DIR) -> $(SKILLPORT_RUNTIME_SKILLS_DIR)"; \
+			echo "✅ skills: $(SKILLPORT_LINK_DIR) -> $(SKILLPORT_RUNTIME_SKILLS_DIR)"; \
 		else \
-			echo "⚠️  skills: $(SKILLPORT_SKILLS_DIR) points to $$actual (expected $$expected)"; \
+			echo "⚠️  skills: $(SKILLPORT_LINK_DIR) points to $$actual (expected $$expected)"; \
 		fi; \
-	elif [ "$(SKILLPORT_SKILLS_DIR)" = "$(SKILLPORT_RUNTIME_SKILLS_DIR)" ]; then \
-		echo "✅ skills: $(SKILLPORT_SKILLS_DIR) is the runtime directory"; \
+	elif [ "$(SKILLPORT_LINK_DIR)" = "$(SKILLPORT_RUNTIME_SKILLS_DIR)" ]; then \
+		echo "✅ skills: $(SKILLPORT_LINK_DIR) is the runtime directory"; \
 	else \
-		echo "⚠️  skills: $(SKILLPORT_SKILLS_DIR) is not a symlink"; \
+		echo "⚠️  skills: $(SKILLPORT_LINK_DIR) is not a symlink"; \
 	fi
 
 stats-skillport: ## SkillPort の統計情報を表示

@@ -11,9 +11,5 @@
   "editor": {
     "use_external": true
   },
-  "keybinds": {},
-  "plugin": [
-    "oh-my-openagent@4.19.4/tui",
-    "@yohi/akane@1.6.2"
-  ]
+  "keybinds": {}
 }

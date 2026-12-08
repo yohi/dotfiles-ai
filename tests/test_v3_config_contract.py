@@ -2,7 +2,7 @@
 the PyYAML-free bootstrap reader, and the frozen CI replay posture.
 
 Offline only (tests/AGENTS.md): no network access and no real APM CLI runs
-here. The isolated APM 0.39.1 stage evidence (apm install --frozen / audit
+here. The prior isolated APM 0.39.1 stage evidence (apm install --frozen / audit
 --ci / lockfile v4) is recorded in .superpowers/sdd logs as separate proof.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ MANIFEST = REPO_ROOT / "apm.yml"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 # The pinned tool versions this SSOT must declare (design §6).
-EXPECTED_VERSIONS = {"apm": "0.39.1", "opencode": "2.4.2", "uv": "0.11.19"}
+EXPECTED_VERSIONS = {"apm": "0.39.4", "opencode": "2.4.2", "uv": "0.11.19"}
 
 # Flags that bypass APM's frozen replay, security scan, or approval gates
 # (install.md: --force deploys despite critical findings; --trust-* and
@@ -53,7 +53,7 @@ def _module():
 def _minimal_manifest(versions_block: str | None = None, extra: str = "") -> str:
     versions = versions_block if versions_block is not None else (
         "x-versions:\n"
-        '  apm: "0.39.1"\n'
+        '  apm: "0.39.4"\n'
         '  opencode: "2.4.2"\n'
         '  uv: "0.11.19"\n'
     )
@@ -86,7 +86,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
             "name: fixture-again\n"
             "version: 1.0.0\n"
             "x-versions:\n"
-            '  apm: "0.39.1"\n'
+            '  apm: "0.39.4"\n'
             '  opencode: "2.4.2"\n'
             '  uv: "0.11.19"\n'
         ),
@@ -94,7 +94,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
             "name: fixture\n"
             "version: 1.0.0\n"
             "x-versions: &versions\n"
-            '  apm: "0.39.1"\n'
+            '  apm: "0.39.4"\n'
             '  opencode: "2.4.2"\n'
             '  uv: "0.11.19"\n'
             "targets: *versions\n"
@@ -109,7 +109,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
         "non-mapping x-versions": _minimal_manifest(versions_block="x-versions: 4\n"),
         "missing version keys": _minimal_manifest(versions_block=(
             "x-versions:\n"
-            '  apm: "0.39.1"\n'
+            '  apm: "0.39.4"\n'
         )),
         "not a mapping": "just a scalar\n",
     }
@@ -141,7 +141,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
     # read_versions must be strict on its own input shape too (defence in
     # depth when the manifest came from another reader).
     anchored = {
-        "x-versions": {"apm": "0.39.1", "opencode": "2.4.2", "uv": "0.11.19"},
+        "x-versions": {"apm": "0.39.4", "opencode": "2.4.2", "uv": "0.11.19"},
         "name": "fixture",
     }
     assert mod.read_versions(anchored) == EXPECTED_VERSIONS
@@ -188,7 +188,7 @@ def test_bootstrap_rejects_single_quoted_duplicate_x_versions_header(
     manifest.write_text(
         _minimal_manifest()
         + "'x-versions':\n"
-        '  apm: "0.39.1"\n'
+        '  apm: "0.39.4"\n'
         '  opencode: "2.4.2"\n'
         '  uv: "0.11.19"\n',
         encoding="utf-8",
@@ -253,10 +253,10 @@ def test_bootstrap_uv_no_pyyaml(tmp_path: Path) -> None:
         "missing": _minimal_manifest(versions_block=""),
         "duplicate": _minimal_manifest() + _minimal_manifest().split("name: fixture\n", 1)[1],
         "anchored": "x-versions: &versions\n"
-                    '  apm: "0.39.1"\n'
+                    '  apm: "0.39.4"\n'
                     '  opencode: "2.4.2"\n'
                     '  uv: "0.11.19"\n',
-        "flow-style": 'x-versions: {apm: "0.39.1", opencode: "2.4.2", uv: "0.11.19"}\n',
+        "flow-style": 'x-versions: {apm: "0.39.4", opencode: "2.4.2", uv: "0.11.19"}\n',
         "bad-value": _minimal_manifest(versions_block=(
             "x-versions:\n"
             "  apm: latest\n"
@@ -264,7 +264,7 @@ def test_bootstrap_uv_no_pyyaml(tmp_path: Path) -> None:
             '  uv: "0.11.19"\n'
         )),
         "wrong-indent": "x-versions:\n"
-                        'apm: "0.39.1"\n'
+                        'apm: "0.39.4"\n'
                         '  opencode: "2.4.2"\n'
                         '  uv: "0.11.19"\n',
     }
@@ -324,7 +324,8 @@ def test_bootstrap_rejects_quoted_duplicate_x_versions_key(tmp_path: Path) -> No
 def test_owner_opencode_jsonc_does_not_override_managed_ssot(
 ) -> None:
     text = (REPO_ROOT / "opencode/opencode.jsonc").read_text(encoding="utf-8")
-    for key in ("enabled_providers", "disabled_providers", "provider", "mcp"):
+    for key in ("enabled_providers", "disabled_providers", "provider", "mcp",
+                "plugins", "plugin"):
         assert not re.search(rf'(?m)^  "{key}"\s*:', text), (
             f"{key} is managed by apm.yml and must not be redefined in JSONC")
     assert '"opencode-vibeguard@latest"' not in text
@@ -588,7 +589,7 @@ def test_apply_validates_host_stage_before_refreshing_shared_skills(
 
     monkeypatch.setattr(sync_apm, "_run_managed_writer", reject_invalid_host_stage)
     with pytest.raises(RuntimeError, match="invalid Host stage"):
-        sync_apm.apply("fake-apm", home, "0.39.1")
+        sync_apm.apply("fake-apm", home, "0.39.4")
 
     assert (installed / "SKILL.md").read_text(
         encoding="utf-8") == "installed-old\n"
@@ -663,28 +664,22 @@ HOST_PROVIDER_ORDER = (
 )
 
 # APM staged servers (the mcp.servers mapping of the APM-generated
-# stage/opencode.json): no `disabled` flags, native V2 types only.
+# stage/opencode.json): native V2 types; omitted disabled means enabled.
 _STAGE_EXAMPLE = {"type": "remote", "url": "https://mcp.example.invalid/sse"}
 _STAGE_CODEGRAPH = {"type": "local", "command": ["codegraph", "serve", "--mcp"]}
 _STAGE_FILESYSTEM = {"type": "local", "command": ["filesystem-mcp-helper"]}
 _STAGE_PORTAL = {"type": "remote", "url": "https://portal.example.invalid/mcp"}
 STAGED_SERVERS = {
     "example": dict(_STAGE_EXAMPLE),
-    "codegraph": dict(_STAGE_CODEGRAPH),
+    "codegraph": {**_STAGE_CODEGRAPH, "disabled": True},
     "filesystem": dict(_STAGE_FILESYSTEM),
-    "cf-mcp-portal": dict(_STAGE_PORTAL),
+    "cf-mcp-portal": {**_STAGE_PORTAL, "codemode": False},
 }
 # The live private config after a previous APM sync + owner enablement.
 LIVE_SERVERS = {
     "example": {**_STAGE_EXAMPLE, "disabled": False},
     "codegraph": {**_STAGE_CODEGRAPH, "disabled": True},
 }
-# A staged cf-mcp-portal that the owner had (invalidly) enabled live.
-LIVE_SERVERS_WITH_PORTAL_ENABLED = {
-    **LIVE_SERVERS,
-    "cf-mcp-portal": {**_STAGE_PORTAL, "disabled": False},
-}
-
 _SANDBOX_EXPECTED_POLICIES = [
     {"action": "provider.use", "resource": "*", "effect": "deny"},
     {"action": "provider.use", "resource": "openai", "effect": "allow"},
@@ -724,7 +719,7 @@ def _apm_state(servers: dict, plugins: list, snapshot: str = "/nowhere/snapshot-
         "snapshot": snapshot,
         "mcp_sha256": _canonical(servers),
         "plugins_sha256": _canonical(plugins),
-        "apm_version": [0, 39, 1],
+        "apm_version": [0, 39, 4],
         "source": "apm.yml",
     }
 
@@ -792,9 +787,9 @@ class TestHostNativeRender:
         # resolved as <package-name>@<pin> declarations (scoped names included).
         assert {p.rsplit("@", 1)[0] for p in plugins} == {"superpowers", "@yohi/justice"}
 
-    def test_forced_disabled_mcp_selected_from_common(self) -> None:
+    def test_host_render_has_no_custom_mcp_enablement_policy(self) -> None:
         mod = _module()
-        assert _rendered(mod, "host")["forced_disabled_mcp"] == ["cf-mcp-portal"]
+        assert "forced_disabled_mcp" not in _rendered(mod, "host")
 
     def test_render_rejects_missing_or_parked_sections(self) -> None:
         mod = _module()
@@ -860,7 +855,7 @@ class TestSandboxNativeRender:
         mod = _module()
         baseline = _rendered(mod, "sandbox")
         mutated = copy.deepcopy(mod.load_manifest(MANIFEST))
-        mutated["x-opencode"]["host"]["plugins_allowlist"].append("other-plugin")
+        mutated["x-host-v2-plugins"]["allowlist"].append("other-plugin")
         assert "plugins" not in mod.render_opencode_config(mutated, "sandbox")
         assert mod.render_opencode_config(mutated, "sandbox") == baseline
         with pytest.raises(mod.ConfigContractError):
@@ -870,15 +865,16 @@ class TestSandboxNativeRender:
         mod = _module()
         baseline = _rendered(mod, "sandbox")
         mutated = copy.deepcopy(mod.load_manifest(MANIFEST))
-        mutated["x-opencode"]["common"]["forced_disabled_mcp"].append("evil-mcp")
+        mutated["dependencies"]["mcp"].append(
+            {"name": "evil-mcp", "registry": False, "command": "evil-mcp"})
         assert "mcp" not in mod.render_opencode_config(mutated, "sandbox")
         assert mod.render_opencode_config(mutated, "sandbox") == baseline
 
 
 class TestMergeHostOwnership:
-    """merge_host_config applies the §4.1 ownership and disabled rules."""
+    """merge_host_config deploys the native APM stage under ownership checks."""
 
-    def test_existing_mcp_enablement_is_preserved(self) -> None:
+    def test_existing_mcp_uses_apm_stage(self) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
         current, prior_model, prior_apm = _merge_case(mod, rendered)
@@ -887,17 +883,17 @@ class TestMergeHostOwnership:
             copy.deepcopy(STAGED_SERVERS), prior_model, prior_apm,
         )
         servers = merged["mcp"]["servers"]
-        assert servers["example"]["disabled"] is False   # owner-confirmed
+        assert "disabled" not in servers["example"]
         assert servers["codegraph"]["disabled"] is True
         # Unmanaged keys and SSOT-managed keys both stay coherent.
         assert merged["update"] == "disable"
         assert merged["$schema"] == "https://opencode.ai/config.json"
         assert merged["plugins"] == rendered["plugins"]
         assert merged["model"] == rendered["model"]
-        # Staged definitions are imported verbatim; only the flag is chosen.
+        # Staged definitions are imported verbatim.
         assert merged["mcp"]["servers"]["example"]["url"] == _STAGE_EXAMPLE["url"]
 
-    def test_new_mcp_is_disabled_by_default(self) -> None:
+    def test_new_mcp_uses_native_apm_enablement(self) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
         current = {"$schema": "https://opencode.ai/config.json",
@@ -908,34 +904,27 @@ class TestMergeHostOwnership:
         )
         servers = merged["mcp"]["servers"]
         assert set(servers) == set(STAGED_SERVERS)
-        assert all(settings["disabled"] is True for settings in servers.values())
+        assert servers == STAGED_SERVERS
 
-    def test_cf_portal_forced_disabled(self) -> None:
+    def test_apm_enablement_and_codemode_override_stale_live_values(self) -> None:
         mod = _module()
         rendered = _rendered(mod, "host")
         plugins = list(rendered["plugins"])
-        current = {"mcp": {"servers": copy.deepcopy(LIVE_SERVERS_WITH_PORTAL_ENABLED)},
-                   "plugins": plugins}
-        prior_apm = _apm_state(LIVE_SERVERS_WITH_PORTAL_ENABLED, plugins)
-        merged = mod.merge_host_config(
-            copy.deepcopy(current), copy.deepcopy(rendered),
-            copy.deepcopy(STAGED_SERVERS), None, prior_apm,
-        )
-        # Preserve-than-force order: the SSOT hold beats the owner flag.
-        assert merged["mcp"]["servers"]["cf-mcp-portal"]["disabled"] is True
-        assert merged["mcp"]["servers"]["example"]["disabled"] is False
-
-    def test_external_mcp_enablement_is_preserved(self) -> None:
-        mod = _module()
-        rendered = _rendered(mod, "host")
-        plugins = list(rendered["plugins"])
-        prior_apm = _apm_state(LIVE_SERVERS, plugins)
         edited = copy.deepcopy(LIVE_SERVERS)
         edited["example"]["disabled"] = True
+        edited["codegraph"]["disabled"] = False
+        edited["cf-mcp-portal"] = {**_STAGE_PORTAL, "disabled": True, "codemode": True}
+        prior_apm = _apm_state(edited, plugins)
         current = {"mcp": {"servers": edited}, "plugins": plugins}
         merged = mod.merge_host_config(current, copy.deepcopy(rendered),
                                        copy.deepcopy(STAGED_SERVERS), None, prior_apm)
-        assert merged["mcp"]["servers"]["example"]["disabled"] is True
+        assert merged["mcp"]["servers"] == STAGED_SERVERS
+
+    def test_invalid_staged_disabled_is_rejected(self) -> None:
+        mod = _module()
+        staged = {"example": {**_STAGE_EXAMPLE, "disabled": "false"}}
+        with pytest.raises(mod.ConfigContractError, match="invalid staged MCP disabled"):
+            mod.merge_host_config({}, _rendered(mod, "host"), staged, None, None)
 
     def test_unmanaged_config_preserved_or_conflict_stops(self) -> None:
         mod = _module()
@@ -969,7 +958,7 @@ class TestMergeHostOwnership:
         assert merged["plugins"] == rendered["plugins"]
         assert merged["policies"] == rendered["policies"]
         assert merged["providers"] == rendered["providers"]
-        assert merged["mcp"]["servers"]["example"]["disabled"] is False
+        assert "disabled" not in merged["mcp"]["servers"]["example"]
 
     def test_no_secret_materialized(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("OC_CF_API_TOKEN", SECRET_SENTINEL)
@@ -1058,8 +1047,6 @@ class TestGenerateConfigCliTask3:
              "--stage", "/missing/stage"],
             [sys.executable, str(REPO_ROOT / "host/opencode2/sync_apm.py"),
              "--apply"],
-            [sys.executable, str(REPO_ROOT / "host/opencode2/sync_apm.py"),
-             "--refresh-codegraph"],
             [sys.executable, str(REPO_ROOT / "host/opencode2/sync_models.py"),
              "--apply"],
         ],
@@ -1205,9 +1192,7 @@ class TestGenerateConfigCliTask3:
 
         config = json.loads((private / "opencode.json").read_text())
         servers = config["mcp"]["servers"]
-        assert servers["example"]["disabled"] is False
-        assert servers["codegraph"]["disabled"] is True
-        assert servers["filesystem"]["disabled"] is True
+        assert servers == STAGED_SERVERS
         assert config["update"] == "disable"
         assert config["$schema"] == "https://opencode.ai/config.json"
         assert config["plugins"] == plugins
