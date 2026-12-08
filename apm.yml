@@ -229,35 +229,6 @@ dependencies:
         - "serve"
         - "--mcp"
 
-    - name: filesystem
-      title: "Filesystem MCP"
-      registry: false
-      transport: stdio
-      command: "npx"
-      args:
-        - "-y"
-        - "@modelcontextprotocol/server-filesystem"
-        - "${env:PWD}"
-      standalone: true
-      timeout: 60000
-
-    - name: semgrep
-      title: "Semgrep MCP"
-      registry: false
-      transport: stdio
-      command: "uvx"
-      args:
-        - "--python"
-        - "3.13"
-        - "semgrep-mcp"
-        - "-t"
-        - "stdio"
-        - "--semgrep-path"
-        - "${env:HOME}/.local/bin/semgrep"
-      env:
-        SEMGREP_APP_TOKEN: "${env:SEMGREP_APP_TOKEN}"
-      timeout: 60000
-
     - name: skillport
       title: "Skillport"
       registry: false
