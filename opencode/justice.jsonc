@@ -4,7 +4,7 @@
 // Baseline: Justice 6.7.0 (apm.yml pin).
 // Model IDs follow this branch's apm.yml. Native claude-agent/sonnet and
 // general/explore are from prior Host observations, not verified on 2.4.2.
-// gpt-6-sol is a distinct configured ID, not gpt-6.2-sol or a preset match.
+// openai/gpt-6.2-sol matches the registered Sol Family preset when enabled.
 // No unverified reasoning variants. billingRef is descriptive, not billing authorization.
 // Keep availability UNKNOWN until the owner verifies the route and availability.
 // Update all candidates sharing a depleted pool together. UNKNOWN stops fallback.
@@ -17,7 +17,7 @@
   "activeProfile": "standard",
   "modelAliases": {
     "luna": { "model": "openai/gpt-6-luna" },
-    "sol": { "model": "openai/gpt-6-sol" },
+    "sol": { "model": "openai/gpt-6.2-sol" },
     "sonnet": { "model": "claude-agent/sonnet" },
     "kimi-code": { "model": "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code" },
     "glm-flash": { "model": "cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash" },
@@ -148,15 +148,15 @@
   "policy": {
     "models": {
       "openai/gpt-6-luna": { "billingRef": "chatgpt-plus", "availability": "UNKNOWN" },
-      "openai/gpt-6-sol": { "billingRef": "chatgpt-plus", "availability": "UNKNOWN" },
+      "openai/gpt-6.2-sol": { "billingRef": "chatgpt-plus", "availability": "UNKNOWN" },
       "claude-agent/sonnet": { "billingRef": "claude-pro", "availability": "UNKNOWN" },
       "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code": { "billingRef": "ollama-cloud-pro-legacy", "availability": "UNKNOWN" },
       "cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash": { "billingRef": "ollama-cloud-pro-legacy", "availability": "UNKNOWN" },
       "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash": { "billingRef": "ollama-cloud-pro-legacy", "availability": "UNKNOWN" }
     },
     "agents": {
-      "general": { "models": ["openai/gpt-6-luna","openai/gpt-6-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["controller","architecture","planning","plan-review","implementation","complex-implementation","debugging","review","spec-review","mechanical","writing"] },
-      "explore": { "models": ["openai/gpt-6-luna","openai/gpt-6-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["exploration","research"] }
+      "general": { "models": ["openai/gpt-6-luna","openai/gpt-6.2-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["controller","architecture","planning","plan-review","implementation","complex-implementation","debugging","review","spec-review","mechanical","writing"] },
+      "explore": { "models": ["openai/gpt-6-luna","openai/gpt-6.2-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["exploration","research"] }
     }
   }
 }

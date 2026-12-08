@@ -1320,7 +1320,7 @@ provider:
     whitelist:
       - gpt-6-luna
       - gpt-6.1-sol
-      - gpt-6-sol
+      - gpt-6.2-sol
   # Console Free: curated ZDR/no-training models, separate from Go subscription.
   # Listing alone does not guarantee availability or billing fail-closed.
   opencode:
