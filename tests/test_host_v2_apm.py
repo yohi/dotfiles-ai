@@ -132,7 +132,7 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.6.0',
+            '@yohi/justice@6.7.0',
             '@slkiser/opencode-quota@6.3.0',
         ]
         self.assertEqual(obj['plugins'], expected)
@@ -164,15 +164,15 @@ class APMHostV2Tests(unittest.TestCase):
         selection = {'enabled': True, 'allowlist': ['justice', 'opencode-quota']}
         declarations = [
             '@slkiser/opencode-quota@6.3.0',
-            '@yohi/justice@6.6.0',
+            '@yohi/justice@6.7.0',
             '@slkiser/opencode-quota-extra@1.0.0',
         ]
         manifest = {'x-host-v2-plugins': selection, 'plugin': declarations}
         self.assertEqual(project_plugins(manifest), [
-            '@yohi/justice@6.6.0', '@slkiser/opencode-quota@6.3.0',
+            '@yohi/justice@6.7.0', '@slkiser/opencode-quota@6.3.0',
         ])
         selection['allowlist'] = ['justice']
-        self.assertEqual(project_plugins(manifest), ['@yohi/justice@6.6.0'])
+        self.assertEqual(project_plugins(manifest), ['@yohi/justice@6.7.0'])
         selection['allowlist'] = ['opencode-quota']
         declarations.remove('@slkiser/opencode-quota@6.3.0')
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
@@ -325,7 +325,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.6.0',
+            '@yohi/justice@6.7.0',
             '@slkiser/opencode-quota@6.3.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)

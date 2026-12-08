@@ -786,7 +786,7 @@ class TestHostNativeRender:
         # Host selection stays independent of Sandbox and native TUI-only pins.
         assert plugins == [
             "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2",
-            "@yohi/justice@6.6.0",
+            "@yohi/justice@6.7.0",
             "@slkiser/opencode-quota@6.3.0",
         ]
 
