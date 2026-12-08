@@ -8,8 +8,16 @@
     "withSidebar": true,
     "home": true,
     "hidden": ["opencode-go"],
-    "detail": "auto",
+    "detail": "full",
     "width": 0,
     "autoScrollSeconds": 5
+  },
+  "layout": {
+    "bar": "line",
+    "evenUse": true
+  },
+  "colors": {
+    // Color by consumption pace relative to the quota reset window.
+    "levelBy": "pace"
   }
 }
