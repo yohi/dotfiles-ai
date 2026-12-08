@@ -133,6 +133,7 @@ class APMHostV2Tests(unittest.TestCase):
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
             '@yohi/justice@6.6.0',
+            '@slkiser/opencode-quota@6.3.0',
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -157,6 +158,26 @@ class APMHostV2Tests(unittest.TestCase):
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
             '@yohi/justice@6.5.0',
         ])
+
+    def test_quota_requires_explicit_host_selection(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice', 'opencode-quota']},
+            'plugin': [
+                '@slkiser/opencode-quota@6.3.0',
+                '@yohi/justice@6.6.0',
+                '@slkiser/opencode-quota-extra@1.0.0',
+            ],
+        }
+        self.assertEqual(project_plugins(manifest), [
+            '@yohi/justice@6.6.0', '@slkiser/opencode-quota@6.3.0',
+        ])
+        manifest['x-host-v2-plugins']['allowlist'] = ['justice']
+        self.assertEqual(project_plugins(manifest), ['@yohi/justice@6.6.0'])
+        manifest['x-host-v2-plugins']['allowlist'] = ['opencode-quota']
+        manifest['plugin'].remove('@slkiser/opencode-quota@6.3.0')
+        with self.assertRaisesRegex(RuntimeError, 'exactly one'):
+            project_plugins(manifest)
 
     def test_missing_host_v2_plugin_selection_projects_none(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
@@ -306,6 +327,7 @@ class APMHostV2Tests(unittest.TestCase):
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
             '@yohi/justice@6.6.0',
+            '@slkiser/opencode-quota@6.3.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 

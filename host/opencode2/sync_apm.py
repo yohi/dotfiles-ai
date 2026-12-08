@@ -40,6 +40,7 @@ HOST_V2_APM_EXCLUDED = {
 HOST_V2_PLUGIN_PACKAGE_NAMES = {
     "superpowers": "superpowers",
     "justice": "@yohi/justice",
+    "opencode-quota": "@slkiser/opencode-quota",
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 APM_SOURCE_FILE = "apm.yml"

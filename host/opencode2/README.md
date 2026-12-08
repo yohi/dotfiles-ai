@@ -148,6 +148,24 @@ opencode2 mcp list
 
 APM release: https://github.com/microsoft/apm/releases/tag/v0.39.4
 
+## Host V2 Quota plugin
+
+The Host selection in `apm.yml` includes
+`@slkiser/opencode-quota@6.3.0` (published on npm). Its package exports both
+server and TUI entrypoints. Register it once in the managed `opencode.json`
+plugin list; do not add a second entry to `cli.json` or use
+`opencode plugin add` against the managed config. Sandbox selection is unchanged.
+
+Run `make sync`, then restart the dedicated service when no work is active
+and reopen the TUI. Use `/quota`, `/quota_status`, or `/quota_settings`.
+Provider quota availability depends on the plugin's supported authentication
+and provider APIs; custom gateway aliases may require custom-provider setup.
+Plugin package resolution, shared-service/TUI compatibility and actual quota
+responses must be verified on the host. The APM dependency lock is not a
+lock for native npm plugin packages.
+
+Upstream: https://github.com/slkiser/opencode-quota/tree/v6.3.0
+
 ## Host V2 Native TUI plugins
 
 `x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI selection.
