@@ -324,7 +324,8 @@ def test_bootstrap_rejects_quoted_duplicate_x_versions_key(tmp_path: Path) -> No
 def test_owner_opencode_jsonc_does_not_override_managed_ssot(
 ) -> None:
     text = (REPO_ROOT / "opencode/opencode.jsonc").read_text(encoding="utf-8")
-    for key in ("enabled_providers", "disabled_providers", "provider", "mcp"):
+    for key in ("enabled_providers", "disabled_providers", "provider", "mcp",
+                "plugins", "plugin"):
         assert not re.search(rf'(?m)^  "{key}"\s*:', text), (
             f"{key} is managed by apm.yml and must not be redefined in JSONC")
     assert '"opencode-vibeguard@latest"' not in text
