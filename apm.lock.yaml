@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-12-07T13:53:33.642205+00:00'
+generated_at: '2026-12-08T05:28:42.500715+00:00'
 apm_version: 0.39.4
 manifest_targets:
 - codex
@@ -9115,7 +9115,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:19b4b70e0d22d7bf0e03c9e4a754233937100f82b0c982d154494526d1217707
+  content_hash: sha256:c9332f158cfbc0c69d4a86cbcca20286261553e90fb120e1cb4420567e654ecd
 - kind: uri
   target: mcp
   value: semgrep
@@ -9223,7 +9223,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:fede678047b960f2ad627a8e637d1fd7d83f27c0a74f5c6d97548e15517795cf
+  content_hash: sha256:3ce92c3c1115cf28b1fb47ce736c226a5bedcad9c39a93e5a6a27b36f33e9152
 - kind: uri
   target: mcp
   value: semgrep
@@ -9331,7 +9331,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:ca72b4616ac40796c0c644cf5f2492aa91b4519dbf7afae3fd8a02351e79bd9d
+  content_hash: sha256:4d2c3ca36aa841c7409afde52a1e4046356f0b7e364b75620f9cbf3787792540
 - kind: uri
   target: mcp
   value: semgrep
@@ -9511,7 +9511,7 @@ mcp_configs:
       NO_PROXY: 127.0.0.1,localhost
     args:
     - -y
-    - '@yohi/nexus@2.10.1'
+    - '@yohi/nexus@2.11.1'
     - http-bridge
     registry: false
     command: npx
