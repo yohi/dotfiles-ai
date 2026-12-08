@@ -54,9 +54,11 @@ make sync
 The migration verifies the exact checkout, rejects V1 overlap and foreign
 links, and records the canonical target in a mode-0600 receipt outside the
 linked directory. Old configuration and generated command aliases are
-preserved in a private backup under `~/.config/opencode-v2/`. Managed JSON
-and snapshot links are carried forward; old CLI install caches are left in
-the backup for regeneration. Conflicting user configs, unknown entries or
+preserved in a private backup under `~/.config/opencode-v2/`. Managed JSON,
+local `justice.jsonc` and snapshot links are carried forward byte-for-byte;
+historical `apm-reconcile-backup-*` directories remain in the saved old
+configuration, never copied into the active root. Old CLI install caches
+are left in the backup for regeneration. Conflicting user configs, unknown entries or
 pre-existing foreign runtime state stop before migration; reconcile them
 rather than discarding user data. A source-tree writer refuses a link into
 another checkout. An older preserved compatibility launcher may not support
