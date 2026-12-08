@@ -1,0 +1,162 @@
+// vim: ft=jsonc
+// Justice Global configuration (schemaVersion 1); tracked owner asset.
+// Host V2 config root links to this checkout. Do not put credentials here.
+// Baseline: Justice 6.6.0 (apm.yml pin); schema also used by 6.7.0.
+// Model IDs follow this branch's apm.yml. Native claude-agent/sonnet and
+// general/explore are from prior Host observations, not verified on 2.4.2.
+// gpt-6-sol is a distinct configured ID, not gpt-6.2-sol or a preset match.
+// No unverified reasoning variants. billingRef is descriptive, not billing authorization.
+// Keep availability UNKNOWN until the owner verifies the route and availability.
+// Update all candidates sharing a depleted pool together. UNKNOWN stops fallback.
+// Profiles are manual preferences, not quota routing; controller stays Sonnet.
+// Presets are plugin options, not this file. S4 is advisory; explicit ON is required.
+// Before pulling this file into an already-linked checkout, back up any ignored
+// local justice.jsonc. Reconcile differing settings before config-root migration.
+{
+  "schemaVersion": 1,
+  "activeProfile": "standard",
+  "modelAliases": {
+    "luna": { "model": "openai/gpt-6-luna" },
+    "sol": { "model": "openai/gpt-6-sol" },
+    "sonnet": { "model": "claude-agent/sonnet" },
+    "kimi-code": { "model": "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code" },
+    "glm-flash": { "model": "cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash" },
+    "deepseek-flash": { "model": "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash" },
+    "controller-model": { "model": "@sonnet" },
+    "architecture": { "models": ["@sonnet","@sol"] },
+    "planning": { "models": ["@sonnet","@kimi-code","@glm-flash"] },
+    "plan-review": { "models": ["@luna","@sol","@sonnet"] },
+    "coding": { "models": ["@luna","@kimi-code","@deepseek-flash"] },
+    "complex-coding": { "models": ["@luna","@kimi-code","@deepseek-flash"] },
+    "debugging": { "models": ["@luna","@deepseek-flash","@kimi-code"] },
+    "review": { "models": ["@sonnet","@deepseek-flash","@luna"] },
+    "spec-review": { "models": ["@sonnet","@luna","@kimi-code"] },
+    "exploration": { "models": ["@glm-flash","@deepseek-flash","@kimi-code"] },
+    "library-research": { "models": ["@deepseek-flash","@glm-flash","@kimi-code"] },
+    "mechanical": { "models": ["@glm-flash","@deepseek-flash"] },
+    "writing": { "models": ["@sonnet","@kimi-code","@glm-flash"] }
+  },
+  "agents": {
+    "general": { "model": "@coding", "categories": ["controller","architecture","planning","plan-review","implementation","complex-implementation","debugging","review","spec-review","mechanical","writing"] },
+    "explore": { "model": "@exploration", "categories": ["exploration","research"] }
+  },
+  "categories": {
+    "controller": { "model": "@controller-model", "agent": "general" },
+    "architecture": { "model": "@architecture", "agent": "general" },
+    "planning": { "model": "@planning", "agent": "general" },
+    "plan-review": { "model": "@plan-review", "agent": "general" },
+    "implementation": { "model": "@coding", "agent": "general" },
+    "complex-implementation": { "model": "@complex-coding", "agent": "general" },
+    "debugging": { "model": "@debugging", "agent": "general" },
+    "review": { "model": "@review", "agent": "general" },
+    "spec-review": { "model": "@spec-review", "agent": "general" },
+    "exploration": { "model": "@exploration", "agent": "explore" },
+    "research": { "model": "@library-research", "agent": "explore" },
+    "mechanical": { "model": "@mechanical", "agent": "general" },
+    "writing": { "model": "@writing", "agent": "general" }
+  },
+  "requests": {
+    "controller": { "agent": "general", "category": "controller", "allowFallback": false },
+    "architect": { "agent": "general", "category": "architecture", "allowFallback": true },
+    "planner": { "agent": "general", "category": "planning", "allowFallback": true },
+    "plan-reviewer": { "agent": "general", "category": "plan-review", "allowFallback": true },
+    "implementer": { "agent": "general", "category": "implementation", "allowFallback": true },
+    "complex-implementer": { "agent": "general", "category": "complex-implementation", "allowFallback": true },
+    "debugger": { "agent": "general", "category": "debugging", "allowFallback": true },
+    "reviewer": { "agent": "general", "category": "review", "allowFallback": true },
+    "spec-reviewer": { "agent": "general", "category": "spec-review", "allowFallback": true },
+    "explorer": { "agent": "explore", "category": "exploration", "allowFallback": true },
+    "librarian": { "agent": "explore", "category": "research", "allowFallback": true },
+    "mechanical": { "agent": "general", "category": "mechanical", "allowFallback": true },
+    "writer": { "agent": "general", "category": "writing", "allowFallback": true }
+  },
+  "profiles": {
+    "ollama-first": {
+      "modelAliases": {
+        "planning": { "models": ["@kimi-code","@glm-flash","@sonnet"] },
+        "plan-review": { "models": ["@deepseek-flash","@luna","@sonnet"] },
+        "coding": { "models": ["@kimi-code","@deepseek-flash","@luna"] },
+        "complex-coding": { "models": ["@kimi-code","@luna","@deepseek-flash"] },
+        "debugging": { "models": ["@deepseek-flash","@kimi-code","@luna"] },
+        "review": { "models": ["@deepseek-flash","@sonnet","@luna"] },
+        "spec-review": { "models": ["@sonnet","@kimi-code","@luna"] },
+        "writing": { "models": ["@kimi-code","@glm-flash","@sonnet"] }
+      }
+    },
+    "openai-first": {
+      "modelAliases": {
+        "architecture": { "models": ["@sol","@sonnet"] },
+        "planning": { "models": ["@luna","@sonnet","@kimi-code"] },
+        "review": { "models": ["@sonnet","@luna","@deepseek-flash"] },
+        "writing": { "models": ["@luna","@sonnet","@kimi-code"] }
+      }
+    },
+    "economy": {
+      "modelAliases": {
+        "planning": { "models": ["@kimi-code","@glm-flash","@sonnet"] },
+        "coding": { "models": ["@glm-flash","@kimi-code","@deepseek-flash","@luna"] },
+        "review": { "models": ["@deepseek-flash","@sonnet","@luna"] },
+        "writing": { "models": ["@glm-flash","@kimi-code","@sonnet"] }
+      }
+    },
+    "ollama": {
+      "modelAliases": {
+        "architecture": { "models": ["@deepseek-flash","@kimi-code"] },
+        "planning": { "models": ["@kimi-code","@glm-flash"] },
+        "plan-review": { "model": "@deepseek-flash" },
+        "coding": { "models": ["@kimi-code","@deepseek-flash"] },
+        "complex-coding": { "models": ["@kimi-code","@deepseek-flash"] },
+        "debugging": { "models": ["@deepseek-flash","@kimi-code"] },
+        "review": { "model": "@deepseek-flash" },
+        "spec-review": { "model": "@kimi-code" },
+        "writing": { "models": ["@kimi-code","@glm-flash"] }
+      }
+    },
+    "openai": {
+      "modelAliases": {
+        "architecture": { "models": ["@sol","@luna"] },
+        "planning": { "model": "@luna" },
+        "plan-review": { "models": ["@luna","@sol"] },
+        "coding": { "model": "@luna" },
+        "complex-coding": { "models": ["@luna","@sol"] },
+        "debugging": { "models": ["@luna","@sol"] },
+        "review": { "models": ["@luna","@sol"] },
+        "spec-review": { "models": ["@luna","@sol"] },
+        "exploration": { "model": "@luna" },
+        "library-research": { "model": "@luna" },
+        "mechanical": { "model": "@luna" },
+        "writing": { "model": "@luna" }
+      }
+    },
+    "claude-agent": {
+      "modelAliases": {
+        "architecture": { "model": "@sonnet" },
+        "planning": { "model": "@sonnet" },
+        "plan-review": { "model": "@sonnet" },
+        "coding": { "model": "@sonnet" },
+        "complex-coding": { "model": "@sonnet" },
+        "debugging": { "model": "@sonnet" },
+        "review": { "model": "@sonnet" },
+        "spec-review": { "model": "@sonnet" },
+        "exploration": { "model": "@sonnet" },
+        "library-research": { "model": "@sonnet" },
+        "mechanical": { "model": "@sonnet" },
+        "writing": { "model": "@sonnet" }
+      }
+    }
+  },
+  "policy": {
+    "models": {
+      "openai/gpt-6-luna": { "billingRef": "chatgpt-plus", "availability": "UNKNOWN" },
+      "openai/gpt-6-sol": { "billingRef": "chatgpt-plus", "availability": "UNKNOWN" },
+      "claude-agent/sonnet": { "billingRef": "claude-pro", "availability": "UNKNOWN" },
+      "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code": { "billingRef": "ollama-cloud-pro-legacy", "availability": "UNKNOWN" },
+      "cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash": { "billingRef": "ollama-cloud-pro-legacy", "availability": "UNKNOWN" },
+      "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash": { "billingRef": "ollama-cloud-pro-legacy", "availability": "UNKNOWN" }
+    },
+    "agents": {
+      "general": { "models": ["openai/gpt-6-luna","openai/gpt-6-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["controller","architecture","planning","plan-review","implementation","complex-implementation","debugging","review","spec-review","mechanical","writing"] },
+      "explore": { "models": ["openai/gpt-6-luna","openai/gpt-6-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["exploration","research"] }
+    }
+  }
+}

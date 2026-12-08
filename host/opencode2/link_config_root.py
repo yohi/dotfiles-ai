@@ -21,9 +21,9 @@ sys.path.insert(0, str(REPO / "_scripts"))
 from v3_apply_lock import apply_lock  # noqa: E402
 
 TRACKED = {"README.md", "opencode.jsonc", "tui.json", "omo.jsonc", "docs",
-           "opencode-quota"}
+           "opencode-quota", "justice.jsonc"}
 MIGRATED = {"opencode.json", "cli.json", "cli.jsonc", "apm-host-sync-state.json",
-            "model-host-sync-state.json", "antigravity.json", "justice.jsonc",
+            "model-host-sync-state.json", "antigravity.json",
             "service.json"}
 ADAPTERS = {"AGENTS.md": "AGENTS.md", "skills": ".agents/skills",
             "commands": ".opencode/commands"}

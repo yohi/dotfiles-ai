@@ -44,6 +44,7 @@ codex/skills/.system/
 /opencode/*
 !/opencode/README.md
 !/opencode/opencode.jsonc
+!/opencode/justice.jsonc
 !/opencode/tui.json
 !/opencode/omo.jsonc
 !/opencode/opencode-quota/
