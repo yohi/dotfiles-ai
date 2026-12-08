@@ -1,6 +1,4 @@
-"""Offline Native TUI configuration contract; no plugin or APM execution."""
-import hashlib
-import io
+"""Offline Native TUI registry-pin configuration contract; no package execution."""
 import json
 from pathlib import Path
 import sys
@@ -23,34 +21,8 @@ def profile(tmp_path):
     return home, manifest, path
 
 
-def provision(home, manifest):
-    for name, spec in manifest[tui.SECTION]["plugins"].items():
-        if name == tui.HERDR:
-            pin = spec["release"]
-            prefix = tui.release_prefix(home, pin)
-            prefix.mkdir(parents=True)
-            data = b"fixture release archive"
-            (prefix / "release.tgz").write_bytes(data)
-            pin["sha256"] = hashlib.sha256(data).hexdigest()
-            root = tui.release_package(prefix)
-        else:
-            root = home / spec["checkout"]
-        root.mkdir(parents=True)
-        entry = tui.ENTRIES[name]
-        (root / "package.json").write_text(json.dumps({
-            "name": "@yohi/" + name, "exports": {"./tui": entry},
-            "version": spec.get("release", {}).get("version"),
-        }))
-        target = root / entry
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.touch()
-        if name == "herdr-opencode-child-panes":
-            (root / "dist/passive-launcher.js").touch()
-
-
 def test_check_apply_idempotent_and_disabled(profile):
     home, manifest, path = profile
-    provision(home, manifest)
     current = {"theme": "system", "plugins": ["other", {"package": "custom", "options": {"x": 1}}]}
     path.write_text(json.dumps(current))
     before = path.read_bytes()
@@ -61,8 +33,9 @@ def test_check_apply_idempotent_and_disabled(profile):
     assert actual["theme"] == current["theme"]
     assert actual["plugins"][:2] == current["plugins"]
     assert len(actual["plugins"]) == 4
+    assert actual["plugins"][2]["package"] == "@yohi/herdr-opencode-child-panes@2.1.0"
+    assert actual["plugins"][3]["package"] == "@yohi/opencode-tui-compact@0.1.0"
     assert actual["plugins"][3]["options"]["adaptiveComposer"] is True
-    assert actual["plugins"][2]["package"].endswith("/herdr-opencode-child-panes")
     before = path.read_bytes()
     assert tui.sync(home, write=True, manifest=manifest).startswith("UNCHANGED")
     assert path.read_bytes() == before
@@ -71,112 +44,82 @@ def test_check_apply_idempotent_and_disabled(profile):
     assert json.loads(path.read_text()) == current
 
 
-def test_no_checkouts_optional_and_strict(profile):
+def test_fresh_host_needs_no_checkout_or_installer(profile):
     home, manifest, path = profile
-    assert tui.sync(home, manifest=manifest, optional=True, write=True).startswith("SKIPPED")
-    assert not path.exists()
-    with pytest.raises(RuntimeError, match="Herdr release missing"):
-        tui.sync(home, manifest=manifest, write=True)
-    assert not path.exists()
+    assert tui.sync(home, manifest=manifest, write=True).startswith("APPLIED")
+    assert len(json.loads(path.read_text())["plugins"]) == 2
+    assert not (home / "program").exists()
+    assert not (home / ".local/share/opencode-v2/tui-plugins").exists()
 
 
-def test_partial_or_stale_artifact_refuses(profile):
+def test_migrate_installed_herdr_and_compact_checkout(profile):
     home, manifest, path = profile
-    provision(home, manifest)
-    herdr = tui.release_package(tui.release_prefix(home, tui.release_pin(manifest)))
-    (herdr / "dist/passive-launcher.js").unlink()
-    with pytest.raises(RuntimeError, match="artifact missing"):
-        tui.sync(home, manifest=manifest, optional=True, write=True)
-    assert not path.exists()
+    old = tui.legacy_paths(home)
+    herdr = next(p for p, name in old.items() if name == tui.HERDR and "/node_modules/" in p)
+    compact = next(p for p, name in old.items() if name == tui.COMPACT)
+    for p in (herdr, compact):
+        Path(p).mkdir(parents=True)
+        (Path(p) / "sentinel").write_text("keep")
+    path.write_text(json.dumps({"plugins": [
+        {"package": herdr, "options": {"debug": True}},
+        {"package": compact, "options": {"mode": "native", "debug": True}},
+    ], "theme": "system"}))
+    tui.sync(home, manifest=manifest, write=True)
+    actual = json.loads(path.read_text())
+    assert actual["plugins"][0] == {
+        "package": "@yohi/herdr-opencode-child-panes@2.1.0", "options": {"debug": True},
+    }
+    assert actual["plugins"][1]["package"] == "@yohi/opencode-tui-compact@0.1.0"
+    assert actual["plugins"][1]["options"]["mode"] == "comfortable"
+    assert actual["plugins"][1]["options"]["debug"] is True
+    assert actual["theme"] == "system"
+    assert all((Path(p) / "sentinel").read_text() == "keep" for p in (herdr, compact))
 
 
 def test_migrate_previous_herdr_checkout(profile):
     home, manifest, path = profile
-    provision(home, manifest)
-    old = str(home / tui.LEGACY_HERDR)
+    old = str(home / "program/private/herdr-opencode-child-panes")
     path.write_text(json.dumps({"plugins": [{"package": old, "options": {"debug": True}}]}))
     tui.sync(home, manifest=manifest, write=True)
-    _, desired = tui.selection(manifest, home)
     assert json.loads(path.read_text())["plugins"][0] == {
-        "package": desired[tui.HERDR]["package"], "options": {"debug": True},
+        "package": "@yohi/herdr-opencode-child-panes@2.1.0", "options": {"debug": True},
     }
 
 
-def test_release_digest_mismatch_preserves_config(profile):
+def test_version_upgrade_retains_options(profile):
     home, manifest, path = profile
-    provision(home, manifest)
-    prefix = tui.release_prefix(home, tui.release_pin(manifest))
-    (prefix / "release.tgz").write_bytes(b"changed")
+    tui.sync(home, manifest=manifest, write=True)
+    current = json.loads(path.read_text())
+    current["plugins"][0]["options"]["debug"] = True
+    path.write_text(json.dumps(current))
+    manifest[tui.SECTION]["plugins"][tui.HERDR]["version"] = "2.2.0-alpha.1"
+    tui.sync(home, manifest=manifest, write=True)
+    assert json.loads(path.read_text())["plugins"][0] == {
+        "package": "@yohi/herdr-opencode-child-panes@2.2.0-alpha.1", "options": {"debug": True},
+    }
+
+
+@pytest.mark.parametrize("version", ["latest", "^2.1.0", "2.x", "2.1.0 || 3.0.0", "file:/tmp/plugin", 1])
+def test_non_exact_manifest_pin_refused(profile, version):
+    home, manifest, path = profile
+    manifest[tui.SECTION]["plugins"][tui.HERDR]["version"] = version
     path.write_text('{"plugins":["other"]}')
     before = path.read_bytes()
-    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+    with pytest.raises(RuntimeError, match="invalid Host TUI declaration"):
         tui.sync(home, manifest=manifest, write=True)
     assert path.read_bytes() == before
 
 
-def test_install_verifies_archive_before_npm(profile, monkeypatch):
-    home, manifest, path = profile
-    monkeypatch.setattr(tui, "urlopen", lambda *a, **kw: io.BytesIO(b"wrong"))
-    monkeypatch.setattr(tui.subprocess, "run", lambda *a, **kw: pytest.fail("unexpected npm"))
-    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
-        tui.install_release(home, manifest)
-    assert not tui.release_prefix(home, tui.release_pin(manifest)).exists()
-    assert not path.exists()
-
-
-def test_install_stages_and_preserves_config(profile, monkeypatch):
-    home, manifest, path = profile
-    pin = tui.release_pin(manifest)
-    data = b"fixture release archive"
-    pin["sha256"] = hashlib.sha256(data).hexdigest()
-    monkeypatch.setattr(tui, "urlopen", lambda *a, **kw: io.BytesIO(data))
-    calls = []
-
-    def fake_install(args, *, cwd, check):
-        calls.append(args)
-        assert "--ignore-scripts" in args and check
-        assert (cwd / "release.tgz").read_bytes() == data
-        root = tui.release_package(cwd)
-        root.mkdir(parents=True)
-        (root / "package.json").write_text(json.dumps({
-            "name": "@yohi/" + tui.HERDR, "version": pin["version"],
-            "exports": {"./tui": "./dist/tui.js"},
-        }))
-        (root / "dist").mkdir()
-        (root / "dist/tui.js").touch()
-        (root / "dist/passive-launcher.js").touch()
-
-    monkeypatch.setattr(tui.subprocess, "run", fake_install)
-    assert tui.install_release(home, manifest).startswith("INSTALLED")
-    assert tui.install_release(home, manifest).startswith("UNCHANGED")
-    assert len(calls) == 1
-    assert not path.exists()
-
-
-def test_existing_options_and_unrelated_keys_preserved(profile):
-    home, manifest, path = profile
-    provision(home, manifest)
-    _, desired = tui.selection(manifest, home)
-    original = {"plugins": [{"package": desired["opencode-tui-compact"]["package"],
-                             "options": {"mode": "native", "debug": True}}],
-                "keybinds": {"example": "none"}}
-    path.write_text(json.dumps(original))
-    tui.sync(home, manifest=manifest, write=True)
-    value = json.loads(path.read_text())
-    assert value["keybinds"] == original["keybinds"]
-    assert value["plugins"][0]["options"]["mode"] == "comfortable"
-    assert value["plugins"][0]["options"]["debug"] is True
-
-
 @pytest.mark.parametrize("bad", [
-    {"plugins": ["@yohi/herdr-opencode-child-panes@2.0.0"]},
+    {"plugins": ["@yohi/herdr-opencode-child-panes@latest"]},
+    {"plugins": ["@yohi/opencode-tui-compact"]},
     {"plugins": ["/elsewhere/opencode-tui-compact"]},
+    {"plugins": ["@yohi/herdr-opencode-child-panes@2.0.0", "@yohi/herdr-opencode-child-panes@2.1.0"]},
     {"plugins": [42]},
     {"plugins": {}},
 ])
 def test_conflicts_preserve_original(profile, bad):
     home, manifest, path = profile
-    provision(home, manifest)
     path.write_text(json.dumps(bad))
     before = path.read_bytes()
     with pytest.raises(RuntimeError):
@@ -184,9 +127,19 @@ def test_conflicts_preserve_original(profile, bad):
     assert path.read_bytes() == before
 
 
+def test_mixed_legacy_and_registry_duplicate_refused(profile):
+    home, manifest, path = profile
+    path.write_text(json.dumps({"plugins": [
+        str(home / "program/private/opencode-tui-compact"), "@yohi/opencode-tui-compact@0.1.0",
+    ]}))
+    before = path.read_bytes()
+    with pytest.raises(RuntimeError, match="duplicate managed"):
+        tui.sync(home, manifest=manifest, write=True)
+    assert path.read_bytes() == before
+
+
 def test_symlink_and_duplicate_keys_refused(profile):
     home, manifest, path = profile
-    provision(home, manifest)
     outside = home / "outside.json"
     outside.write_text("{}")
     path.symlink_to(outside)

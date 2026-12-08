@@ -52,17 +52,15 @@ x-host-v2-plugins:
   enabled: true
   allowlist: [superpowers, justice]
 
-# Host native TUI only. Release acquisition is explicit; Compact is local.
+# Host native TUI only. Exact published versions; the CLI resolves packages.
 x-host-v2-tui-plugins:
   enabled: true
   plugins:
     herdr-opencode-child-panes:
-      release:
-        version: "2.1.0"
-        sha256: 2bd61b5c54d1faf0cc7c35450f66a5de22cef746baf6328e883bf5ab1816a507
+      version: "2.1.0"
       options: {}
     opencode-tui-compact:
-      checkout: program/private/opencode-tui-compact
+      version: "0.1.0"
       options:
         mode: comfortable
         metrics: true

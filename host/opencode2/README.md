@@ -44,7 +44,6 @@ launcher/path helper, then migrate the root explicitly:
 ```sh
 make install-opencode
 make setup-opencode
-make install-host-tui
 make check-host-tui
 make sync-host-tui
 # Once the APM lockfile is current:
@@ -157,38 +156,42 @@ APM release: https://github.com/microsoft/apm/releases/tag/v0.39.4
 
 `x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI selection.
 It does not enter the APM dependency projection, the Host server plugin list
-or Sandbox. Herdr uses the public v2.1.0 GitHub Release tarball, pinned by
-version and the published SHA-256 in `apm.yml`. The explicit installer
-downloads and checks that tarball before installing with npm lifecycle
-scripts disabled into a dedicated versioned prefix under
-`~/.local/share/opencode-v2/tui-plugins/`. It retains the archive for
-read-only validation and never overwrites an existing prefix. npm resolves
-runtime dependencies at installation; this is not a frozen dependency lock.
-Compact remains a local checkout relative to HOME
-(`program/private/opencode-tui-compact`), with its source-only `./tui`
-export. Prepare that checkout separately.
+or Sandbox. Each entry pins an exact published GitHub Packages version.
+OpenCode resolves packages using its registry configuration on TUI startup.
+No local checkout, independent installer or source build is required by sync.
+
+Before applying the new pins, ensure the host can read the `@yohi` scope
+from `https://npm.pkg.github.com`. Configure registry access and read-only
+package authentication outside this repository; never put credentials in
+`apm.yml` or `cli.json`. Check npm registry access without installing:
 
 ```bash
-make install-host-tui
+npm view @yohi/herdr-opencode-child-panes@2.1.0 version --registry=https://npm.pkg.github.com
+npm view @yohi/opencode-tui-compact@0.1.0 version --registry=https://npm.pkg.github.com
 make check-host-tui
 make sync-host-tui
 ```
 
-These targeted commands do not run APM or update its lock. Only install
-acquires the release; check and sync never clone, fetch, install or build
-plugins. The writer reconciles the exact selected local package paths in
-`~/.config/opencode-v2/opencode/cli.json`, preserving other CLI keys,
-plugin entries and unspecified option keys. It migrates the previous SSOT
-Herdr checkout reference without deleting the checkout. Explicit SSOT
-options win. Duplicate or alternative unmanaged references, invalid JSON
-and symlinked paths are refused. `enabled: false` removes only the selected
-entries and previous SSOT Herdr checkout reference; absent selection is a
-no-op. Other old versions or relocated checkouts require explicit
-reconciliation. The canonical `make sync` / `make setup` Host APM step
-validates before staging and reconciles after successful APM deployment.
-Hosts without either provisioned source and without managed entries skip;
-partial or invalid provisioning fails closed. The independent check/sync
-commands require both selected packages to be ready.
+The npm checks prove registry access for npm, not OpenCode's resolver.
+The targeted make commands only reconcile configuration offline; they do not
+fetch packages, verify registry availability, run APM or update its lock.
+Restart the TUI and verify package loading. This is not a frozen transitive
+dependency or tarball integrity guarantee.
+
+The writer preserves unrelated CLI keys, plugin entries and unspecified
+options. Explicit SSOT options win. It migrates the exact two old checkout
+paths and the old Herdr 2.1.0 installation path without deleting any local
+files; exact versioned references to the two managed package identities
+are updated to the current pins. Duplicates or unmanaged alternative
+references, invalid JSON and symlinked config paths are refused.
+`enabled: false` removes only these managed entries; absent selection is a
+no-op. The canonical `make sync` / `make setup` Host APM step validates
+before staging and reconciles after successful APM deployment, including
+on fresh hosts. The old `make install-host-tui` target is retired.
+Keep previous local packages and checkouts until registry loading is
+verified. Back up cli.json before migration; if the native resolver fails,
+stop the TUI and restore the saved cli.json (do not rerun sync until the
+registry issue is resolved).
 
 The default Compact options are comfortable, metrics, adaptive status,
 adaptive Composer and semantic colors. Restart the affected TUI to load
