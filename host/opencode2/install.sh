@@ -298,8 +298,11 @@ classify_destination() {
     printf 'install: %s holds previous-generation content; refusing to overwrite\n' "$label" >&2
     exit 73
   fi
-  # Exact previously deployed 2.4.2 helper, before config-root link support.
-  if [[ "$kind" == helper ]] && [[ "$(git hash-object --no-filters "$dest")" == 90c0f1bad7969a963f97dfaa3666c7e6287296a8 ]]; then
+  # Exact previously deployed 2.4.2 launcher/helper generations only.
+  local previous_blob
+  previous_blob="$(git hash-object --no-filters "$dest")"
+  if [[ "$kind" == helper && ( "$previous_blob" == 90c0f1bad7969a963f97dfaa3666c7e6287296a8 || "$previous_blob" == 9e1caa9483b0de4fab026f7d62d2286a9ab376ef ) ]] ||
+     [[ "$kind" == launcher && "$previous_blob" == 8382c2967b0be1821b7d7e64999267fbb73bc98f ]]; then
     printf 'managed:2.4.2\n'
     return
   fi

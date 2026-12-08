@@ -15,11 +15,11 @@ are not removed by this repository. The `sandbox/` OC2 runtime is unchanged.
 
 | Item | v3 Host V2 |
 | --- | --- |
-| CLI | `~/.local/bin/opencode2` launcher (manual `install.sh`) and pinned `@opencode/cli@2.4.2` (`make install-opencode`) |
+| CLI | `~/.local/bin/opencode` (standard), `opencode2` (compatibility), pinned `@opencode/cli@2.4.2` (`make install-opencode`) |
 | Config | ~/.config/opencode-v2/opencode → current dotfiles-ai/opencode (one managed root link) |
 | Data and auth DB | ~/.local/share/opencode-v2/opencode |
 | Cache and state | ~/.cache/opencode-v2 and ~/.local/state/opencode-v2 |
-| Service | --standalone private server per invocation |
+| Service | Native shared local service by default (`opencode`); explicit `opencode --standalone` or compatibility `opencode2` for private server |
 
 `apm.yml` is the SSOT for all OpenCode V2 flows (the `x-opencode` block
 declares the V2 provider/model SSOT). The APM Host sync creates
@@ -192,10 +192,10 @@ registry issue is resolved).
 The default Compact options are comfortable, metrics, adaptive status,
 adaptive Composer and semantic colors. Restart the affected TUI to load
 changes. This configuration does not change authentication profiles,
-Herdr ownership checks or launcher/service behavior. The existing standard
-Host launcher uses standalone mode, which is outside the Herdr management
-profile; actual pane management requires the separately authorized
-registered local-service Root TUI environment and its existing authentication
+Herdr ownership checks. The standard Host launcher uses native local shared
+service discovery by default; standalone invocations remain outside the Herdr
+management profile. Actual pane management still requires the separately
+authorized registered local-service Root TUI environment and its existing authentication
 opt-in. The two plugins are registered assuming OpenCode 2.4.2 compatibility
 for this integration; their current source version gates/profile contracts
 still target 2.3.2. No 2.4.2 runtime acceptance is claimed and this sync does
@@ -336,17 +336,18 @@ Run from the dotfiles-ai checkout on the target Ubuntu host:
     bash host/opencode2/install.sh --check       # read-only preview
     bash host/opencode2/install.sh --install     # explicit installation
     export PATH="$HOME/.local/bin:$PATH"         # if absent from PATH
-    opencode --version                          # V1 should be unchanged
-    opencode2 --version                         # pinned V2
-    opencode2 debug paths                       # verify private XDG paths
-    opencode2 auth login                        # separately authorize V2
-    opencode2                                   # runs on Host; no Docker
+    opencode --version                          # pinned V2
+    opencode debug paths                        # verify private XDG paths
+    opencode auth login                         # separately authorize V2
+    opencode                                    # native shared local service
+    opencode --standalone                       # private server
+    opencode2                                   # compatibility private server
 
 Requires npm and network access during explicit installation only. The
 installer uses npm's local --prefix, never -g, never invokes make, and never
-writes ~/.config/opencode or the Host opencode command. It checks the
-installed version before exposing the opencode2 command. Existing
-nonidentical files are not overwritten; running it again is idempotent.
+writes ~/.config/opencode. It checks the installed version before exposing
+the managed standard/compatibility commands. Foreign files are refused;
+byte-exact prior managed generations can migrate. Reinstall is idempotent.
 
 ### Updating an older Host V2 launcher
 
@@ -358,21 +359,38 @@ checkout. Keep backups of the old files, then move the differing files aside
 from `~/.local/bin` (do not delete them) and run the explicit
 `install.sh --check` followed by `install.sh --install`. The new launcher and
 path-safety helper must be installed together; do not install only one of
-them. No automatic migration is performed.
+them. Exact known 2.4.2 standalone launcher/helper files migrate through the
+installer; arbitrary modified files are still refused. The legacy 2.3.2
+compatibility pair remains preserved.
 
 ## Safety and boundaries
 
 - The launcher sets separate XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME
   and XDG_STATE_HOME and clears inherited OpenCode DB/config overrides
   (OPENCODE_DB, OPENCODE_CONFIG, OPENCODE_CONFIG_DIR and others).
-- The launcher forces --standalone and rejects --server, service control,
-  upgrade and uninstall. Pairing and other shared-service features are
-  not part of this setup.
+- `opencode` uses upstream local service discovery in the private V2 XDG
+  state/config roots. `opencode --standalone` and `opencode2` use the
+  private-server path. The native `service set disabled true` setting can
+  still opt out of shared service discovery.
+- Local service lifecycle: `opencode service status|start|stop|restart`.
+  If the native default port is occupied by another profile, the upstream
+  service fails rather than attaching; choose an available local port with
+  `opencode service set port <port>` and start it again. No port is reserved
+  or written by dotfiles. Configuration/registration files must be owned,
+  private, regular files; non-loopback addresses, remote exposure and saved
+  environment overrides of launcher isolation are refused. Explicit
+  `--server`, remote flags, upgrade and uninstall remain blocked.
+- Shared service inherits the first launch environment; later shells do not
+  replace it. Restart only after active work is finished to pick up new
+  credentials or settings. `make sync` never starts/stops the service.
+  Standalone and shared mode still share the V2 database and are not
+  independent data sandboxes. Do not resume the same active session in both.
 - By default OPENCODE_DISABLE_PROJECT_CONFIG=1 prevents automatic import
   of V1 project opencode.json(c), .opencode/ plugins and project AGENTS.md.
-  After inspecting project configuration, opt in for one invocation with:
+  After inspecting project configuration, opt in for a standalone invocation
+  only (a shared server would keep the first launch environment):
 
-    OPENCODE2_ALLOW_PROJECT_CONFIG=1 opencode2
+    OPENCODE2_ALLOW_PROJECT_CONFIG=1 opencode --standalone
 
   Claude Code instructions remain disabled by default.
 - Host system config such as /etc/opencode and shell-inherited provider API

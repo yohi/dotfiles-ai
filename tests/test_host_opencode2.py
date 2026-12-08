@@ -173,6 +173,78 @@ class HostOpenCode2Tests(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self._run(LAUNCHER, *args).returncode, 64)
 
+    def test_standard_launcher_shared_and_explicit_standalone(self) -> None:
+        self._cli()
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        standard = self.home / ".local/bin/opencode"
+        compat = self.home / ".local/bin/opencode2"
+        for launcher, args, expected in (
+            (standard, ("run", "hello"), ["run", "hello"]),
+            (standard, ("--standalone", "run", "hello"), ["--standalone", "run", "hello"]),
+            (compat, ("run", "hello"), ["--standalone", "run", "hello"]),
+            (standard, ("service", "status"), ["service", "status"]),
+            (standard, ("service", "set", "port", "49376"),
+             ["service", "set", "port", "49376"]),
+        ):
+            with self.subTest(launcher=launcher, args=args):
+                proc = self._run(launcher, *args)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                obj = json.loads(proc.stdout)
+                self.assertEqual(obj["args"], expected)
+                self.assertEqual(obj["env"]["XDG_STATE_HOME"],
+                                 str(self.home / ".local/state/opencode-v2"))
+        for args in (("--server", "http://localhost"), ("service", "set", "remote", "true"),
+                     ("service", "set", "env", "HOME"), ("pair", "--remote")):
+            self.assertEqual(self._run(standard, *args).returncode, 64)
+
+    def test_shared_service_rejects_unsafe_metadata(self) -> None:
+        self._cli()
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        standard = self.home / ".local/bin/opencode"
+        config = self.home / ".config/opencode-v2/opencode/service.json"
+        state = self.home / ".local/state/opencode-v2/opencode/service.json"
+        for path, obj in (
+            (config, {"hostname": "0.0.0.0"}),
+            (config, {"remote": {"route": "example"}}),
+            (config, {"env": {"XDG_DATA_HOME": "/tmp/v1"}}),
+            (state, {"url": "http://example.invalid:49374"}),
+        ):
+            with self.subTest(path=path, obj=obj):
+                path.write_text(json.dumps(obj))
+                path.chmod(0o600)
+                self.assertNotEqual(self._run(standard, "run", "hello").returncode, 0)
+                path.unlink()
+        config.write_text(json.dumps({"port": 49376, "env": {"PROVIDER_TOKEN": "example"}}))
+        config.chmod(0o600)
+        state.write_text(json.dumps({"url": "http://127.0.0.1:49376"}))
+        state.chmod(0o600)
+        self.assertEqual(self._run(standard, "run", "hello").returncode, 0)
+        state.unlink()
+        state.symlink_to(config)
+        self.assertNotEqual(self._run(standard, "run", "hello").returncode, 0)
+        self.assertEqual(self._run(standard, "--standalone", "run", "hello").returncode, 0)
+
+    def test_install_migrates_exact_previous_242_launchers_and_helpers(self) -> None:
+        self._cli()
+        local_bin = self.home / ".local/bin"
+        local_bin.mkdir(parents=True)
+        for name, fixture in (
+            ("opencode", "launcher.txt"), ("opencode2", "launcher.txt"),
+            ("path_safety.py", "helper.txt"), ("opencode2-path-safety.py", "helper.txt"),
+        ):
+            old = ROOT / "tests/fixtures/opencode2-standalone-2.4.2" / fixture
+            (local_bin / name).write_bytes(old.read_bytes())
+            (local_bin / name).chmod(0o755 if name.startswith("opencode") and not name.endswith(".py") else 0o644)
+        result = self._run(INSTALLER, "--install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("opencode", "opencode2"):
+            self.assertEqual((local_bin / name).read_bytes(), LAUNCHER.read_bytes())
+        for name in ("path_safety.py", "opencode2-path-safety.py"):
+            self.assertEqual((local_bin / name).read_bytes(), HELPER.read_bytes())
+        self.assertEqual(self._run(INSTALLER, "--check").returncode, 0)
+
     def _mock_npm(self) -> None:
         mock_bin = Path(self.dir.name) / "mockbin"
         mock_bin.mkdir(exist_ok=True)
@@ -424,7 +496,7 @@ class HostLegacyMigrationTests(unittest.TestCase):
         # The standard launcher serves the freshly installed 2.4.2 prefix.
         result = self._run(standard_launcher, "--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)["args"], ["--standalone", "--version"])
+        self.assertEqual(result.stdout.strip(), "opencode v2.4.2")
         self.legacy_bin.unlink()
         result = self._run(standard_launcher, "--version")
         self.assertEqual(result.returncode, 0, result.stderr)
