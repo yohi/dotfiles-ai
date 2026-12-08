@@ -163,8 +163,6 @@ dependencies:
 
     - "com.atlassian/atlassian-mcp-server"
 
-    - "io.github.SonarSource/sonarqube-mcp-server"
-
     # Cloudflare Portal mappings. The default portal is forced-disabled by the
     # V2 SSOT (x-opencode.common.forced_disabled_mcp) until its current
     # account-bound upstreams have been removed in the Cloudflare dashboard.
@@ -317,7 +315,7 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.5.0"
+  - "@yohi/justice@6.6.0"
   - "@yohi/akane@3.0.1"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
@@ -648,8 +646,7 @@ x-versions:
 # --------------------------------------------------------------------------
 x-opencode:
   common:
-    forced_disabled_mcp:
-      - cf-mcp-portal
+    forced_disabled_mcp: []
   host:
     enabled_providers:
       - openai
