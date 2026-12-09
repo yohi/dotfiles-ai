@@ -1,6 +1,6 @@
 lockfile_version: '4'
-generated_at: '2026-12-08T06:11:37.258304+00:00'
-apm_version: 0.39.4
+generated_at: '2026-12-09T16:36:14.622793+00:00'
+apm_version: 0.40.0
 manifest_targets:
 - codex
 - opencode
@@ -1340,7 +1340,7 @@ dependencies:
     .agents/skills/code-review/LICENSE: sha256:eb7e076c386e9863a5309fb30dda1a695c0447e6b1a45325634ab84bfe9377f7
     .agents/skills/code-review/SKILL.md: sha256:18c9c3c69a6a58ae0b7baa5b19637eaa9aaf02c21b1242f0bb073dc24942fe0a
     .codex/agents/code-reviewer.toml: sha256:39e4f0479ba27e8dbb0e705fc0b20e943a8ad8de177e37350c2dcf5b68f4d84c
-    .opencode/agents/code-reviewer.md: sha256:5677b371344cdc444390fbb366041eee7ad204fdbc85b6a37f92671afa8bce7f
+    .opencode/agents/code-reviewer.md: sha256:ad5bdd38acd070a265c1c171efefd6be6f6efe94213890ea5afd277b9588231e
     .opencode/commands/coderabbit-review.md: sha256:cba1e6915ee98d24f288e3fb2dfb4b9b5bdc9e3164abf66b885aa9b66d8ce17d
   content_hash: sha256:716a618759d3f6fa2692e86b7d10333bcef0c9aa1611d90ccc1249d6963a64d2
   declared_license: MIT
@@ -9064,15 +9064,6 @@ deployments:
   content_hash: sha256:9b259258593c8ad7cba95b538265b01335219ab087cd836e9372e1c6b9cd6f13
 - kind: uri
   target: mcp
-  value: chronos-graph
-  runtime: antigravity
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:51a54af3f0e2e6e273c62608705a695aa74d433fd31a4e71319ecccb288e730c
-- kind: uri
-  target: mcp
   value: codegraph
   runtime: antigravity
   scope: project
@@ -9089,15 +9080,6 @@ deployments:
   - .
   active_owner: .
   content_hash: sha256:573458ad2db7be3cf38de4473f66be8a7d17d3c75a37aa64edda37ca36901131
-- kind: uri
-  target: mcp
-  value: nexus
-  runtime: antigravity
-  scope: project
-  owners:
-  - .
-  active_owner: .
-  content_hash: sha256:c9332f158cfbc0c69d4a86cbcca20286261553e90fb120e1cb4420567e654ecd
 - kind: uri
   target: mcp
   value: skillport
@@ -9277,7 +9259,7 @@ deployments:
   owners:
   - coderabbitai/skills
   active_owner: coderabbitai/skills
-  content_hash: sha256:5677b371344cdc444390fbb366041eee7ad204fdbc85b6a37f92671afa8bce7f
+  content_hash: sha256:ad5bdd38acd070a265c1c171efefd6be6f6efe94213890ea5afd277b9588231e
 - kind: project-relative
   target: opencode
   value: .opencode/commands/code-review.md
@@ -9436,10 +9418,8 @@ mcp_target_servers:
   - cf-mcp-portal
   - cf-mcp-portal-personal
   - cf-mcp-portal-work
-  - chronos-graph
   - codegraph
   - com.atlassian/atlassian-mcp-server
-  - nexus
   - skillport
   codex:
   - aws-mcp
