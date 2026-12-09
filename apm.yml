@@ -122,7 +122,7 @@ skills:
 # would clear that check but then the migration guard refuses the install
 # instead. Both paths cannot pass at once (known APM 0.39.1 contract gap,
 # recorded at .apm/instructions). Re-evaluate both behaviors during the
-# 0.39.4 lockfile regeneration; do not remove the per-hook approval or
+# 0.40.0 lockfile regeneration; do not remove the per-hook approval or
 # approve the whole plugin as an automatic workaround.
 # --------------------------------------------------------------------------
 executables:
@@ -637,7 +637,7 @@ opencode_v2:
 # project venv does not exist yet, so keep the fixed form below.
 # --------------------------------------------------------------------------
 x-versions:
-  apm: "0.39.4"
+  apm: "0.40.0"
   opencode: "2.4.2"
   uv: "0.11.19"
 
