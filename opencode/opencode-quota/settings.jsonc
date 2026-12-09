@@ -8,9 +8,14 @@
     "withSidebar": true,
     "home": true,
     "hidden": ["opencode-go"],
+    "window": {"*": "five_hour"},
     "detail": "full",
     "width": 0,
     "autoScrollSeconds": 5
+  },
+  "toast": {
+    "afterReply": "low",
+    "resetNotice": "weekly"
   },
   "layout": {
     "bar": "blocks",
