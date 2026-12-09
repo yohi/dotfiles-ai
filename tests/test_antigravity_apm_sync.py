@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 FAKE_APM = """#!/bin/sh
 printf '%s\\n' "$*" >> "$APM_CALL_LOG"
 if [ "$1" = "--version" ]; then
-  printf 'apm 0.39.4\\n'
+  printf 'apm 0.40.0\\n'
   exit 0
 fi
 root=""
@@ -35,7 +35,7 @@ def test_antigravity_sync_installs_project_mcp_before_linking_global_config(
     (apm_root / "apm_modules").mkdir(parents=True)
     (apm_root / "apm.yml").write_text(
         "name: fixture\ntargets:\n  - opencode\n  - codex\n"
-        "x-versions:\n  apm: \"0.39.4\"\n"
+        "x-versions:\n  apm: \"0.40.0\"\n"
         "dependencies:\n  apm: [example]\n  mcp: [example]\n",
         encoding="utf-8",
     )
@@ -110,7 +110,7 @@ def test_apm_command_make_variable_reaches_the_frozen_replay_runner(
     (apm_root / "apm_modules").mkdir(parents=True)
     (apm_root / "apm.yml").write_text(
         "name: fixture\ntargets:\n  - opencode\n  - codex\n"
-        "x-versions:\n  apm: \"0.39.4\"\n"
+        "x-versions:\n  apm: \"0.40.0\"\n"
         "dependencies:\n  apm: [example]\n  mcp: [example]\n",
         encoding="utf-8",
     )

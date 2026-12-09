@@ -85,15 +85,17 @@ Make command linker and cleaner no longer write/remove it.
 
 ## Microsoft APM (Host V2 only, opt-in)
 
-Microsoft APM **v0.39.4 exactly** is required (pinned by `apm.yml`; any other
+Microsoft APM **v0.40.0 exactly** is required (pinned by `apm.yml`; any other
 runtime version fails closed). Install or update it with `make install-apm`
 or `make update-apm`, and verify `apm --version`. Before deploying a version
 update, regenerate the lockfile with `make update-lock` from a clean checkout.
 The command creates a temporary detached Git worktree, verifies frozen replay,
 and imports only the generated lockfile; commit it before syncing. APM 0.39.2 and later write lockfiles that older
 APM 0.37.0–0.39.1 cannot read; update all consumers together.
-APM 0.39.4 changes sibling-skill links and Gemini/Codex MCP environment
-references; verify the frozen replay and affected MCP declarations.
+APM 0.39.4 changed sibling-skill links and Gemini/Codex MCP environment
+references. APM 0.40.0 changes Claude user-scope MCP references, non-interactive
+registry variable resolution, and Antigravity project MCP eligibility.
+Verify the frozen replay and affected MCP declarations before deployment.
 
 ```bash
 uv run --no-project --with PyYAML python -m unittest discover -s tests -p 'test_host_v2_apm.py' -v
@@ -153,12 +155,12 @@ opencode2 mcp list
   The CLI must already be installed on the Host and any per-project index
   must be initialized explicitly with `codegraph init`.
   Existing snapshots migrate to the official command through ordinary APM sync.
-- APM v0.39.4 real dependency-resolution and Host V2 live MCP/skill
+- APM v0.40.0 real dependency-resolution and Host V2 live MCP/skill
   recognition have not been verified by the offline mock tests. Treat the
   first `--apply` as live acceptance. The actual APM manifest may require
   explicit trust/approval for some MCP and package dependencies.
 
-APM release: https://github.com/microsoft/apm/releases/tag/v0.39.4
+APM release: https://github.com/microsoft/apm/releases/tag/v0.40.0
 
 ## Host V2 Quota plugin
 

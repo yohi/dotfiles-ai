@@ -219,8 +219,11 @@ def main() -> int:
                                 capture_output=True, check=False)
         if result.stdout:
             sys.stdout.write(result.stdout)
-        if result.returncode != 0:
+        # APM 0.40 may omit environment-dependent servers on success.
+        # Preserve upstream diagnostics even when the replay exits zero.
+        if result.stderr:
             print(result.stderr, file=sys.stderr, end="", flush=True)
+        if result.returncode != 0:
             stop(f"the frozen MCP replay failed (exit={result.returncode}); "
                  "nothing was deployed; record the SSOT ownership once with a "
                  "non-frozen APM install, then commit apm.lock.yaml")
@@ -242,7 +245,7 @@ def main() -> int:
         shutil.rmtree(stage, ignore_errors=True)
     servers = len(parsed.get("mcpServers", {}))
     if servers == 0:
-        print("SYNCED: the SSOT declares no MCP servers (empty mcpServers "
+        print("SYNCED: the replay produced no eligible MCP servers (empty mcpServers "
               "deployed); apm.lock.yaml unchanged", flush=True)
     else:
         print(f"SYNCED: Antigravity MCP config regenerated ({servers} servers) "

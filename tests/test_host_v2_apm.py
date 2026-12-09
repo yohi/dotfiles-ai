@@ -18,7 +18,7 @@ MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 if args == ['--version']:
-    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 0.39.4'))
+    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 0.40.0'))
     sys.exit()
 if os.environ.get('FAKE_APM_FAIL') == args[0]:
     sys.exit(25)
@@ -102,11 +102,11 @@ class APMHostV2Tests(unittest.TestCase):
         before = self.config.read_bytes()
         result = self.run_cli(
             '--apply',
-            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 0.39.4-rc.1'},
+            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 0.40.0-rc.1'},
         )
 
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('0.39.4-rc.1', result.stderr)
+        self.assertIn('0.40.0-rc.1', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse(
             (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())

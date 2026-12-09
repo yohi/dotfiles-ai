@@ -28,7 +28,7 @@ INSTALLER = REPO_ROOT / "host/opencode2/install.sh"
 
 # Pinned versions; the single source of truth is apm.yml x-versions and the
 # tests read them through generate-config.py when they must not duplicate.
-APM_PIN = "0.39.4"
+APM_PIN = "0.40.0"
 OPENCODE_PIN = "2.4.2"
 UV_PIN = "0.11.19"
 
@@ -484,7 +484,7 @@ def test_setup_installs_pinned_versions(tmp_path: Path) -> None:
     opencode_install = _index(lines, "npm", f"@opencode/cli@{OPENCODE_PIN}", "install")
     frozen = _index(lines, "apm", "install", "--frozen")
     assert uv_sync is not None, "bootstrap must run uv sync --locked"
-    assert apm_install is not None, "install-apm must pin apm-cli==0.39.4"
+    assert apm_install is not None, "install-apm must pin apm-cli==0.40.0"
     assert opencode_install is not None, "install-opencode must pin @opencode/cli@2.4.2"
     assert frozen is not None, "setup's sync stage must replay the frozen lockfile"
     assert uv_sync < apm_install < opencode_install < frozen
@@ -1177,7 +1177,7 @@ def test_concurrent_apply_refused(tmp_path: Path) -> None:
     fixture = Fixture.create(tmp_path)
     fake_apm = fixture.root / "fake-host-apm"
     fake_apm.write_text(
-        "#!/usr/bin/env sh\nprintf '%s\\n' 'APM CLI version 0.39.4'\n",
+        "#!/usr/bin/env sh\nprintf '%s\\n' 'APM CLI version 0.40.0'\n",
         encoding="utf-8",
     )
     fake_apm.chmod(0o755)
