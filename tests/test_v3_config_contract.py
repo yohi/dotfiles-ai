@@ -582,7 +582,8 @@ def test_apply_validates_host_stage_before_refreshing_shared_skills(
 
     monkeypatch.setattr(sync_apm.subprocess, "run", run_fake_apm)
 
-    def reject_invalid_host_stage(stage, _home, _version):
+    def reject_invalid_host_stage(stage, _home, _version, runtime_profile):
+        assert runtime_profile is None
         assert json.loads((stage / "opencode.json").read_text(
             encoding="utf-8"))["mcp"]["servers"] == []
         raise RuntimeError("invalid Host stage")

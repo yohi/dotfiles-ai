@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "_scripts"))
-from profile_process import run_bounded, run_bounded_streaming
+from profile_process import run_bounded, run_bounded_streaming  # noqa: E402
 
 
 def test_bounded_process_uses_closed_stdin_by_default(tmp_path):

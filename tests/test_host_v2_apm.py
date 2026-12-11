@@ -164,8 +164,11 @@ class APMHostV2Tests(unittest.TestCase):
         import profile_clients
 
         contract = runpy.run_path(str(SCRIPT))
-        events = []
-        observed = lambda label, status: events.append((label, status))
+        events: list[tuple[str, str]] = []
+
+        def observed(label: str, status: str) -> None:
+            events.append((label, status))
+
         with mock.patch.object(profile_clients, 'progress', observed):
             contract['_progress_stage']('opencode: host-writer', lambda: None)
 

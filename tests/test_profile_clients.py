@@ -247,13 +247,7 @@ def test_verify_clients_reports_fail_progress(tmp_path, monkeypatch, capsys):
 
 
 def test_prepare_clients_reports_candidate_progress(tmp_path, monkeypatch, capsys):
-    import runpy
-
     (tmp_path / "apm.lock.yaml").write_bytes((ROOT / "apm.lock.yaml").read_bytes())
-    manifest = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))[
-        "load_manifest"](ROOT / "apm.yml")
-    inventory = profile_clients.lock_inventory(
-        profile_clients.yaml.safe_load((ROOT / "apm.lock.yaml").read_bytes()), manifest)
     monkeypatch.setattr(profile_clients, "configured_targets", lambda home: ["codex"])
     monkeypatch.setattr(
         profile_clients, "_shared_codex_candidate",
