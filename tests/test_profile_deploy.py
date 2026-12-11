@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import runpy
 import subprocess
 import sys
@@ -246,3 +247,58 @@ def test_profile_cli_reports_safe_quiescence_reason(monkeypatch, capsys):
     monkeypatch.setattr(profile_deploy, "apply_profile", blocked)
     assert profile_deploy.main() == 1
     assert "PROFILE_SYNC_STOP: native service status is uncertain" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv,exe,comm,deny_argv,deny_exe,blocked", [
+    (b"/usr/bin/chrome\0", "/usr/bin/chrome", b"chrome", False, True, False),
+    (b"/usr/bin/chrome\0", "/usr/bin/chrome", b"chrome", True, True, False),
+    (b"/usr/bin/node\0other.js\0", "/usr/bin/node", b"node", False, True, False),
+    (b"/usr/bin/node\0PRIVATE/bin/opencode\0", "/usr/bin/node", b"node", False, True, True),
+    (b"opencode\0", "PRIVATE/bin/opencode", b"opencode", True, False, True),
+    (b"opencode\0", "/usr/bin/bun", b"opencode", False, True, True),
+    (b"opencode\0", "/usr/bin/bun", b"opencode", True, True, True),
+    (b"/usr/bin/bun\0", "/usr/bin/bun", b"bun", True, True, True),
+    (b"other\0", "/usr/bin/other", b"", True, True, True),
+    (b"/usr/bin/opencode\0", "/usr/bin/opencode", b"opencode", False, False, False),
+])
+def test_process_quiescence_uses_independent_evidence(
+    tmp_path, monkeypatch, argv, exe, comm, deny_argv, deny_exe, blocked,
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    proc = tmp_path / "proc"
+    pid = proc / str(os.getpid() + 1000000)
+    pid.mkdir(parents=True)
+    prefix = str(home / f".local/opt/opencode-v2-{path_safety.VERSION}")
+    (pid / "cmdline").write_bytes(argv.replace(b"PRIVATE", os.fsencode(prefix)))
+    (pid / "comm").write_bytes(comm + b"\n")
+    (pid / "exe").symlink_to(exe.replace("PRIVATE", prefix))
+    real_open = Path.open
+    real_readlink = os.readlink
+
+    def guarded_open(path, *args, **kwargs):
+        if deny_argv and path == pid / "cmdline":
+            raise PermissionError("fixture")
+        return real_open(path, *args, **kwargs)
+
+    def guarded_readlink(path, *args, **kwargs):
+        if deny_exe and Path(path) == pid / "exe":
+            raise PermissionError("fixture")
+        return real_readlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guarded_open)
+    monkeypatch.setattr(os, "readlink", guarded_readlink)
+    if blocked:
+        with pytest.raises(path_safety.ProfileQuiescenceError, match=f"PID {pid.name}"):
+            path_safety._require_no_private_processes(home, proc)
+    else:
+        path_safety._require_no_private_processes(home, proc)
+
+
+def test_disappeared_process_is_not_a_blocker(tmp_path):
+    path_safety._require_process_quiescent(tmp_path / "123", "/private/")
+
+
+def test_proc_visibility_required(tmp_path):
+    with pytest.raises(path_safety.ProfileQuiescenceError, match="Linux process visibility"):
+        path_safety._require_no_private_processes(tmp_path, tmp_path / "missing-proc")

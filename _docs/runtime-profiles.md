@@ -43,7 +43,13 @@ files are not deleted: when present, sync requires the managed native
 `opencode service status` to report `stopped` successfully, all registered
 loopback endpoints to refuse connections, and no running private CLI
 processes. Unknown status or a listening endpoint stops sync with a
-specific diagnostic. Export required registry/MCP
+specific diagnostic. The supplemental pre-guard process scan checks argv
+and executable paths independently. Inaccessible unrelated processes do
+not block sync; positive private-prefix evidence and unresolved OpenCode
+candidates still do. The scan is not a proof that arbitrary unguarded
+processes are absent; the managed launch lock is the primary exclusion.
+Process-related refusals include the PID, not command-line content.
+Export required registry/MCP
 environment variables beforehand; the new profile path does not source shell
 text from .env.
 

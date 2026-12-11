@@ -378,30 +378,92 @@ def _require_registration_endpoints_closed(registrations: list[Path]) -> None:
             raise ProfileQuiescenceError("cannot verify registered native service endpoint is stopped")
 
 
-def _require_no_private_processes(home: Path) -> None:
-    # Pre-existing CLI processes may predate the launcher lock. Check the
-    # private V2 prefix in same-user Linux process executable/argument paths.
+def _potential_opencode_name(value: bytes) -> bool:
+    """Conservative fallback for processes with incomplete path evidence."""
+    name = value.rsplit(b"/", 1)[-1].lower()
+    return (name.startswith(b"opencode") or name in
+            {b"bun", b"bun.exe", b"node", b"nodejs", b"deno"})
+
+
+def _require_process_quiescent(path: Path, prefix: str) -> None:
+    """Inspect independent evidence; inaccessible unrelated processes are not a veto.
+
+    This is a supplemental check for pre-guard processes, not proof of system-wide
+    process absence. The managed launch lock remains the primary exclusion.
+    """
+    pid = path.name
+    try:
+        if path.stat().st_uid != os.getuid():
+            return
+    except (FileNotFoundError, ProcessLookupError):
+        return
+    except PermissionError as exc:
+        raise ProfileQuiescenceError(f"cannot verify process ownership (PID {pid})") from exc
+
+    args: list[bytes] | None = None
+    executable: str | None = None
+    try:
+        with (path / "cmdline").open("rb") as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) <= 1024 * 1024:
+            args = raw.split(b"\0") if raw else []
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        pass
+
+    # Check readable argv before attempting the more restricted exe link.
+    if args is not None and any(arg.startswith(os.fsencode(prefix)) for arg in args):
+        raise ProfileQuiescenceError(
+            f"exit running private OpenCode sessions before profile deployment (PID {pid})"
+        )
+    try:
+        executable = os.readlink(path / "exe")
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        pass
+    if executable is not None and executable.startswith(prefix):
+        raise ProfileQuiescenceError(
+            f"exit running private OpenCode sessions before profile deployment (PID {pid})"
+        )
+
+    if args is not None and executable is not None:
+        return
+    # A process that disappeared between reads no longer blocks deployment.
+    try:
+        with (path / "comm").open("rb") as stream:
+            name = stream.read(256).strip()
+    except (FileNotFoundError, ProcessLookupError):
+        if not path.exists():
+            return
+        name = b""
+    except PermissionError:
+        name = b""
+
+    # If argv is readable, a generic interpreter is only suspicious when its
+    # executable is unavailable AND its own name identifies OpenCode, or its
+    # invocation directly names OpenCode. If argv is inaccessible, interpreters
+    # must also be treated as candidates; a readable unrelated browser is not.
+    argv_name = args[0] if args else b""
+    exe_name = os.fsencode(executable) if executable is not None else b""
+    candidates = (name, argv_name, exe_name)
+    named_opencode = any(
+        value.rsplit(b"/", 1)[-1].lower().startswith(b"opencode") for value in candidates
+    )
+    if named_opencode or (args is None and (
+        not any(candidates) or any(_potential_opencode_name(value) for value in candidates)
+    )):
+        raise ProfileQuiescenceError(
+            f"cannot verify OpenCode-related process quiescence (PID {pid}); "
+            "exit the session or inspect the process before retrying"
+        )
+
+
+def _require_no_private_processes(home: Path, proc: Path = Path("/proc")) -> None:
+    # Pre-existing CLI processes may predate the launcher lock.
     prefix = str(home / f".local/opt/opencode-v2-{VERSION}") + "/"
-    proc = Path("/proc")
     if not proc.is_dir():
         raise ProfileQuiescenceError("runtime profile deployment requires Linux process visibility")
     for path in proc.iterdir():
-        if not path.name.isdecimal() or int(path.name) == os.getpid():
-            continue
-        try:
-            if path.stat().st_uid != os.getuid():
-                continue
-            with (path / "cmdline").open("rb") as stream:
-                args = stream.read(1024 * 1024).split(b"\0")
-            executable = os.readlink(path / "exe")
-        except (FileNotFoundError, ProcessLookupError):
-            continue
-        except PermissionError:
-            raise ProfileQuiescenceError("cannot verify same-user OpenCode process quiescence")
-        if executable.startswith(prefix) or any(
-            arg.startswith(prefix.encode()) for arg in args
-        ):
-            raise ProfileQuiescenceError("exit running private OpenCode sessions before profile deployment")
+        if path.name.isdecimal() and int(path.name) != os.getpid():
+            _require_process_quiescent(path, prefix)
 
 
 def require_profile_quiescence(home: Path) -> None:
