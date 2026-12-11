@@ -359,6 +359,10 @@ def main(argv: list[str] | None = None) -> int:
         print("CHECK_ONLY: Host V2 settings are compatible; no changes made")
         return 0
     with apply_lock(home):
+        from path_safety import read_runtime_profile
+
+        if read_runtime_profile(home) is not None or "DOTFILES_AI_PROFILE" in os.environ:
+            stop("legacy model-only apply is unavailable for a runtime profile")
         validate_host_paths(home)
         expected = expected_config()
         current, config_path, state_path = preflight(home, expected)

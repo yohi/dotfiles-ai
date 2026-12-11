@@ -60,12 +60,16 @@ sync-impl: sync-preflight
 	echo "✅ sync: SSOT からの同期が完了しました"
 
 # Read-only candidate command; never invokes an installer or a live writer.
-.PHONY: profile-plan profile-stage
+.PHONY: profile-plan profile-stage profile-host-sync
 profile-plan: ## [Runtime Profile] Personal / Work の実効候補を表示（配備なし）
 	@.venv/bin/python -B _scripts/profile_stage.py
 
 profile-stage: ## [Runtime Profile] 隔離 Host frozen replay と候補検証（配備なし）
 	@.venv/bin/python -B _scripts/profile_stage.py --replay-host
+
+# Explicit Host-only integration; do not silently run the legacy all-client chain.
+profile-host-sync: ## [Runtime Profile] OpenCode V2 Host への限定配備 (他CLI未変更)
+	@.venv/bin/python -B _scripts/profile_deploy.py
 
 check-host-tui: ## [Host V2] Native TUI Plugin の固定版設定を確認する (offline)
 	@.venv/bin/python -B host/opencode2/sync_tui.py --check

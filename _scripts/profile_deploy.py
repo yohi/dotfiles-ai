@@ -1,0 +1,168 @@
+"""Explicit Host-only runtime profile deployment, using the existing writer.
+
+This is not the full multi-client sync. Never execute an unprofiled writer
+over a pending/active Host receipt.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from profile_resolver import ProfileError, project_mcp, resolve_profile, select_profile
+from profile_stage import MAX_LOCK, lock_inventory, read_profile_value, read_regular, run
+from v3_apply_lock import apply_lock
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST = ROOT / "host/opencode2"
+if str(HOST) not in sys.path:
+    sys.path.insert(0, str(HOST))
+from path_safety import (  # noqa: E402
+    RUNTIME_PROFILE_RECEIPT,
+    check_chain,
+    config_directory,
+    read_runtime_profile,
+    require_profile_quiescence,
+    require_runtime_profile,
+    runtime_config_hashes,
+    validate_host_paths,
+)
+
+
+def require_writer_profile(home: Path, requested: str | None) -> None:
+    """Called by both canonical Host writers before any live configuration write."""
+    receipt = read_runtime_profile(home)
+    if requested is None:
+        if receipt is not None or "DOTFILES_AI_PROFILE" in os.environ:
+            raise ProfileError("legacy Host apply refused; use explicit profile sync")
+        # A declared .env profile also opts out of the legacy path.
+        if read_profile_value(ROOT) is not None:
+            raise ProfileError("legacy Host apply refused; use explicit profile sync")
+        return
+    if receipt != {"profile": requested, "status": "pending"}:
+        raise ProfileError("profile writer requires a matching pending receipt")
+    if select_profile(os.environ, read_profile_value(ROOT)) != requested:
+        raise ProfileError("profile selection changed before writer")
+    require_profile_quiescence(home)
+
+
+def prepare_host_projection(
+    manifest_path: Path, stage: Path, manifest: dict, name: str,
+    servers: dict, render: Callable[[dict, str], dict],
+) -> tuple[dict, dict]:
+    """Preserve the raw snapshot and existing ownership inventory."""
+    profile = resolve_profile(manifest, name)
+    common = read_regular(manifest_path.parent, Path("apm.lock.yaml"), MAX_LOCK)
+    if read_regular(stage, Path("apm.lock.yaml"), MAX_LOCK) != common:
+        raise ProfileError("profile Host stage lock mismatch")
+    lock = yaml.safe_load(common)
+    if not isinstance(lock, dict):
+        raise ProfileError("invalid profile Host lock")
+    inventory = lock_inventory(lock, manifest)["opencode"]
+    projected = project_mcp(servers, profile, inventory, native_disabled=True)
+    return render(manifest, name), projected
+
+
+def _write_receipt(home: Path, value: dict) -> None:
+    path = check_chain(home, RUNTIME_PROFILE_RECEIPT)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Validate any existing receipt before replacing it.
+    read_runtime_profile(home)
+    fd, tmp = tempfile.mkstemp(prefix=".runtime-profile-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+
+
+def _require_guarded_install(home: Path) -> None:
+    """Do not publish a receipt that an old managed launcher would ignore."""
+    for name, template in (
+        ("opencode", "opencode2"), ("opencode2", "opencode2"),
+        ("path_safety.py", "path_safety.py"), ("opencode2-path-safety.py", "path_safety.py"),
+    ):
+        installed = check_chain(home, f".local/bin/{name}")
+        if (not installed.is_file()
+                or installed.read_bytes() != (HOST / template).read_bytes()):
+            raise ProfileError("install the current guarded launchers with make update-opencode first")
+        if name in {"opencode", "opencode2"} and not os.access(installed, os.X_OK):
+            raise ProfileError("guarded launcher is not executable")
+
+
+def _require_user_overlay(home: Path) -> None:
+    import json5
+
+    directory = config_directory(home)
+    if directory != ROOT / "opencode":
+        raise ProfileError("run make setup-opencode to link this checkout first")
+    raw = read_regular(directory, Path("opencode.jsonc"), 2 * 1024 * 1024)
+    overlay = json5.loads(raw.decode("utf-8"))
+    if not isinstance(overlay, dict) or set(overlay) & {
+        "model", "providers", "provider", "policies", "mcp", "plugins", "plugin",
+        "enabled_providers", "disabled_providers",
+    }:
+        raise ProfileError("user overlay contains profile-owned settings")
+
+
+def apply_host(home: Path) -> dict[str, Any]:
+    """Explicit guarded Host transaction. Failure leaves pending, never active."""
+    planned = run(ROOT, None, None)
+    name = planned["profile"]
+    validate_host_paths(home)
+    with apply_lock(home):
+        _require_guarded_install(home)
+        require_profile_quiescence(home)
+        _require_user_overlay(home)
+        # All local profile preflight is complete; no native launch may now
+        # pass until the existing writer and all of its post-apply steps finish.
+        _write_receipt(home, {"profile": name, "status": "pending"})
+        descriptor = int(os.environ["DOTFILES_V3_LOCK_FD"])
+        child_env = {**os.environ, "DOTFILES_AI_PROFILE": name}
+        result = subprocess.run(
+            [sys.executable, "-B", str(HOST / "sync_apm.py"), "--apply",
+             "--runtime-profile", name],
+            cwd=ROOT, env=child_env, pass_fds=(descriptor,),
+            capture_output=True, check=False,
+        )
+        if result.returncode != 0:
+            raise ProfileError("Host writer failed; runtime profile remains pending")
+        if run(ROOT, None, None) != planned:
+            raise ProfileError("profile or lock changed; runtime profile remains pending")
+        _require_user_overlay(home)
+        require_profile_quiescence(home)
+        value = {"profile": name, "status": "active", **runtime_config_hashes(home)}
+        _write_receipt(home, value)
+        require_runtime_profile(home)
+    return {**planned, "status": "HOST_PROFILE_APPLIED", "deployed": True,
+            "scope": "OPENCode_HOST_ONLY"}
+
+
+def main() -> int:
+    if sys.argv[1:]:
+        print("usage: profile_deploy.py", file=sys.stderr)
+        return 2
+    try:
+        report = apply_host(Path.home())
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, yaml.YAMLError):
+        print("PROFILE_HOST_STOP: preflight or deployment failed; inspect the receipt "
+              "and rerun explicit sync after resolving the cause", file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

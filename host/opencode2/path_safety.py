@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,8 @@ V1_ROOTS = (
 )
 PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
 CONFIG_ROOT_RECEIPT = ".config/opencode-v2/.dotfiles-config-root"
+RUNTIME_PROFILE_RECEIPT = ".config/opencode-v2/.runtime-profile.json"
+PROFILE_NAMES = frozenset({"personal", "work"})
 PRIVATE_DATA_DIR = ".local/share/opencode-v2/opencode"
 APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
 PRIVATE_CACHE_DIR = ".cache/opencode-v2/opencode"
@@ -264,11 +267,103 @@ def validate_service_namespace(home: Path) -> None:
             _validate_service_object(path, registration=registration)
 
 
+def read_runtime_profile(home: Path) -> dict | None:
+    """Read only the private runtime receipt, never resolve provider secrets."""
+    path = check_chain(home, RUNTIME_PROFILE_RECEIPT)
+    if not path.exists():
+        return None
+    info = path.stat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_size > 4096):
+        fail("runtime profile receipt is unsafe")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(value, dict) or value.get("profile") not in PROFILE_NAMES
+            or value.get("status") not in ("pending", "active")):
+        fail("runtime profile receipt is invalid")
+    expected = {"profile", "status"}
+    if value["status"] == "active":
+        expected |= {"config_sha256", "user_config_sha256"}
+    if set(value) != expected:
+        fail("runtime profile receipt contains unexpected fields")
+    return value
+
+
+def runtime_config_hashes(home: Path) -> dict[str, str | None]:
+    """Bind the native configuration and its tracked user overlay to a receipt."""
+    directory = config_directory(home)
+    result: dict[str, str | None] = {}
+    for name, key, required in (
+        ("opencode.json", "config_sha256", True),
+        ("opencode.jsonc", "user_config_sha256", False),
+    ):
+        path = check_chain(directory, name)
+        if not required and not path.exists():
+            result[key] = None
+            continue
+        if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
+            fail("runtime profile configuration file is missing or unsafe")
+        result[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def require_runtime_profile(home: Path) -> None:
+    """Gate managed launcher startup after a profile has been selected."""
+    receipt = read_runtime_profile(home)
+    requested = os.environ.get("DOTFILES_AI_PROFILE")
+    if receipt is None:
+        if requested is not None:
+            fail("runtime profile not deployed; run the explicit profile sync")
+        return
+    if receipt["status"] != "active":
+        fail("runtime profile deployment incomplete; complete the explicit profile sync")
+    if requested is not None and requested != receipt["profile"]:
+        fail("requested runtime profile differs from the deployed profile")
+    if os.environ.get("OPENCODE2_ALLOW_PROJECT_CONFIG", "0") != "0":
+        fail("project configuration overrides are unavailable with runtime profiles")
+    for key, digest in runtime_config_hashes(home).items():
+        if receipt.get(key) != digest:
+            fail("runtime profile configuration changed; repeat explicit profile sync")
+
+
+def require_profile_quiescence(home: Path) -> None:
+    """Require an explicit service stop; do not stop or kill anything ourselves."""
+    validate_service_namespace(home)
+    state = check_chain(home, PRIVATE_STATE_DIR)
+    if state.exists() and any(state.glob("service*.json")):
+        fail("stop the native OpenCode service before profile deployment")
+    # Pre-existing CLI processes may predate the launcher lock. Check the
+    # private V2 prefix in same-user Linux process executable/argument paths.
+    prefix = str(home / f".local/opt/opencode-v2-{VERSION}") + "/"
+    proc = Path("/proc")
+    if not proc.is_dir():
+        fail("runtime profile deployment requires Linux process visibility")
+    for path in proc.iterdir():
+        if not path.name.isdecimal() or int(path.name) == os.getpid():
+            continue
+        try:
+            if path.stat().st_uid != os.getuid():
+                continue
+            with (path / "cmdline").open("rb") as stream:
+                args = stream.read(1024 * 1024).split(b"\\0")
+            executable = os.readlink(path / "exe")
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except PermissionError:
+            fail("cannot verify same-user OpenCode process quiescence")
+        if executable.startswith(prefix) or any(
+            arg.startswith(prefix.encode()) for arg in args
+        ):
+            fail("exit running private OpenCode sessions before profile deployment")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, required=True)
     parser.add_argument("--check-cli", action="store_true")
     parser.add_argument("--check-service", action="store_true")
+    parser.add_argument("--check-runtime-profile", action="store_true")
+    parser.add_argument("--check-launch-lock", action="store_true")
     args = parser.parse_args(argv)
     if args.check_cli:
         validate_cli(args.home)
@@ -276,6 +371,15 @@ def main(argv: list[str] | None = None) -> int:
         validate_host_paths(args.home)
     if args.check_service:
         validate_service_namespace(args.home)
+    if args.check_runtime_profile:
+        require_runtime_profile(args.home)
+    if args.check_launch_lock:
+        lock_dir = check_chain(args.home, ".local/state/dotfiles-ai-v3")
+        lock_file = check_chain(args.home, f".local/state/dotfiles-ai-v3/apply.{os.getuid()}.lock")
+        if lock_dir.exists() and not lock_dir.is_dir():
+            fail("unsafe apply lock directory")
+        if lock_file.exists() and not lock_file.is_file():
+            fail("unsafe apply lock file")
     return 0
 
 

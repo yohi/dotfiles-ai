@@ -1,0 +1,100 @@
+"""Offline tests of profile publication guards and canonical Host projection."""
+from __future__ import annotations
+
+import json
+import runpy
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "_scripts"))
+sys.path.insert(0, str(ROOT / "host/opencode2"))
+from path_safety import (  # noqa: E402
+    RUNTIME_PROFILE_RECEIPT, read_runtime_profile, require_runtime_profile, runtime_config_hashes,
+)
+from profile_deploy import prepare_host_projection, require_writer_profile  # noqa: E402
+from profile_resolver import ProfileError  # noqa: E402
+from profile_stage import lock_inventory  # noqa: E402
+
+
+def write_receipt(home, value):
+    path = home / RUNTIME_PROFILE_RECEIPT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value), encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
+def test_runtime_receipt_blocks_incomplete_or_drift(tmp_path, monkeypatch):
+    monkeypatch.delenv("DOTFILES_AI_PROFILE", raising=False)
+    monkeypatch.delenv("OPENCODE2_ALLOW_PROJECT_CONFIG", raising=False)
+    require_runtime_profile(tmp_path)
+    config = tmp_path / ".config/opencode-v2/opencode/opencode.json"
+    config.parent.mkdir(parents=True)
+    config.write_text("{}", encoding="utf-8")
+    write_receipt(tmp_path, {"profile": "work", "status": "pending"})
+    with pytest.raises(RuntimeError, match="incomplete"):
+        require_runtime_profile(tmp_path)
+    with pytest.raises(ProfileError, match="legacy"):
+        require_writer_profile(tmp_path, None)
+    write_receipt(tmp_path, {
+        "profile": "work", "status": "active", **runtime_config_hashes(tmp_path),
+    })
+    require_runtime_profile(tmp_path)
+    monkeypatch.setenv("DOTFILES_AI_PROFILE", "personal")
+    with pytest.raises(RuntimeError, match="differs"):
+        require_runtime_profile(tmp_path)
+    monkeypatch.setenv("DOTFILES_AI_PROFILE", "work")
+    monkeypatch.setenv("OPENCODE2_ALLOW_PROJECT_CONFIG", "1")
+    with pytest.raises(RuntimeError, match="overrides"):
+        require_runtime_profile(tmp_path)
+    monkeypatch.delenv("OPENCODE2_ALLOW_PROJECT_CONFIG")
+    config.write_text('{"changed": true}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="changed"):
+        require_runtime_profile(tmp_path)
+
+
+def test_unsafe_receipt(tmp_path):
+    path = write_receipt(tmp_path, {"profile": "work", "status": "pending"})
+    path.chmod(0o644)
+    with pytest.raises(RuntimeError, match="unsafe"):
+        read_runtime_profile(tmp_path)
+
+
+def test_explicit_profile_requires_receipt(tmp_path, monkeypatch):
+    monkeypatch.setenv("DOTFILES_AI_PROFILE", "work")
+    with pytest.raises(RuntimeError, match="not deployed"):
+        require_runtime_profile(tmp_path)
+    with pytest.raises(ProfileError, match="pending"):
+        require_writer_profile(tmp_path, "work")
+
+
+@pytest.mark.parametrize("name,active", [("personal", 6), ("work", 8)])
+def test_host_writer_projection_preserves_stage(tmp_path, name, active):
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    lock_bytes = (ROOT / "apm.lock.yaml").read_bytes()
+    (tmp_path / "apm.lock.yaml").write_bytes(lock_bytes)
+    inventory = lock_inventory(yaml.safe_load(lock_bytes), manifest)["opencode"]
+    rows = {key: {"type": "local", "command": ["fixture"]} for key in inventory}
+    original = json.dumps(rows, sort_keys=True)
+    rendered, projected = prepare_host_projection(
+        ROOT / "apm.yml", tmp_path, manifest, name, rows,
+        contract["render_profile_host_config"],
+    )
+    assert len([r for r in projected.values() if not r.get("disabled", False)]) == active
+    assert set(projected) == inventory
+    assert json.dumps(rows, sort_keys=True) == original
+    contract["validate_config"]({**rendered, "mcp": {"servers": projected}})
+    assert (tmp_path / "apm.lock.yaml").read_bytes() == lock_bytes
+    if name == "work":
+        assert set(rendered["providers"]) == {"amazon-bedrock"}
+    (tmp_path / "apm.lock.yaml").write_bytes(b"invalid")
+    with pytest.raises(ProfileError, match="lock mismatch"):
+        prepare_host_projection(
+            ROOT / "apm.yml", tmp_path, manifest, name, rows,
+            contract["render_profile_host_config"],
+        )

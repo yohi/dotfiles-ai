@@ -680,7 +680,7 @@ def preflight(
 
 
 def _run_managed_writer(
-    stage: Path, home: Path, version: str,
+    stage: Path, home: Path, version: str, runtime_profile: str | None = None,
 ) -> None:
     """Delegate the live V2 config write to the single managed writer CLI.
 
@@ -698,6 +698,8 @@ def _run_managed_writer(
         "--stage", str(stage), "--home", str(home),
         "--apm-version", version,
     ]
+    if runtime_profile is not None:
+        command.extend(("--runtime-profile", runtime_profile))
     lock_fd = os.environ.get("DOTFILES_V3_LOCK_FD")
     try:
         pass_fds = (int(lock_fd),) if lock_fd is not None else ()
@@ -713,7 +715,10 @@ def _run_managed_writer(
         stop(f"managed Host V2 writer failed: {result.stderr.strip()}")
 
 
-def apply(apm: str, home: Path, version: str) -> None:
+def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None) -> None:
+    from profile_deploy import require_writer_profile
+
+    require_writer_profile(home, runtime_profile)
     print(sync_native_tui(home))
     _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
     previously_managed = _runtime_skill_ownership()
@@ -740,7 +745,7 @@ def apply(apm: str, home: Path, version: str) -> None:
         shutil.rmtree(stage / ".git", ignore_errors=True)
         # Ownership merge, snapshot promotion, adapter swap and both receipts
         # belong to the single managed writer, not to this stage builder.
-        _run_managed_writer(stage, home, version)
+        _run_managed_writer(stage, home, version, runtime_profile)
         # Refresh only after the managed writer has validated and published
         # the stage. The prior snapshot/receipt identify stale owned skills;
         # unrelated runtime entries remain untouched.
@@ -757,7 +762,10 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--check", action="store_true", help="read-only compatibility check")
     group.add_argument("--apply", action="store_true", help="explicit APM staging and V2-only sync")
+    parser.add_argument("--runtime-profile", choices=("personal", "work"))
     args = parser.parse_args()
+    if args.runtime_profile is not None and not args.apply:
+        parser.error("--runtime-profile requires --apply")
     home = Path(os.environ.get("HOME", ""))
     if not home.is_absolute() or not home.is_dir():
         stop("HOME must be an existing absolute directory")
@@ -789,7 +797,7 @@ def main() -> int:
             stop(f"APM version {version} does not match the manifest pin "
                  f"{expected_version}")
         print(f"APM {version}; source={REPO / 'apm.yml'}; target=opencode")
-        apply(apm, home, version)
+        apply(apm, home, version, args.runtime_profile)
     return 0
 
 
