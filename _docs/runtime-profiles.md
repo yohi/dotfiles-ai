@@ -93,6 +93,13 @@ key and raw snapshot; missing IDs, duplicate aliases and unknown keys are
 rejected. Diagnostics include the target, missing/duplicate locked IDs and
 unknown-key count, not connection definitions. The existing Host Single Writer consumes the projected
 native Host configuration while retaining the original APM stage snapshot.
+All clients, including OpenCode, omit non-profile MCP rows from the effective
+configuration rather than retaining toggleable disabled entries. The Host APM
+ownership receipt records the exact published native keys (`projected_mcp`),
+which must match the live table and be a subset of the full raw snapshot.
+Old receipts still require full snapshot inventory equality and migrate on
+canonical sync. Profile switching regenerates the selected rows from the
+complete frozen catalog. This does not restrict project-local MCP additions.
 
 For Codex and Antigravity, canonical repository files are linked to their
 usual global paths; Claude retains its native user config. The publisher

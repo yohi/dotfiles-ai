@@ -96,6 +96,7 @@ def test_mcp_projection(manifest, native):
     projected = project_mcp(servers, work, inventory, native_disabled=native)
     active = {key for key, row in projected.items() if not row.get("disabled", False)}
     assert active == work.mcp
+    assert set(projected) == work.mcp
     assert servers == original
     assert project_mcp(servers, work, inventory, native_disabled=native) == projected
     with pytest.raises(ProfileError):
@@ -151,8 +152,8 @@ def test_registry_native_alias_projection(manifest, name, native_disabled):
     assert set(native_mcp_identity(active, profile.mcp, target="fixture").values()) == profile.mcp
     assert logical not in projected
     assert (native in active) == (name == "work")
-    if native_disabled and name == "personal":
-        assert projected[native]["disabled"] is True
+    assert set(projected) == active
+    assert (native in projected) == (name == "work")
     assert rows == original
 
 

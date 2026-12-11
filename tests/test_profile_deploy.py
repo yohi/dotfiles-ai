@@ -21,7 +21,7 @@ from path_safety import (  # noqa: E402
 )
 import profile_deploy  # noqa: E402
 from profile_deploy import prepare_host_projection, require_writer_profile  # noqa: E402
-from profile_resolver import ProfileError  # noqa: E402
+from profile_resolver import ProfileError, resolve_profile  # noqa: E402
 from profile_stage import lock_inventory  # noqa: E402
 
 
@@ -174,7 +174,7 @@ def test_host_writer_projection_preserves_stage(tmp_path, name, active):
         contract["render_profile_host_config"],
     )
     assert len([r for r in projected.values() if not r.get("disabled", False)]) == active
-    assert set(projected) == inventory
+    assert set(projected) == inventory & resolve_profile(manifest, name).mcp
     assert json.dumps(rows, sort_keys=True) == original
     contract["validate_config"]({**rendered, "mcp": {"servers": projected}})
     assert (tmp_path / "apm.lock.yaml").read_bytes() == lock_bytes
@@ -188,7 +188,8 @@ def test_host_writer_projection_preserves_stage(tmp_path, name, active):
         )
 
 
-def test_canonical_writer_switches_profile_without_changing_raw_stage(tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy_first", [False, True])
+def test_canonical_writer_switches_profile_without_changing_raw_stage(tmp_path, monkeypatch, legacy_first):
     import argparse
 
     home = tmp_path / "home"
@@ -205,16 +206,47 @@ def test_canonical_writer_switches_profile_without_changing_raw_stage(tmp_path, 
     (stage / "opencode.json").write_text(raw, encoding="utf-8")
     monkeypatch.setattr("profile_deploy.read_profile_value", lambda root: None)
     monkeypatch.setattr("profile_deploy.require_profile_quiescence", lambda root: None)
-    for name, count in (("personal", 6), ("work", 8), ("personal", 6)):
+    apm = contract["_load_sync_apm"]()
+    for index, (name, count) in enumerate((("personal", 6), ("work", 8), ("personal", 6))):
         monkeypatch.setenv("DOTFILES_AI_PROFILE", name)
         write_receipt(home, {"profile": name, "status": "pending"})
         contract["_host_apply"](argparse.Namespace(
             manifest=ROOT / "apm.yml", stage=stage, home=home,
             runtime_profile=name, apm_version="0.40.0",
         ))
-        current = json.loads((home / ".config/opencode-v2/opencode/opencode.json").read_text())
-        assert len([row for row in current["mcp"]["servers"].values()
-                    if not row.get("disabled", False)]) == count
+        path = home / ".config/opencode-v2/opencode/opencode.json"
+        current = json.loads(path.read_text())
+        live = current["mcp"]["servers"]
+        expected = inventory & resolve_profile(manifest, name).mcp
+        assert set(live) == expected
+        assert len(live) == count
+        assert all(not row.get("disabled", False) for row in live.values())
+        state_path = path.parent / apm.APM_STATE_FILE
+        state = json.loads(state_path.read_text())
+        assert state["projected_mcp"] == sorted(expected)
+        assert (Path(state["snapshot"]) / "opencode.json").read_text() == raw
+        apm.validate_receipt(home, state, live)
+        with pytest.raises(RuntimeError, match="ownership mismatch"):
+            apm.validate_receipt(home, state, {**live, "foreign": {}})
+        with pytest.raises(RuntimeError, match="ownership mismatch"):
+            apm.validate_receipt(home, state, {k: v for k, v in live.items() if k != next(iter(live))})
+        with pytest.raises(RuntimeError, match="ownership mismatch"):
+            apm.validate_receipt(home, {**state, "projected_mcp": [*sorted(expected), "foreign"]},
+                                 {**live, "foreign": {}})
+        with pytest.raises(RuntimeError, match="receipt is invalid"):
+            apm.validate_receipt(home, {**state, "projected_mcp": ["duplicate", "duplicate"]}, live)
+        if legacy_first and index == 0:
+            # Emulate the prior Profile writer's complete disabled-row table
+            # and old receipt, then let the next canonical sync migrate it.
+            current["mcp"]["servers"] = {
+                k: v if k in expected else {**v, "disabled": True} for k, v in rows.items()
+            }
+            del state["projected_mcp"]
+            path.write_text(json.dumps(current))
+            state_path.write_text(json.dumps(state))
+            apm.validate_receipt(home, state, current["mcp"]["servers"])
+            with pytest.raises(RuntimeError, match="ownership mismatch"):
+                apm.validate_receipt(home, state, live)
         if name == "work":
             assert set(current["providers"]) == {"amazon-bedrock"}
         assert (stage / "opencode.json").read_text() == raw

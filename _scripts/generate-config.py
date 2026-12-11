@@ -1105,6 +1105,8 @@ def _host_apply(args: argparse.Namespace) -> None:
         "apm_version": apm_version_value,
         "source": apm.APM_SOURCE_FILE,
     }
+    if runtime_profile is not None:
+        apm_state["projected_mcp"] = sorted(servers)
     # Individual writes are atomic. Snapshot/adapter provenance checks still
     # protect against an interrupted promotion; no config digest is required.
     models.atomic_json(state["config_path"], merged)

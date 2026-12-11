@@ -214,12 +214,11 @@ def run(root: Path, stage: Path | None, target: str | None) -> dict[str, Any]:
         if read_regular(stage, Path("apm.lock.yaml"), MAX_LOCK) != lock_bytes:
             raise ProfileError("candidate lock differs from the shared lock")
         rows = candidate_servers(stage, target, profile, inventories[target])
-        # Native OpenCode retains disabled rows; other targets retain selected
-        # rows only. Compare logical declaration IDs, not registry basenames.
+        # Every target must contain exactly the admitted rows, not merely
+        # the expected active subset. Compare logical IDs, not registry basenames.
         expected_active = inventories[target] & profile.mcp
-        active_keys = {key for key, row in rows.items() if not row.get("disabled", False)}
-        active = set(native_mcp_identity(active_keys, expected_active, target=target).values())
-        if active != expected_active:
+        active = set(native_mcp_identity(set(rows), expected_active, target=target).values())
+        if active != expected_active or any(row.get("disabled", False) for row in rows.values()):
             raise ProfileError("projected active MCP inventory differs from plan")
         if target == "opencode":
             candidate = {**host, "mcp": {"servers": rows}}

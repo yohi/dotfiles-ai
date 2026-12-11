@@ -621,6 +621,7 @@ def _validate_receipt_fields(prior: dict) -> None:
     """Validate provenance; accept legacy hash fields without consulting them."""
     allowed_fields = {
         "snapshot", "mcp_sha256", "plugins_sha256", "apm_version", "source",
+        "projected_mcp",
     }
     if set(prior) - allowed_fields:
         stop("APM ownership receipt contains unsupported fields")
@@ -630,6 +631,12 @@ def _validate_receipt_fields(prior: dict) -> None:
     if (not isinstance(version, list) or len(version) != 3
             or any(type(part) is not int or part < 0 for part in version)):
         stop("APM ownership receipt version is invalid")
+    if "projected_mcp" in prior:
+        names = prior["projected_mcp"]
+        if (not isinstance(names, list)
+                or any(not isinstance(name, str) or not name for name in names)
+                or len(names) != len(set(names))):
+            stop("APM projected MCP ownership receipt is invalid")
 
 
 def _validate_receipt_snapshot(home: Path, prior: dict, servers: dict) -> None:
@@ -648,8 +655,13 @@ def _validate_receipt_snapshot(home: Path, prior: dict, servers: dict) -> None:
     staged = read_object(snapshot / OPENCODE_JSON_FILE, root=snapshot_root)
     staged_mcp = staged.get("mcp")
     if (not isinstance(staged_mcp, dict)
-            or not isinstance(staged_mcp.get("servers"), dict)
-            or set(staged_mcp["servers"]) != set(servers)):
+            or not isinstance(staged_mcp.get("servers"), dict)):
+        stop("APM snapshot MCP ownership mismatch")
+    raw_names = set(staged_mcp["servers"])
+    # Legacy receipts own the entire raw inventory. Profile receipts instead
+    # record the exact published native keys, without changing the raw snapshot.
+    owned_names = set(prior["projected_mcp"]) if "projected_mcp" in prior else raw_names
+    if not owned_names <= raw_names or set(servers) != owned_names:
         stop("APM snapshot MCP ownership mismatch")
     staged_plugins = staged.get("plugins", [])
     if not isinstance(staged_plugins, list):

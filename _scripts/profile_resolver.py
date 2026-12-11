@@ -168,6 +168,8 @@ def project_mcp(
 
     The adapter must supply the actual expected target inventory (including
     documented target exclusions), not infer it from the artifact itself.
+    All clients receive only admitted rows. For OpenCode, native_disabled
+    additionally validates the native disabled flag; it does not retain excluded rows.
     """
     identity = native_mcp_identity(set(servers), expected_ids, target=target)
     result: dict[str, dict[str, Any]] = {}
@@ -180,8 +182,6 @@ def project_mcp(
             if native_disabled and row.get("disabled") is True:
                 raise ProfileError("profile requires an APM-disabled MCP")
             result[server_id] = deepcopy(row)
-        elif native_disabled:
-            result[server_id] = {**deepcopy(row), "disabled": True}
     return result
 
 

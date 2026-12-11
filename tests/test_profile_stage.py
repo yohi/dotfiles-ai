@@ -97,7 +97,8 @@ def test_native_candidate(tmp_path, manifest, lock, name, target):
         ), encoding="utf-8")
     original = path.read_bytes()
     rows = candidate_servers(tmp_path, target, profile, expected)
-    assert {key for key, row in rows.items() if not row.get("disabled", False)} == expected & profile.mcp
+    assert set(rows) == expected & profile.mcp
+    assert all(not row.get("disabled", False) for row in rows.values())
     assert path.read_bytes() == original
     with pytest.raises(ProfileError):
         candidate_servers(tmp_path, target, profile, frozenset())
