@@ -7,9 +7,14 @@ on:
     branches: [ master ]
 
 jobs:
-  test:
-    name: Integrity & Regression Checks
-    runs-on: ubuntu-slim
+  validation:
+    name: CI (${{ matrix.lane }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        lane: [checks, 0, 1, 2, 3, 4]
     steps:
     - uses: actions/checkout@v4
       with:
@@ -22,8 +27,10 @@ jobs:
 
     - name: Install system dependencies
       run: |
-        sudo apt-get update
-        sudo apt-get install -y gettext-base
+        if ! command -v envsubst >/dev/null 2>&1; then
+          sudo apt-get update
+          sudo apt-get install -y gettext-base
+        fi
 
     # Read the SSOT-pinned tool versions before installing anything. The
     # bootstrap reader needs only the standard library, so it runs before the
@@ -57,18 +64,39 @@ jobs:
         apm compile --target antigravity
         make setup-skill-adapters
 
-    - name: Run Integrity Tests
-      run: |
-        make test-integrity
-
-    - name: Run All Tests
-      run: |
-        make test
+    # Keep every existing lint, integrity and shell/standalone Python
+    # regression check. Each pytest worker uses its own checkout and HOME.
+    - name: Lint, integrity and standalone regression checks
+      if: matrix.lane == 'checks'
+      run: make lint test-pre-pytest
 
     - name: Verify runtime profile candidates with pinned APM
+      if: matrix.lane == 'checks'
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GITHUB_APM_PAT: ${{ secrets.GITHUB_APM_PAT }}
       run: |
         time DOTFILES_AI_PROFILE=work make profile-client-stage
         time DOTFILES_AI_PROFILE=personal make profile-client-stage
+
+    - name: Run pytest shard
+      if: matrix.lane != 'checks'
+      env:
+        PYTHONPATH: .
+        CI_PYTEST_SHARD: ${{ matrix.lane }}
+        CI_PYTEST_SHARDS: '5'
+      run: uv run --locked python _scripts/ci_pytest_shard.py
+
+  test:
+    # Preserve the existing branch-protection check name. A failure, skip,
+    # or cancellation of any matrix child must fail this aggregate gate.
+    name: Integrity & Regression Checks
+    runs-on: ubuntu-latest
+    needs: validation
+    if: always()
+    steps:
+    - name: Require every validation lane to succeed
+      env:
+        VALIDATION_RESULT: ${{ needs.validation.result }}
+      run: |
+        test "$VALIDATION_RESULT" = success
