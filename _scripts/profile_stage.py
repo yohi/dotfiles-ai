@@ -13,7 +13,6 @@ import re
 import runpy
 import shlex
 import shutil
-import subprocess
 import sys
 import tempfile
 import tomllib
@@ -214,20 +213,11 @@ def replay_host(*, all_clients: bool = False) -> dict[str, Any]:
         (stage / apm.OPENCODE_JSON_FILE).write_text(
             '{"mcp":{"servers":{}}}\n', encoding="utf-8",
         )
-        for args in (
-            ["install", "--frozen", "--root", str(stage), "--target", "opencode"],
-            ["compile", "--root", str(stage), "--target", "opencode"],
-        ):
-            result = subprocess.run(
-                [command, *args], cwd=stage, capture_output=True, check=False,
-            )
-            if result.returncode:
-                from profile_clients import replay_failure_reason
+        from profile_clients import replay_project_stage
 
-                raise ProfileError(
-                    f"opencode: isolated APM {args[0]} failed "
-                    f"(exit={result.returncode}; reason={replay_failure_reason(result)})"
-                )
+        # All-client MCP candidate smoke needs no separate compile; actual
+        # deployment and the explicit Host-only smoke still compile.
+        replay_project_stage(stage, command, with_codex=all_clients, compile_host=not all_clients)
         apm.normalize_host_v2_stage(stage)
         checked = run(ROOT, stage, "opencode")
         if any(checked[key] != planned[key] for key in planned

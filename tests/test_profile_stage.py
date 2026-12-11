@@ -155,3 +155,41 @@ def test_isolated_frozen_host_replay(tmp_path, monkeypatch, manifest, lock, regi
     assert report["candidate_active_count"] == 8
     assert report["deployed"] is False
     assert (ROOT / "apm.lock.yaml").read_bytes() == before
+
+
+def test_all_client_smoke_uses_shared_project_and_skips_compile(tmp_path, monkeypatch, manifest, lock):
+    import profile_clients
+
+    inventories = lock_inventory(lock, manifest)
+    native = {key: {"type": "local", "command": ["fixture"]} for key in inventories["opencode"]}
+    host_json = json.dumps({"mcp": {"servers": native}})
+    codex_toml = "\n".join(
+        f'[mcp_servers."{key}"]\ncommand = "fixture"\n' for key in sorted(inventories["codex"])
+    )
+    fake = tmp_path / "apm"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, sys\n"
+        "if sys.argv[1] == '--version':\n"
+        "    print('APM CLI version 0.40.0')\n"
+        "elif sys.argv[1] == 'install':\n"
+        "    assert '--frozen' in sys.argv and sys.argv[-1] == 'opencode,codex'\n"
+        f"    pathlib.Path('opencode.json').write_text({host_json!r})\n"
+        f"    pathlib.Path('.codex/config.toml').write_text({codex_toml!r})\n"
+        "else:\n"
+        "    raise SystemExit(2)\n"
+    )
+    fake.chmod(0o700)
+    monkeypatch.setenv("HOST_V2_APM_BIN", str(fake))
+    monkeypatch.setenv("DOTFILES_AI_PROFILE", "work")
+    monkeypatch.setattr("profile_stage.read_profile_value", lambda root: None)
+
+    def replay(_source, target, _command, expected, _lock):
+        assert target in {"claude", "antigravity"}
+        return {name: {"command": "fixture"} for name in expected}
+
+    monkeypatch.setattr(profile_clients, "_replay_target", replay)
+    report = replay_host(all_clients=True)
+    assert report["status"] == "FROZEN_ALL_CLIENT_CANDIDATES_CHECKED"
+    assert report["client_mcp_counts"] == {"codex": 8, "claude": 8, "antigravity": 6}
+    assert report["deployed"] is False

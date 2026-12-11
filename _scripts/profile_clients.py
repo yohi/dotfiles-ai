@@ -13,7 +13,9 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -257,6 +259,72 @@ def replay_failure_reason(result: subprocess.CompletedProcess) -> str:
                 "UNCLASSIFIED_APM_FAILURE")
 
 
+def progress(label: str, status: str, elapsed: float | None = None) -> None:
+    """Only fixed stage names, statuses and durations; no raw APM output."""
+    suffix = "" if elapsed is None else f" ({elapsed:.1f}s)"
+    print(f"PROFILE_PROGRESS: {label} {status}{suffix}", file=sys.stderr, flush=True)
+
+
+def run_replay_step(
+    command: str, args: list[str], cwd: Path, label: str,
+    *, env: dict[str, str] | None = None,
+) -> None:
+    started = time.monotonic()
+    progress(label, "START")
+    try:
+        result = subprocess.run([command, *args], cwd=cwd, env=env,
+                                capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        progress(label, "FAIL", time.monotonic() - started)
+        raise ProfileError(f"{label}: APM execution failed") from exc
+    progress(label, "PASS" if result.returncode == 0 else "FAIL", time.monotonic() - started)
+    if result.returncode != 0:
+        raise ProfileError(
+            f"{label}: isolated frozen MCP replay failed "
+            f"(exit={result.returncode}; reason={replay_failure_reason(result)})"
+        )
+
+
+def replay_project_stage(stage: Path, command: str, *, with_codex: bool, compile_host: bool) -> None:
+    """One complete project replay for the two locked primitive targets."""
+    lock_bytes = read_regular(stage, Path("apm.lock.yaml"), MAX_LOCK)
+    targets = "opencode,codex" if with_codex else "opencode"
+    if with_codex:
+        native = stage / ".codex/config.toml"
+        native.parent.mkdir(parents=True, exist_ok=True)
+        native.write_text("[mcp_servers]\n", encoding="utf-8")
+    run_replay_step(
+        command, ["install", "--frozen", "--root", str(stage), "--target", targets],
+        stage, f"{targets}: install",
+    )
+    if compile_host:
+        run_replay_step(
+            command, ["compile", "--root", str(stage), "--target", "opencode"],
+            stage, "opencode: compile",
+        )
+    if read_regular(stage, Path("apm.lock.yaml"), MAX_LOCK) != lock_bytes:
+        raise ProfileError("shared project replay modified the common lock")
+
+
+def _read_native_candidate(
+    root: Path, native: Path, target: str, expected: frozenset[str],
+) -> dict[str, dict[str, Any]]:
+    # Read through the bounded, no-symlink stage reader as well as the
+    # existing native file ownership check.
+    raw = read_regular(root, native.relative_to(root), MAX_CLIENT)
+    if _read(native) != raw:
+        raise ProfileError(f"{target}: native candidate changed during validation")
+    rows = _rows(target, _parse(target, raw))
+    native_mcp_identity(set(rows), expected, target=target)
+    if str(root) in json.dumps(rows, ensure_ascii=False):
+        raise ProfileError(f"{target}: native MCP refers to a disposable stage")
+    return rows
+
+
+def _shared_codex_candidate(source: Path, expected: frozenset[str]) -> dict[str, dict[str, Any]]:
+    return _read_native_candidate(source, source / ".codex/config.toml", "codex", expected)
+
+
 def _replay_target(
     source: Path, target: str, command: str, expected: frozenset[str],
     lock_bytes: bytes,
@@ -264,6 +332,8 @@ def _replay_target(
     with tempfile.TemporaryDirectory(prefix=f"profile-{target}-") as directory:
         root = Path(directory)
         env = os.environ.copy()
+        copy_started = time.monotonic()
+        progress(f"{target}: stage", "START")
         if target == "claude":
             # APM_HOME is metadata only: also isolate HOME and native
             # target roots so the user-scope command cannot write live config.
@@ -301,24 +371,11 @@ def _replay_target(
             native.parent.mkdir(parents=True, exist_ok=True)
             if target == "codex":
                 native.write_text("[mcp_servers]\n", encoding="utf-8")
-        result = subprocess.run([command, *args], cwd=cwd, env=env,
-                                capture_output=True, check=False)
-        if result.returncode != 0:
-            reason = replay_failure_reason(result)
-            raise ProfileError(
-                f"{target}: isolated frozen MCP replay failed "
-                f"(exit={result.returncode}; reason={reason})"
-            )
+        progress(f"{target}: stage", "PASS", time.monotonic() - copy_started)
+        run_replay_step(command, args, cwd, f"{target}: install", env=env)
         if read_regular(metadata, Path("apm.lock.yaml"), MAX_LOCK) != lock_bytes:
             raise ProfileError(f"{target}: isolated replay modified the common lock")
-        raw = _read(native)
-        if raw is None:
-            raise ProfileError(f"{target}: isolated replay produced no native file")
-        rows = _rows(target, _parse(target, raw))
-        native_mcp_identity(set(rows), expected, target=target)
-        if str(root) in json.dumps(rows, ensure_ascii=False):
-            raise ProfileError(f"{target}: native MCP refers to a disposable stage")
-        return rows
+        return _read_native_candidate(root, native, target, expected)
 
 
 def configured_targets(home: Path) -> list[str]:
@@ -363,7 +420,8 @@ def prepare_clients(source: Path, home: Path, name: str, command: str) -> list[C
     inventories["claude"] = inventories["opencode"]
     plans = []
     for target in configured_targets(home):
-        full = _replay_target(source, target, command, inventories[target], common)
+        full = (_shared_codex_candidate(source, inventories[target]) if target == "codex"
+                else _replay_target(source, target, command, inventories[target], common))
         selected = project_mcp(full, profile, inventories[target], native_disabled=False, target=target)
         path, link = _destinations(home, target)
         receipt = _safe_path(home, f".config/opencode-v2/.runtime-profile-{target}.json")
@@ -387,9 +445,11 @@ def replay_client_candidates(source: Path, name: str, command: str) -> dict[str,
     failures: list[str] = []
     for target in CLIENT_KEYS:
         try:
-            rows = _replay_target(source, target, command, inventories[target], common)
+            rows = (_shared_codex_candidate(source, inventories[target]) if target == "codex"
+                    else _replay_target(source, target, command, inventories[target], common))
             selected = project_mcp(rows, profile, inventories[target], native_disabled=False, target=target)
             counts[target] = len(selected)
+            progress(f"{target}: candidate", "PASS")
         except ProfileError as exc:
             failures.append(str(exc))
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):

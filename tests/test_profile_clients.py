@@ -178,7 +178,12 @@ def test_all_client_replay_reports_independent_results(tmp_path, monkeypatch):
             raise ProfileError("claude: UNRECORDED_TARGET_OWNERSHIP")
         return {name: {"command": "fixture"} for name in expected}
 
+    def codex(_source, expected):
+        calls.append("codex")
+        return {name: {"command": "fixture"} for name in expected}
+
     monkeypatch.setattr(profile_clients, "_replay_target", replay)
+    monkeypatch.setattr(profile_clients, "_shared_codex_candidate", codex)
     with pytest.raises(ProfileError, match="passed: codex=8, antigravity=6") as err:
         profile_clients.replay_client_candidates(source, "work", "fixture-apm")
     assert calls == ["codex", "claude", "antigravity"]
@@ -188,3 +193,43 @@ def test_all_client_replay_reports_independent_results(tmp_path, monkeypatch):
 def test_unclassified_failure_is_safe():
     result = subprocess.CompletedProcess(["fixture"], 2, b"secret", b"secret")
     assert replay_failure_reason(result) == "UNCLASSIFIED_APM_FAILURE"
+
+
+@pytest.mark.parametrize("compile_host", [False, True])
+def test_shared_project_replay_one_install(tmp_path, monkeypatch, capsys, compile_host):
+    source = _fixture_source(tmp_path)
+    calls = []
+
+    def run(command, *, cwd, **kwargs):
+        calls.append(command)
+        assert cwd == source
+        assert "--root" in command
+        if command[1] == "install":
+            assert command[2] == "--frozen"
+            assert command[-1] == "opencode,codex"
+            assert (source / ".codex/config.toml").read_text() == "[mcp_servers]\n"
+            (source / ".codex/config.toml").write_text('[mcp_servers.codegraph]\ncommand = "fixture"\n')
+        return subprocess.CompletedProcess(command, 0, b"private-token", b"")
+
+    monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    profile_clients.replay_project_stage(source, "fixture-apm", with_codex=True, compile_host=compile_host)
+    assert [command[1] for command in calls] == (["install", "compile"] if compile_host else ["install"])
+    assert profile_clients._shared_codex_candidate(source, frozenset({"codegraph"})) == {
+        "codegraph": {"command": "fixture"},
+    }
+    log = capsys.readouterr().err
+    assert "PROFILE_PROGRESS: opencode,codex: install START" in log
+    assert "PROFILE_PROGRESS: opencode,codex: install PASS" in log
+    assert "private-token" not in log
+
+
+def test_shared_project_replay_rejects_lock_drift(tmp_path, monkeypatch):
+    source = _fixture_source(tmp_path)
+
+    def run(command, **kwargs):
+        (source / "apm.lock.yaml").write_bytes(b"changed")
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    with pytest.raises(ProfileError, match="modified the common lock"):
+        profile_clients.replay_project_stage(source, "fixture-apm", with_codex=True, compile_host=False)

@@ -55,12 +55,17 @@ text from .env.
 
 ## Deployment
 
-The existing Host stage builder runs frozen replay. All configured client
-MCP candidates are generated from copies of the same staged dependency cache
-and lock in isolated roots. Project targets replay the complete frozen
-install, including approved root-local instruction inputs: the APM 0.40.0
-MCP-only preflight does not defer unavailable dependency sources as the
-full install does. Claude user-scope replay additionally isolates HOME,
+The existing Host stage builder runs one complete frozen project replay
+with `--target opencode,codex` for profile sync and the all-client smoke.
+Codex reads the validated native TOML from that shared stage; there is no
+second Codex install or dependency-tree copy. The all-client MCP smoke omits
+the separate Host compile; actual deployment still compiles and checks the
+Host assets. Antigravity and Claude retain separate isolated replays with
+the same staged dependency cache, approved root-local inputs and lock.
+The committed primitive records belong to OpenCode and Codex, so adding
+Antigravity to their full-install target list is not assumed safe.
+Fixed progress messages identify stage start/end and elapsed seconds without
+exposing raw APM logs. Claude user-scope replay additionally isolates HOME,
 APM_HOME and the native Claude target. No user-scope target ownership is
 fabricated in the project lock. The all-client smoke runs independent
 candidates and reports passed counts and safe failure categories (never

@@ -132,7 +132,7 @@ def _make(home: Path, *targets: str) -> None:
 
 def apply_profile(home: Path) -> dict[str, Any]:
     """Explicit guarded multi-client transaction. Failure leaves pending."""
-    from profile_clients import configured_targets, verify_clients
+    from profile_clients import configured_targets, progress, verify_clients
 
     planned = run(ROOT, None, None)
     name = planned["profile"]
@@ -148,6 +148,7 @@ def apply_profile(home: Path) -> dict[str, Any]:
         _require_user_overlay(home)
         descriptor = int(os.environ["DOTFILES_V3_LOCK_FD"])
         child_env = {**os.environ, "DOTFILES_AI_PROFILE": name}
+        progress("profile sync: shared project and configured clients", "START")
         result = subprocess.run(
             [sys.executable, "-B", str(HOST / "sync_apm.py"), "--apply",
              "--runtime-profile", name],
@@ -155,7 +156,9 @@ def apply_profile(home: Path) -> dict[str, Any]:
             capture_output=True, check=False,
         )
         if result.returncode != 0:
+            progress("profile sync: shared project and configured clients", "FAIL")
             raise ProfileError("Host writer failed; runtime profile remains pending")
+        progress("profile sync: shared project and configured clients", "PASS")
         if run(ROOT, None, None) != planned:
             raise ProfileError("profile or lock changed; runtime profile remains pending")
         _make(home, "setup-skillport")

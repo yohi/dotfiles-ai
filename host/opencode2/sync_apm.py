@@ -734,10 +734,15 @@ def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None
         stage_apm_source(stage, rendered)
         (stage / ".opencode").mkdir()
         (stage / OPENCODE_JSON_FILE).write_text('{"mcp":{"servers":{}}}\n', encoding="utf-8")
-        for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
-                     ["compile", "--root", str(stage), "--target", "opencode"]):
-            # --root redirects writes only; it cannot redirect manifest input.
-            subprocess.run([apm, *args], cwd=stage, check=True)
+        if runtime_profile is not None:
+            from profile_clients import replay_project_stage
+
+            replay_project_stage(stage, apm, with_codex=True, compile_host=True)
+        else:
+            for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
+                         ["compile", "--root", str(stage), "--target", "opencode"]):
+                # Preserve the legacy writer's exact invocation contract.
+                subprocess.run([apm, *args], cwd=stage, check=True)
         normalize_host_v2_stage(stage)
         stage_shared_commands(stage)
         client_plans = []
