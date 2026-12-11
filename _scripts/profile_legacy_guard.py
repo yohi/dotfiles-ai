@@ -125,9 +125,26 @@ def run_managed_link(root: Path, home: Path, command: Sequence[str]) -> int:
         ).returncode
 
 
+def require_inherited_writer_lock(
+    root: Path, home: Path, *, links: bool = False,
+) -> None:
+    """Require an owning Make caller to hold the shared Apply Lock."""
+    if "DOTFILES_V3_LOCK_FD" not in os.environ:
+        raise RuntimeError("internal Make writer requires an inherited Apply Lock")
+    guard = managed_link_lock if links else legacy_writer_lock
+    with guard(root, home):
+        pass
+
+
 if __name__ == "__main__":
     try:
         argv = sys.argv[1:]
+        if argv == ["--require-legacy-lock"]:
+            require_inherited_writer_lock(ROOT, Path.home())
+            raise SystemExit(0)
+        if argv == ["--require-link-lock"]:
+            require_inherited_writer_lock(ROOT, Path.home(), links=True)
+            raise SystemExit(0)
         if argv[:1] == ["--run"]:
             command = argv[1:]
             if command[:1] == ["--"]:

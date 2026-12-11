@@ -141,6 +141,7 @@ setup-antigravity-mcp: ## APM生成MCP設定をAntigravity CLIへリンク
 		$(MAKE) --no-print-directory setup-antigravity-mcp-impl
 
 setup-antigravity-mcp-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-link-lock
 	@mkdir -p "$(ANTIGRAVITY_CONFIG_DIR)"
 	@if [ -f "$(ANTIGRAVITY_PROJECT_MCP_CONFIG)" ]; then \
 		if [ -L "$(ANTIGRAVITY_MCP_PATH)" ]; then \

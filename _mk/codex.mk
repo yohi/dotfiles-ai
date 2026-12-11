@@ -79,6 +79,7 @@ sync-codex: ## リポジトリ内の設定ファイルを ~/.codex へ個別に�
 		$(MAKE) --no-print-directory sync-codex-impl
 
 sync-codex-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-link-lock
 	@echo "🔄 Codex 設定ファイルの同期中..."
 	@mkdir -p "$(CODEX_DOT_DIR)"
 	
@@ -146,6 +147,7 @@ sync-codex-apm-seed: ## APM install 前に既存Codex設定をプロジェクト
 		$(MAKE) --no-print-directory sync-codex-apm-seed-impl
 
 sync-codex-apm-seed-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-legacy-lock
 	@mkdir -p "$(dir $(CODEX_APM_CONFIG))"
 	@if [ ! -f "$(CODEX_APM_CONFIG)" ]; then \
 		if [ -f "$(CODEX_GLOBAL_CONFIG)" ]; then \
@@ -162,6 +164,7 @@ sync-codex-apm-mcp: ## APMからCodexプロジェクト設定を生成 (frozen: 
 		$(MAKE) --no-print-directory sync-codex-apm-mcp-impl
 
 sync-codex-apm-mcp-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-legacy-lock
 	@$(MAKE) --no-print-directory sync-codex-apm-seed
 	@if [ -f ".env" ]; then \
 		set -a; . ./.env; set +a; \

@@ -229,6 +229,7 @@ sync-claude-apm-mcp: ## apm.ymlをClaudeのユーザースコープMCP設定に�
 		$(MAKE) --no-print-directory sync-claude-apm-mcp-impl
 
 sync-claude-apm-mcp-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-legacy-lock
 	@if [ -L "$(CLAUDE_APM_CONFIG_PATH)" ]; then \
 		echo "❌ Claude user config is a symlink; refusing APM atomic write: $(CLAUDE_APM_CONFIG_PATH)" >&2; \
 		exit 1; \
