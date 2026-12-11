@@ -205,7 +205,10 @@ def _deploy(repo: Path, source: Path) -> None:
 
 
 def main() -> int:
+    from profile_legacy_guard import require_legacy_allowed
+
     repo = _repo()
+    require_legacy_allowed(repo, Path.home())
     apm = _apm()
     # A-1: the pin check runs before any staging so a wrong-version APM can
     # neither replay nor deploy.

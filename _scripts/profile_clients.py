@@ -1,0 +1,349 @@
+"""Profile-native MCP publication for Codex and configured Claude/Antigravity.
+
+The full APM output remains in an isolated stage. Only the selected managed
+table is published; unrelated top-level settings stay intact. Unknown or
+changed MCP rows are refused, not deleted. A private journal makes an
+interrupted per-client write retryable without adopting foreign rows.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import toml
+import yaml
+
+from profile_resolver import ProfileError, RuntimeProfile, project_mcp, resolve_profile
+from profile_stage import MAX_LOCK, lock_inventory, read_regular
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_CLIENT = 16 * 1024 * 1024
+CLIENT_KEYS = {"codex": "mcp_servers", "claude": "mcpServers", "antigravity": "mcpServers"}
+
+
+@dataclass(frozen=True)
+class ClientPlan:
+    target: str
+    path: Path
+    link: Path | None
+    receipt: Path
+    before: bytes | None
+    after: bytes
+    before_hash: str
+    after_hash: str
+    count: int
+
+
+def _hash(rows: dict) -> str:
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False,
+                                     default=str).encode()).hexdigest()
+
+
+def _safe_path(root: Path, relative: str, *, leaf_link: bool = False) -> Path:
+    path = root
+    if not root.is_absolute() or root.is_symlink() or not root.is_dir():
+        raise ProfileError("invalid client root")
+    parts = Path(relative).parts
+    if Path(relative).is_absolute() or ".." in parts:
+        raise ProfileError("invalid client path")
+    for i, part in enumerate(parts):
+        path = path / part
+        leaf = i == len(parts) - 1
+        if path.is_symlink() and not (leaf and leaf_link):
+            raise ProfileError("unsafe client path")
+        if not leaf and path.exists() and not path.is_dir():
+            raise ProfileError("unsafe client parent")
+    return path
+
+
+def _read(path: Path) -> bytes | None:
+    if path.is_symlink():
+        raise ProfileError("refusing symlinked client file")
+    if not path.exists():
+        return None
+    info = path.stat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_nlink != 1 or info.st_size > MAX_CLIENT):
+        raise ProfileError("unsafe client file")
+    return path.read_bytes()
+
+
+def _unique_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in items:
+        if key in result:
+            raise ProfileError("duplicate client JSON key")
+        result[key] = value
+    return result
+
+
+def _parse(target: str, data: bytes | None) -> dict:
+    if data is None:
+        return {}
+    value = (tomllib.loads(data.decode("utf-8")) if target == "codex"
+             else json.loads(data, object_pairs_hook=_unique_pairs))
+    if not isinstance(value, dict):
+        raise ProfileError("client config must be an object")
+    return dict(value)
+
+
+def _rows(target: str, config: dict) -> dict[str, dict[str, Any]]:
+    value = config.get(CLIENT_KEYS[target], {})
+    if not isinstance(value, dict) or any(
+        not isinstance(key, str) or not isinstance(row, dict)
+        for key, row in value.items()
+    ):
+        raise ProfileError("invalid native MCP table")
+    return dict(value)
+
+
+def _serialize(target: str, config: dict) -> bytes:
+    if target == "codex":
+        data = toml.dumps(config).encode("utf-8")
+    else:
+        data = (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if _parse(target, data) != config:
+        raise ProfileError("native serialization failed semantic round trip")
+    return data
+
+
+def _atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".profile-native-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+
+
+def _receipt_data(path: Path, target: str, destination: Path) -> dict | None:
+    raw = _read(path)
+    if raw is None:
+        return None
+    if stat.S_IMODE(path.stat().st_mode) != 0o600:
+        raise ProfileError("unsafe client ownership receipt mode")
+    value = _parse("claude", raw)
+    if (set(value) != {"target", "path", "status", "before", "after"}
+            or value["target"] != target or value["path"] != str(destination)
+            or value["status"] not in {"pending", "active"}
+            or any(not isinstance(value[key], str) or len(value[key]) != 64
+                   for key in ("before", "after"))):
+        raise ProfileError("invalid client ownership receipt")
+    return value
+
+
+def plan_client(
+    target: str, path: Path, link: Path | None, receipt: Path,
+    full_rows: dict[str, dict[str, Any]], selected: dict[str, dict[str, Any]],
+) -> ClientPlan:
+    if link is not None and (link.exists() or link.is_symlink()):
+        if not link.is_symlink() or os.readlink(link) != str(path):
+            raise ProfileError(f"{target}: existing global config must use the canonical link")
+    before = _read(path)
+    current = _parse(target, before)
+    rows = _rows(target, current)
+    old_hash = _hash(rows)
+    prior = _receipt_data(receipt, target, path)
+    if prior is None:
+        # Adopt only an empty table or the exact current APM-native table.
+        # A name alone is not proof of ownership (including registry MCPs).
+        if rows and rows != full_rows:
+            raise ProfileError(f"{target}: existing MCP table needs owner reconciliation")
+    else:
+        accepted = {prior["after"]}
+        if prior["status"] == "pending":
+            accepted.add(prior["before"])
+        if old_hash not in accepted:
+            raise ProfileError(f"{target}: existing MCP table changed outside profile writer")
+    merged = {**current, CLIENT_KEYS[target]: selected}
+    after = _serialize(target, merged)
+    return ClientPlan(target, path, link, receipt, before, after, old_hash,
+                      _hash(selected), len(selected))
+
+
+def publish_client(plan: ClientPlan) -> None:
+    """Compare-before-write, durable pending journal, and atomic replacement."""
+    if _read(plan.path) != plan.before:
+        raise ProfileError(f"{plan.target}: configuration changed after preparation")
+    if plan.link is not None and (plan.link.exists() or plan.link.is_symlink()):
+        if not plan.link.is_symlink() or os.readlink(plan.link) != str(plan.path):
+            raise ProfileError(f"{plan.target}: global config link changed")
+    journal = {
+        "target": plan.target, "path": str(plan.path), "status": "pending",
+        "before": plan.before_hash, "after": plan.after_hash,
+    }
+    _atomic(plan.receipt, _serialize("claude", journal))
+    if plan.before != plan.after:
+        _atomic(plan.path, plan.after)
+    if plan.link is not None and not plan.link.is_symlink():
+        plan.link.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(plan.path, plan.link)
+    if _read(plan.path) != plan.after:
+        raise ProfileError(f"{plan.target}: native publication verification failed")
+    _atomic(plan.receipt, _serialize("claude", {**journal, "status": "active"}))
+
+
+def _copy_stage(source: Path, destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    for filename in ("apm.yml", "apm.lock.yaml", ".gitignore"):
+        shutil.copyfile(source / filename, destination / filename)
+    modules = source / "apm_modules"
+    if modules.is_symlink() or not modules.is_dir():
+        raise ProfileError("isolated client replay lacks Host APM modules")
+    # Do not dereference links that escape the already-created Host stage.
+    for item in modules.rglob("*"):
+        if item.is_symlink() and not item.resolve().is_relative_to(modules.resolve()):
+            raise ProfileError("APM package link escapes the staged modules")
+    shutil.copytree(modules, destination / "apm_modules", symlinks=False)
+
+
+def _replay_target(
+    source: Path, target: str, command: str, expected: frozenset[str],
+    lock_bytes: bytes,
+) -> dict[str, dict[str, Any]]:
+    with tempfile.TemporaryDirectory(prefix=f"profile-{target}-") as directory:
+        root = Path(directory)
+        env = os.environ.copy()
+        if target == "claude":
+            # APM_HOME is metadata only: also isolate HOME and native
+            # target roots so the user-scope command cannot write live config.
+            user = root / "home"
+            user.mkdir()
+            apm_home = user / ".apm"
+            _copy_stage(source, apm_home)
+            env.update({
+                "HOME": str(user), "APM_HOME": str(apm_home),
+                "CLAUDE_CONFIG_DIR": str(user),
+                "XDG_CONFIG_HOME": str(user / ".config"),
+                "XDG_DATA_HOME": str(user / ".local/share"),
+                "XDG_STATE_HOME": str(user / ".local/state"),
+                "XDG_CACHE_HOME": str(user / ".cache"),
+                "CODEX_HOME": str(user / ".codex"),
+                "COPILOT_HOME": str(user / ".copilot"),
+            })
+            cwd = user
+            args = ["install", "--global", "--frozen", "--only", "mcp", "--target", "claude"]
+            native = user / ".claude.json"
+            metadata = apm_home
+        else:
+            metadata = root / "project"
+            _copy_stage(source, metadata)
+            subprocess.run(["git", "init", "-q"], cwd=metadata, check=True)
+            cwd = metadata
+            args = ["install", "--frozen", "--only", "mcp", "--target", target,
+                    "--root", str(metadata)]
+            relative = ".codex/config.toml" if target == "codex" else ".agents/mcp_config.json"
+            native = metadata / relative
+            native.parent.mkdir(parents=True, exist_ok=True)
+            if target == "codex":
+                native.write_text("[mcp_servers]\n", encoding="utf-8")
+        result = subprocess.run([command, *args], cwd=cwd, env=env,
+                                capture_output=True, check=False)
+        if result.returncode != 0:
+            raise ProfileError(f"{target}: isolated frozen MCP replay failed")
+        if read_regular(metadata, Path("apm.lock.yaml"), MAX_LOCK) != lock_bytes:
+            raise ProfileError(f"{target}: isolated replay modified the common lock")
+        raw = _read(native)
+        if raw is None:
+            raise ProfileError(f"{target}: isolated replay produced no native file")
+        rows = _rows(target, _parse(target, raw))
+        if set(rows) != expected:
+            raise ProfileError(f"{target}: native MCP inventory differs from locked plan")
+        if str(root) in json.dumps(rows, ensure_ascii=False):
+            raise ProfileError(f"{target}: native MCP refers to a disposable stage")
+        return rows
+
+
+def configured_targets(home: Path) -> list[str]:
+    result = ["codex"]
+    if (home / ".claude").exists() or (home / ".claude.json").exists() or os.environ.get("CLAUDE_CONFIG_DIR"):
+        result.append("claude")
+    if (home / ".gemini/antigravity-cli").exists():
+        result.append("antigravity")
+    return result
+
+
+def _destinations(home: Path, target: str) -> tuple[Path, Path | None]:
+    if target == "codex":
+        configured = os.environ.get("CODEX_HOME")
+        if configured and Path(configured) != home / ".codex":
+            raise ProfileError("noncanonical CODEX_HOME is not supported by managed profile sync")
+        return (_safe_path(ROOT, ".codex/config.toml"),
+                _safe_path(home, ".codex/config.toml", leaf_link=True))
+    if target == "antigravity":
+        return (_safe_path(ROOT, ".agents/mcp_config.json"),
+                _safe_path(home, ".gemini/antigravity-cli/mcp_config.json", leaf_link=True))
+    directory = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home)
+    if not directory.is_absolute() or not directory.is_relative_to(home):
+        raise ProfileError("Claude user config must be under the managed HOME")
+    return (_safe_path(home, str((directory / ".claude.json").relative_to(home))), None)
+
+
+def prepare_clients(source: Path, home: Path, name: str, command: str) -> list[ClientPlan]:
+    """Generate and validate every configured candidate before the first live write."""
+    import runpy
+
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    profile: RuntimeProfile = resolve_profile(manifest, name)
+    common = read_regular(ROOT, Path("apm.lock.yaml"), MAX_LOCK)
+    if read_regular(source, Path("apm.lock.yaml"), MAX_LOCK) != common:
+        raise ProfileError("Host stage lock differs from committed lock")
+    lock = yaml.safe_load(common)
+    inventories = lock_inventory(lock, manifest)
+    # Claude's user-scope artifact is generated in isolation from the same
+    # locked declaration catalog; it must contain the complete inventory.
+    inventories["claude"] = inventories["opencode"]
+    plans = []
+    for target in configured_targets(home):
+        full = _replay_target(source, target, command, inventories[target], common)
+        selected = project_mcp(full, profile, inventories[target], native_disabled=False)
+        path, link = _destinations(home, target)
+        receipt = _safe_path(home, f".config/opencode-v2/.runtime-profile-{target}.json")
+        plans.append(plan_client(target, path, link, receipt, full, selected))
+    return plans
+
+
+def verify_clients(home: Path, name: str) -> dict[str, int]:
+    import runpy
+
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    profile = resolve_profile(manifest, name)
+    inventories = lock_inventory(yaml.safe_load((ROOT / "apm.lock.yaml").read_bytes()), manifest)
+    inventories["claude"] = inventories["opencode"]
+    counts = {}
+    for target in configured_targets(home):
+        path, link = _destinations(home, target)
+        if link is not None and (not link.is_symlink() or os.readlink(link) != str(path)):
+            raise ProfileError(f"{target}: native link verification failed")
+        rows = _rows(target, _parse(target, _read(path)))
+        receipt = _receipt_data(
+            _safe_path(home, f".config/opencode-v2/.runtime-profile-{target}.json"),
+            target, path,
+        )
+        if (receipt is None or receipt["status"] != "active"
+                or receipt["after"] != _hash(rows)
+                or set(rows) != inventories[target] & profile.mcp):
+            raise ProfileError(f"{target}: profile publication is incomplete")
+        counts[target] = len(rows)
+    return counts

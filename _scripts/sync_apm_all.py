@@ -353,6 +353,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.check:
             print(f"CHECK_PASS: {len(steps)} steps planned, no writes, no provider or MCP calls", flush=True)
             return 0
+        from profile_legacy_guard import require_legacy_allowed
+
+        require_legacy_allowed(REPO, home)
         for i, step in enumerate(steps):
             print(f"RUN [{i+1}/{len(steps)}] {step.name}", flush=True)
             proc = subprocess.run(
@@ -366,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"APPLIED [{step.name}]", flush=True)
         print(f"SYNC_COMPLETE: {len(steps)} steps succeeded; skipped targets listed above", flush=True)
         return 0
-    except (OSError, SyncStopped, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"SYNC_APM_ALL_STOP: {exc}", file=sys.stderr, flush=True)
         return 1
 

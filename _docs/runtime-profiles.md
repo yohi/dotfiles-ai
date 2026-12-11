@@ -1,105 +1,85 @@
 # Runtime profiles — Issue #204
 
-**Status: guarded Host-only deployment implemented; all-client sync is not
-complete. Keep this PR in draft until the remaining client paths are integrated.**
+**Status: implementation on Draft PR; CI and real client deployment are not
+yet verified. Do not merge solely on candidate-rendering evidence.**
 
-The common manifest declares two endpoint/provider allowlists. The existing
-lock remains common. The resolver and projection helpers do not write files,
-read credentials, start services, or change the existing sync behavior.
+Choose exactly one local declaration in .env, or export
+`DOTFILES_AI_PROFILE=personal` / `DOTFILES_AI_PROFILE=work`.
+Conflicting, missing or invalid values stop the profile sync. The common
+manifest and lock remain the only dependency catalog. No profile rewrites
+the lockfile or generates a second lock.
 
-## Remaining integration
+## Selection
 
-1. Resolve the explicit `DOTFILES_AI_PROFILE` from the process and the local
-   profile declaration without evaluating untrusted shell text. Detect conflicting
-   or missing values before mutation. Carry one immutable effective profile
-   through the existing locked sync chain.
-2. OpenCode: use the strict manifest reader and canonical Host renderer, then
-   project the validated catalog and verified APM MCP stage. Keep the APM stage
-   and lock untouched. Bind receipts and active config to the profile.
-3. Codex, Claude and Antigravity: generate in isolation and project only APM-owned
-   rows before atomic publication. Preserve unmanaged settings; reconcile stale
-   rows and ownership across switches. Do not reuse direct live APM writes for
-   an active profile. Respect target exclusions; the shared registry identity is
-   `com.atlassian/atlassian-mcp-server`.
-4. Reject profile changes while the shared service is active; require explicit
-   stop/drain. Prevent startup on incomplete transitions and mismatched receipts.
-   Check alternate entry points, project config opt-in, native model routing,
-   Justice aliases and fallback. Do not weaken existing Sandbox restrictions;
-   prevent a Work invocation from bypassing them.
-5. Run full offline regression, frozen replay for both profiles, and simulated
-   transition failure/ownership tests. Only then enable the profile in the
-   normal sync entry point and document migration. Live authentication and
-   inference remain outside this task.
+- Personal: 6 declared MCPs, 9 OpenCode providers; GPT-6 Luna default.
+- Work: 8 declared MCPs, Amazon Bedrock only; Sonnet 5.5 default, existing
+  Bedrock whitelist. AWS entitlement is not verified here.
+- Antigravity omits Nexus and ChronosGraph under the pinned APM contract
+  (4/6 effective Personal/Work MCPs respectively).
+- Personal individual model exclusions start empty and only filter static
+  catalog entries. Runtime model-level denial for dynamic catalogs is not
+  established by this implementation.
 
-The Work default is a proposed static catalog entry, not a verified AWS
-entitlement. Personal per-model exclusions are initially empty; dynamic
-catalog exclusions are not supported by the foundation. Provider rules are
-OpenCode-specific; other clients' model backends and remote portal ACLs are
-not controlled here.
-
-## Read-only candidate verification
-
-After the usual Python environment bootstrap, run:
+## Commands
 
 ```sh
 DOTFILES_AI_PROFILE=personal make profile-plan
-DOTFILES_AI_PROFILE=work make profile-plan
+DOTFILES_AI_PROFILE=work make profile-stage
 ```
 
-The process value must agree with a literal local `.env` declaration if present.
-No command sources `.env` or starts a service. The command reports the actual
-canonical Host model/provider candidate, the locked per-target MCP inventory,
-and target exclusions, without printing connection or credential values.
+These are read-only candidate commands (the latter runs isolated APM replay,
+which may download dependencies and update APM caches). No credentials or
+connection definitions are printed. Existing staged artifacts can be checked
+with `_scripts/profile_stage.py --target TARGET --stage PATH`.
 
-To check an already-generated isolated APM candidate against the same lock:
+For actual deployment, install the updated guarded launchers using
+`make update-opencode` (or `make setup` for a fresh installation), explicitly
+stop the native shared service and close all clients/standalone sessions.
+Select the profile and run `make sync`. Use the same command to switch
+profiles. No service is stopped automatically. Export required registry/MCP
+environment variables beforehand; the new profile path does not source shell
+text from .env.
 
-```sh
-DOTFILES_AI_PROFILE=work .venv/bin/python -B _scripts/profile_stage.py \
-  --target opencode --stage /path/to/isolated/stage
-```
+## Deployment
 
-For a fresh isolated Host replay using the existing stage builder and pinned APM,
-run `DOTFILES_AI_PROFILE=work make profile-stage`. This runs APM install/compile
-in a disposable directory, checks the lock and candidate, and never calls the
-live writer. APM may download dependencies or update its own caches; no credential
-values are printed and no provider inference is invoked. Export any required
-registry environment variables before running; the script does not source `.env`.
+The existing Host stage builder runs frozen replay. All configured client
+MCP candidates are generated from copies of the same staged dependency cache
+and lock in isolated roots. Claude user-scope replay additionally isolates
+HOME, APM_HOME and the native Claude target. A failure or inventory mismatch
+stops publication. The existing Host Single Writer consumes the projected
+native Host configuration while retaining the original APM stage snapshot.
 
-The equivalent target choices for staged native artifacts are `codex` and
-`antigravity`. The command requires an exact lock match and expected MCP
-inventory. It does not itself run APM or prove replay provenance. Claude
-user-scope output has not yet been integrated or verified. Individual model
-filtering currently affects only static rendered catalogs, not a proven
-runtime model-denial policy.
+For Codex and Antigravity, canonical repository files are linked to their
+usual global paths; Claude retains its native user config. The publisher
+preserves unrelated top-level settings and refuses a foreign global link,
+regular global file in a linked-client path, or unproven MCP table. Initial
+adoption requires an empty table or exact equality with the full native
+APM render; existing user-added MCP/OAuth fields are not erased.
+Reconcile those conflicts explicitly before retrying. TOML is reserialized
+with a semantic round-trip check (comments/formatting may change).
 
-## Explicit Host-only deployment (development branch)
+Per-client journals bind before/after MCP table hashes and destination
+identity. A pending journal permits retry only from those known states.
+A private Host pending receipt blocks managed OpenCode startup until
+all configured client files, common setup links and the Host config have
+been published and verified. Normal launch uses the deployed profile;
+an explicit conflicting process profile or modified Host config is rejected.
+The existing apply lock serializes managed launches with sync. Stop/status
+and version/help remain available for recovery. Legacy direct managed writers
+refuse an active/pending profile.
 
-The existing OpenCode Single Writer now accepts the selected profile only with
-a matching pending receipt. A raw frozen stage is retained in the snapshot,
-the live native MCP entries receive their disabled state, and provider policies
-are regenerated by the canonical renderer.
+## Boundaries and outstanding validation
 
-Prerequisites: install the updated guarded launchers with
-`make update-opencode`, link the current checkout with `make setup-opencode`,
-explicitly stop the shared service and exit all standalone sessions. Then:
-
-```sh
-DOTFILES_AI_PROFILE=personal make profile-host-sync
-```
-
-Select `work` instead only for testing the Host-specific Bedrock selection.
-This command does **not** change Codex, Claude Code or Antigravity, and does
-not establish a complete Work environment. Do not treat a successful Host
-receipt as proof that all clients follow the profile.
-
-A private receipt outside the linked configuration root records pending/active
-status and native/user config hashes. The managed launcher refuses incomplete
-or changed configuration and project overrides. The existing shared apply
-lock serializes managed launches with deployment. Service stop/status and
-version diagnostics remain available. Legacy Host writers refuse to overwrite
-a profile. No credentials, sessions or services are deleted or stopped.
-
-**Do not use legacy make sync to activate a profile.** All-client ownership and
-deployment, the ordinary sync entry point, Work Justice and Sandbox routing,
-and runtime proof remain unfinished. Existing direct native executables and
-other clients are outside the managed launcher boundary.
+- Other clients' own LLM backends, project-local MCP entries, remote Portal
+  ACLs and arbitrary user shell/native executable invocations are outside
+  this configuration boundary. Close other clients before switching;
+  they have no managed launcher startup guard here.
+- Work keeps the existing Justice plugin. Its Personal model aliases may
+  not resolve in Work; the provider deny policy is required and S4 routing
+  remains unverified. Existing Sandbox provider selection is unchanged;
+  the managed oc2 entry refuses Work and incomplete receipts except cleanup.
+- No credentials, sessions or service processes are deleted. Unknown
+  configuration ownership stops rather than overwrites.
+- Real APM Claude user-scope frozen replay with the common project lock,
+  complete native runtime behavior, and the transition under real service
+  conditions require evidence before merge.

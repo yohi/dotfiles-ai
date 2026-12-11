@@ -316,7 +316,8 @@ classify_destination() {
       "$previous_blob" == f2e5d06e38ae863070d0ae044740f799f477aad7 ||
       "$previous_blob" == e16f6b6c268a95003338ffd42171599b911bd351 ||
       "$previous_blob" == 9e1caa9483b0de4fab026f7d62d2286a9ab376ef ||
-      "$previous_blob" == 536e26f8fac180304109303fc34c743c072ce888 ) ]] ||
+      "$previous_blob" == 536e26f8fac180304109303fc34c743c072ce888 ||
+      "$previous_blob" == fe0af1f67971fa997ff400648b9174e3ee168f7f ) ]] ||
      [[ "$kind" == launcher && (
       "$previous_blob" == 8382c2967b0be1821b7d7e64999267fbb73bc98f ||
       "$previous_blob" == d2358dacd2a602182bd35fb7975c10cf6388b55f ) ]]; then

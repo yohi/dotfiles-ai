@@ -269,6 +269,15 @@ class Fixture:
             ["tar", "-xf", "-"], cwd=repo, input=bundle, check=True,
             capture_output=True,
         )
+        # These established fixtures exercise the pre-profile compatibility
+        # path. Profile-native publication has its own transaction tests.
+        manifest = repo / "apm.yml"
+        if manifest.is_file():
+            text = manifest.read_text(encoding="utf-8")
+            if "\nx-runtime-profiles:\n" in text:
+                start = text.index("x-runtime-profiles:\n")
+                end = text.index("x-opencode:\n", start)
+                manifest.write_text(text[:start] + text[end:], encoding="utf-8")
         # The fake SkillPort stub below is the only doc generator available
         # offline, so make the fixture's committed catalog equal the
         # toolchain's deterministic regeneration output. Otherwise every sync

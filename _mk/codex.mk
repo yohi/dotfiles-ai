@@ -147,7 +147,9 @@ sync-codex-apm-seed: ## APM install 前に既存Codex設定をプロジェクト
 
 # v3 (F-003): frozen 経路で Codex のみを再生成する。--target codex により
 # APM は廃止済みの root opencode.json を書き換えず、lockfile も更新しない。
-sync-codex-apm-mcp: sync-codex-apm-seed ## APMからCodexプロジェクト設定を生成 (frozen: lockfile を書き換えない)
+sync-codex-apm-mcp: ## APMからCodexプロジェクト設定を生成 (frozen: lockfile を書き換えない)
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py"
+	@$(MAKE) --no-print-directory sync-codex-apm-seed
 	@if [ -f ".env" ]; then \
 		set -a; . ./.env; set +a; \
 		$(APM_COMMAND) install --frozen --only mcp --target codex --root "$(CODEX_APM_ROOT)"; \

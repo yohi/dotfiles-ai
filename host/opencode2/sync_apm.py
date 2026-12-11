@@ -740,6 +740,11 @@ def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None
             subprocess.run([apm, *args], cwd=stage, check=True)
         normalize_host_v2_stage(stage)
         stage_shared_commands(stage)
+        client_plans = []
+        if runtime_profile is not None:
+            from profile_clients import prepare_clients
+
+            client_plans = prepare_clients(stage, home, runtime_profile, apm)
         # The staged git worktree exists only to back APM's deployed-file
         # gitignore check while APM runs; it is not part of the snapshot.
         shutil.rmtree(stage / ".git", ignore_errors=True)
@@ -751,6 +756,11 @@ def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None
         # unrelated runtime entries remain untouched.
         refresh_runtime_skills(stage, previously_managed=previously_managed)
         print(sync_native_tui(home, write=True))
+        if runtime_profile is not None:
+            from profile_clients import publish_client
+
+            for plan in client_plans:
+                publish_client(plan)
     finally:
         # The stage was either consumed into the snapshot by the writer or is
         # abandoned after a failure; it is unpublished process scaffolding.

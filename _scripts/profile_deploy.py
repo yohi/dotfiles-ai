@@ -1,12 +1,13 @@
-"""Explicit Host-only runtime profile deployment, using the existing writer.
+"""Explicit runtime profile transaction through the existing Host writer.
 
-This is not the full multi-client sync. Never execute an unprofiled writer
-over a pending/active Host receipt.
+All configured MCP clients are prepared in isolation and published before
+the Host receipt becomes active. Legacy writers cannot overwrite the profile.
 """
 from __future__ import annotations
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -117,18 +118,33 @@ def _require_user_overlay(home: Path) -> None:
         raise ProfileError("user overlay contains profile-owned settings")
 
 
-def apply_host(home: Path) -> dict[str, Any]:
-    """Explicit guarded Host transaction. Failure leaves pending, never active."""
+def _make(home: Path, *targets: str) -> None:
+    descriptor = int(os.environ["DOTFILES_V3_LOCK_FD"])
+    result = subprocess.run(
+        ["make", "--no-print-directory", *targets], cwd=ROOT,
+        env={**os.environ, "HOME": str(home)}, pass_fds=(descriptor,),
+        capture_output=True, check=False,
+    )
+    if result.returncode:
+        raise ProfileError("non-MCP setup/link step failed: " + targets[0])
+
+
+def apply_profile(home: Path) -> dict[str, Any]:
+    """Explicit guarded multi-client transaction. Failure leaves pending."""
+    from profile_clients import configured_targets, verify_clients
+
     planned = run(ROOT, None, None)
     name = planned["profile"]
     validate_host_paths(home)
     with apply_lock(home):
         _require_guarded_install(home)
         require_profile_quiescence(home)
-        _require_user_overlay(home)
+        runpy.run_path(str(ROOT / "_scripts/sync_apm_all.py"))["protect_tracked_generated"]()
         # All local profile preflight is complete; no native launch may now
         # pass until the existing writer and all of its post-apply steps finish.
         _write_receipt(home, {"profile": name, "status": "pending"})
+        _make(home, "setup-opencode")
+        _require_user_overlay(home)
         descriptor = int(os.environ["DOTFILES_V3_LOCK_FD"])
         child_env = {**os.environ, "DOTFILES_AI_PROFILE": name}
         result = subprocess.run(
@@ -141,23 +157,42 @@ def apply_host(home: Path) -> dict[str, Any]:
             raise ProfileError("Host writer failed; runtime profile remains pending")
         if run(ROOT, None, None) != planned:
             raise ProfileError("profile or lock changed; runtime profile remains pending")
+        _make(home, "setup-skillport")
+        _make(home, "sync-codex")
+        targets = configured_targets(home)
+        if "claude" in targets:
+            _make(home, "sync-claude", "setup-claude-links")
+        if "antigravity" in targets:
+            _make(home, "setup-antigravity")
+        _make(home, "link-agent-commands", "AGENT_TARGETS=" + " ".join(["opencode", *targets]))
+        _make(home, "sync-agents-rules")
+        counts = verify_clients(home, name)
         _require_user_overlay(home)
         require_profile_quiescence(home)
         value = {"profile": name, "status": "active", **runtime_config_hashes(home)}
         _write_receipt(home, value)
         require_runtime_profile(home)
-    return {**planned, "status": "HOST_PROFILE_APPLIED", "deployed": True,
-            "scope": "OPENCode_HOST_ONLY"}
+    return {**planned, "status": "PROFILE_APPLIED", "deployed": True,
+            "client_mcp_counts": counts, "claude_user_scope": ("APPLIED" if "claude" in counts else "NOT_CONFIGURED")}
 
 
 def main() -> int:
-    if sys.argv[1:]:
-        print("usage: profile_deploy.py", file=sys.stderr)
-        return 2
     try:
-        report = apply_host(Path.home())
+        if sys.argv[1:] == ["--mode"]:
+            contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+            manifest = contract["load_manifest"](ROOT / "apm.yml")
+            if "x-runtime-profiles" in manifest:
+                print("profile")
+            else:
+                require_writer_profile(Path.home(), None)
+                print("legacy")
+            return 0
+        if sys.argv[1:]:
+            print("usage: profile_deploy.py [--mode]", file=sys.stderr)
+            return 2
+        report = apply_profile(Path.home())
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, yaml.YAMLError):
-        print("PROFILE_HOST_STOP: preflight or deployment failed; inspect the receipt "
+        print("PROFILE_SYNC_STOP: preflight or deployment failed; inspect the receipt "
               "and rerun explicit sync after resolving the cause", file=sys.stderr)
         return 1
     print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))

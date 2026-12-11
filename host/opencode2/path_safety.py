@@ -286,7 +286,7 @@ def read_runtime_profile(home: Path) -> dict | None:
         expected |= {"config_sha256", "user_config_sha256"}
     if set(value) != expected:
         fail("runtime profile receipt contains unexpected fields")
-    return value
+    return dict(value)
 
 
 def runtime_config_hashes(home: Path) -> dict[str, str | None]:
@@ -345,7 +345,7 @@ def require_profile_quiescence(home: Path) -> None:
             if path.stat().st_uid != os.getuid():
                 continue
             with (path / "cmdline").open("rb") as stream:
-                args = stream.read(1024 * 1024).split(b"\\0")
+                args = stream.read(1024 * 1024).split(b"\0")
             executable = os.readlink(path / "exe")
         except (FileNotFoundError, ProcessLookupError):
             continue

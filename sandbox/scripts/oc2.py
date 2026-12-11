@@ -2476,6 +2476,23 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--host-broker-cleanup-only', action='store_true',
                    help='cleanup Task-owned Host Broker resources from the systemd ExecStopPost')
     args = p.parse_args(effective_argv)
+    # Work does not authorize the existing Personal Sandbox provider set.
+    # Cleanup remains available after an interrupted profile transition.
+    if not args.host_broker_cleanup_only:
+        receipt = pathlib.Path.home() / ".config/opencode-v2/.runtime-profile.json"
+        if os.environ.get("DOTFILES_AI_PROFILE") == "work":
+            print("OC2_STOP: WORK_PROFILE_SANDBOX_UNAVAILABLE", file=sys.stderr)
+            return 1
+        if receipt.exists() or receipt.is_symlink():
+            try:
+                if receipt.is_symlink() or receipt.stat().st_size > 4096:
+                    raise ValueError("unsafe profile receipt")
+                profile = json.loads(receipt.read_text(encoding="utf-8"))
+                if profile.get("profile") != "personal" or profile.get("status") != "active":
+                    raise ValueError("Sandbox unavailable")
+            except (OSError, ValueError, AttributeError):
+                print("OC2_STOP: RUNTIME_PROFILE_SANDBOX_UNAVAILABLE", file=sys.stderr)
+                return 1
     oc2_workspace = importlib.import_module('oc2_workspace')
 
     try:
