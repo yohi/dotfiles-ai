@@ -206,6 +206,23 @@ def _copy_stage(source: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     for filename in ("apm.yml", "apm.lock.yaml", ".gitignore"):
         shutil.copyfile(source / filename, destination / filename)
+    # Reproduce the approved root-local instruction input as well as the
+    # locked dependency cache. This is the same input copied by Host staging.
+    instructions = source / ".apm/instructions"
+    if instructions.exists() or instructions.is_symlink():
+        if instructions.is_symlink() or not instructions.is_dir():
+            raise ProfileError("unsafe staged instruction directory")
+        target = destination / ".apm/instructions"
+        target.mkdir(parents=True, exist_ok=True)
+        entries = list(instructions.iterdir())
+        if len(entries) > 64:
+            raise ProfileError("too many staged instruction files")
+        for item in entries:
+            if (item.is_symlink() or not item.is_file()
+                    or not item.name.endswith(".instructions.md")
+                    or item.stat().st_size > 256 * 1024):
+                raise ProfileError("unsafe staged instruction file")
+            shutil.copyfile(item, target / item.name)
     modules = source / "apm_modules"
     if modules.is_symlink() or not modules.is_dir():
         raise ProfileError("isolated client replay lacks Host APM modules")
@@ -214,6 +231,30 @@ def _copy_stage(source: Path, destination: Path) -> None:
         if item.is_symlink() and not item.resolve().is_relative_to(modules.resolve()):
             raise ProfileError("APM package link escapes the staged modules")
     shutil.copytree(modules, destination / "apm_modules", symlinks=False)
+
+
+# Classify only known upstream error phrases. Never forward captured APM
+# output: registry diagnostics can contain environment values or credentials.
+_REPLAY_FAILURE_REASONS = (
+    ("ownership is not recorded in apm.lock.yaml", "UNRECORDED_TARGET_OWNERSHIP"),
+    ("local dependency content does not match", "LOCAL_CONTENT_MISMATCH"),
+    ("dependency selections differ", "DEPENDENCY_SELECTION_MISMATCH"),
+    ("out of sync with apm.yml", "MANIFEST_LOCK_MISMATCH"),
+    ("cannot reproduce its locked config", "LOCKED_MCP_SOURCE_MISSING"),
+    ("no longer declares target", "TARGET_DECLARATION_MISMATCH"),
+    ("requires apm.lock.yaml", "LOCKFILE_MISSING"),
+    ("does not record", "UNRECORDED_DEPLOYMENT"),
+    ("policy refuses", "POLICY_REFUSAL"),
+    ("authentication failed", "AUTHENTICATION_FAILED"),
+    ("could not resolve host", "NETWORK_RESOLUTION_FAILED"),
+)
+
+
+def replay_failure_reason(result: subprocess.CompletedProcess) -> str:
+    """Return a stable category, never a raw subprocess message."""
+    output = (result.stdout + b"\n" + result.stderr).decode("utf-8", errors="replace").lower()
+    return next((reason for phrase, reason in _REPLAY_FAILURE_REASONS if phrase in output),
+                "UNCLASSIFIED_APM_FAILURE")
 
 
 def _replay_target(
@@ -249,8 +290,12 @@ def _replay_target(
             _copy_stage(source, metadata)
             subprocess.run(["git", "init", "-q"], cwd=metadata, check=True)
             cwd = metadata
-            args = ["install", "--frozen", "--only", "mcp", "--target", target,
-                    "--root", str(metadata)]
+            # The MCP-only path has stricter pre-hydration checks in APM
+            # 0.40.0 (allow_pending_mcp=False), unlike the proven Host
+            # pipeline. Replay the full locked install in this disposable
+            # project so source declarations can be hydrated and validated
+            # before native MCP rendering. No live adapter is published.
+            args = ["install", "--frozen", "--target", target, "--root", str(metadata)]
             relative = ".codex/config.toml" if target == "codex" else ".agents/mcp_config.json"
             native = metadata / relative
             native.parent.mkdir(parents=True, exist_ok=True)
@@ -259,7 +304,11 @@ def _replay_target(
         result = subprocess.run([command, *args], cwd=cwd, env=env,
                                 capture_output=True, check=False)
         if result.returncode != 0:
-            raise ProfileError(f"{target}: isolated frozen MCP replay failed")
+            reason = replay_failure_reason(result)
+            raise ProfileError(
+                f"{target}: isolated frozen MCP replay failed "
+                f"(exit={result.returncode}; reason={reason})"
+            )
         if read_regular(metadata, Path("apm.lock.yaml"), MAX_LOCK) != lock_bytes:
             raise ProfileError(f"{target}: isolated replay modified the common lock")
         raw = _read(native)
@@ -335,10 +384,20 @@ def replay_client_candidates(source: Path, name: str, command: str) -> dict[str,
     inventories = lock_inventory(yaml.safe_load(common), manifest)
     inventories["claude"] = inventories["opencode"]
     counts = {}
+    failures: list[str] = []
     for target in CLIENT_KEYS:
-        rows = _replay_target(source, target, command, inventories[target], common)
-        selected = project_mcp(rows, profile, inventories[target], native_disabled=False, target=target)
-        counts[target] = len(selected)
+        try:
+            rows = _replay_target(source, target, command, inventories[target], common)
+            selected = project_mcp(rows, profile, inventories[target], native_disabled=False, target=target)
+            counts[target] = len(selected)
+        except ProfileError as exc:
+            failures.append(str(exc))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            failures.append(f"{target}: isolated candidate preparation failed (INVALID_STAGE)")
+    if failures:
+        passed = ", ".join(f"{target}={count}" for target, count in counts.items()) or "none"
+        raise ProfileError(f"all-client validation incomplete; passed: {passed}; "
+                           + "; ".join(failures))
     return counts
 
 

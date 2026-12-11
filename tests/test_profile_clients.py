@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,7 +11,8 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "_scripts"))
-from profile_clients import plan_client, publish_client  # noqa: E402
+import profile_clients  # noqa: E402
+from profile_clients import plan_client, publish_client, replay_failure_reason  # noqa: E402
 from profile_resolver import ProfileError, project_mcp, resolve_profile  # noqa: E402
 import yaml  # noqa: E402
 
@@ -99,3 +101,90 @@ def test_native_registry_key_preserved_through_client_switch(tmp_path, target):
             rows = json.loads(path.read_text())["mcpServers"]
         assert set(rows) == active
         assert "com.atlassian/atlassian-mcp-server" not in rows
+
+
+def _fixture_source(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "apm.yml").write_text("name: fixture\n")
+    (source / "apm.lock.yaml").write_bytes(b"fixture-lock\n")
+    (source / ".gitignore").write_text("apm_modules/\n")
+    (source / "apm_modules").mkdir()
+    instructions = source / ".apm/instructions"
+    instructions.mkdir(parents=True)
+    (instructions / "root.instructions.md").write_text("locked instruction\n")
+    return source
+
+
+@pytest.mark.parametrize("target", ["codex", "antigravity"])
+def test_project_replay_hydrates_complete_frozen_stage(tmp_path, monkeypatch, target):
+    source = _fixture_source(tmp_path)
+    lock = (source / "apm.lock.yaml").read_bytes()
+    calls = []
+
+    def run(command, *, cwd, **kwargs):
+        if command[0] == "git":
+            return subprocess.CompletedProcess(command, 0)
+        assert command == ["fixture-apm", "install", "--frozen",
+                           "--target", target, "--root", str(cwd)]
+        assert (cwd / "apm.lock.yaml").read_bytes() == lock
+        assert (cwd / ".apm/instructions/root.instructions.md").read_text() == "locked instruction\n"
+        assert (cwd / "apm_modules").is_dir()
+        if target == "codex":
+            (cwd / ".codex/config.toml").write_text('[mcp_servers.codegraph]\ncommand = "fixture"\n')
+        else:
+            (cwd / ".agents/mcp_config.json").write_text('{"mcpServers":{"codegraph":{"command":"fixture"}}}')
+        calls.append(cwd)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    rows = profile_clients._replay_target(source, target, "fixture-apm", frozenset({"codegraph"}), lock)
+    assert rows == {"codegraph": {"command": "fixture"}}
+    assert len(calls) == 1
+    assert not calls[0].exists()
+    assert (source / "apm.lock.yaml").read_bytes() == lock
+
+
+def test_replay_failure_does_not_disclose_native_output(tmp_path, monkeypatch):
+    source = _fixture_source(tmp_path)
+
+    def run(command, **kwargs):
+        if command[0] == "git":
+            return subprocess.CompletedProcess(command, 0)
+        return subprocess.CompletedProcess(
+            command, 1, b"private-stdout-token",
+            b"ownership is not recorded in apm.lock.yaml; private-stderr-token",
+        )
+
+    monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    with pytest.raises(ProfileError, match="UNRECORDED_TARGET_OWNERSHIP") as err:
+        profile_clients._replay_target(
+            source, "codex", "fixture-apm", frozenset({"codegraph"}),
+            (source / "apm.lock.yaml").read_bytes(),
+        )
+    assert "private-stdout-token" not in str(err.value)
+    assert "private-stderr-token" not in str(err.value)
+
+
+def test_all_client_replay_reports_independent_results(tmp_path, monkeypatch):
+    source = tmp_path / "stage"
+    source.mkdir()
+    (source / "apm.lock.yaml").write_bytes((ROOT / "apm.lock.yaml").read_bytes())
+    calls = []
+
+    def replay(_source, target, _command, expected, _lock):
+        calls.append(target)
+        if target == "claude":
+            raise ProfileError("claude: UNRECORDED_TARGET_OWNERSHIP")
+        return {name: {"command": "fixture"} for name in expected}
+
+    monkeypatch.setattr(profile_clients, "_replay_target", replay)
+    with pytest.raises(ProfileError, match="passed: codex=8, antigravity=6") as err:
+        profile_clients.replay_client_candidates(source, "work", "fixture-apm")
+    assert calls == ["codex", "claude", "antigravity"]
+    assert "claude: UNRECORDED_TARGET_OWNERSHIP" in str(err.value)
+
+
+def test_unclassified_failure_is_safe():
+    result = subprocess.CompletedProcess(["fixture"], 2, b"secret", b"secret")
+    assert replay_failure_reason(result) == "UNCLASSIFIED_APM_FAILURE"

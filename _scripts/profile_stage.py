@@ -201,8 +201,11 @@ def replay_host(*, all_clients: bool = False) -> dict[str, Any]:
     contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
     apm = contract["_load_sync_apm"]()
     command = shutil.which(os.environ.get("HOST_V2_APM_BIN", "apm"))
-    if command is None or apm.apm_version(command) != apm.expected_apm_version():
-        raise ProfileError("the pinned APM executable is required")
+    expected_version = apm.expected_apm_version()
+    if command is None:
+        raise ProfileError(f"APM {expected_version} executable not found; run make install-apm")
+    if apm.apm_version(command) != expected_version:
+        raise ProfileError(f"APM version differs from pin {expected_version}; run make update-apm")
     _, manifest_text, _ = apm.prepare_apm_manifest()
     with tempfile.TemporaryDirectory(prefix="dotfiles-ai-profile-stage-") as directory:
         stage = Path(directory)
@@ -219,7 +222,12 @@ def replay_host(*, all_clients: bool = False) -> dict[str, Any]:
                 [command, *args], cwd=stage, capture_output=True, check=False,
             )
             if result.returncode:
-                raise ProfileError(f"isolated APM {args[0]} failed")
+                from profile_clients import replay_failure_reason
+
+                raise ProfileError(
+                    f"opencode: isolated APM {args[0]} failed "
+                    f"(exit={result.returncode}; reason={replay_failure_reason(result)})"
+                )
         apm.normalize_host_v2_stage(stage)
         checked = run(ROOT, stage, "opencode")
         if any(checked[key] != planned[key] for key in planned

@@ -57,9 +57,14 @@ text from .env.
 
 The existing Host stage builder runs frozen replay. All configured client
 MCP candidates are generated from copies of the same staged dependency cache
-and lock in isolated roots. Claude user-scope replay additionally isolates
-HOME, APM_HOME and the native Claude target. A failure or inventory mismatch
-stops publication. APM 0.40.0 uses the short native key `atlassian-mcp-server`
+and lock in isolated roots. Project targets replay the complete frozen
+install, including approved root-local instruction inputs: the APM 0.40.0
+MCP-only preflight does not defer unavailable dependency sources as the
+full install does. Claude user-scope replay additionally isolates HOME,
+APM_HOME and the native Claude target. No user-scope target ownership is
+fabricated in the project lock. The all-client smoke runs independent
+candidates and reports passed counts and safe failure categories (never
+raw APM logs); any failure or inventory mismatch stops publication. APM 0.40.0 uses the short native key `atlassian-mcp-server`
 for the locked registry declaration `com.atlassian/atlassian-mcp-server`.
 Profile validation uses this explicit identity mapping, retaining the native
 key and raw snapshot; missing IDs, duplicate aliases and unknown keys are
