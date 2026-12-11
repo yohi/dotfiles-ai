@@ -12,6 +12,13 @@ from typing import Any
 
 PROFILE_ENV = "DOTFILES_AI_PROFILE"
 PROFILE_NAMES = frozenset({"personal", "work"})
+# APM 0.40.0 SafeMCPInstaller does not pass an explicit name for an
+# unscoped registry path; MCPClientAdapter.determine_config_key returns
+# its final component. Self-defined names remain untouched.
+# This is an explicit, reviewed alias, not a generic basename heuristic.
+REGISTRY_NATIVE_ALIASES = {
+    "atlassian-mcp-server": "com.atlassian/atlassian-mcp-server",
+}
 
 
 class ProfileError(RuntimeError):
@@ -111,27 +118,65 @@ def resolve_profile(manifest: Mapping[str, Any], name: str) -> RuntimeProfile:
     return resolved[name]
 
 
+def native_mcp_identity(
+    native_keys: set[str], expected_ids: frozenset[str], *, target: str,
+) -> dict[str, str]:
+    """Map native keys to locked declaration IDs without rewriting native rows.
+
+    Accept the explicit pinned registry spelling (or its full declaration ID)
+    only when that declaration is expected. Reject collisions, unknown keys
+    and every missing declaration. Never disclose untrusted native key text.
+    """
+    identity: dict[str, str] = {}
+    seen: set[str] = set()
+    duplicates: set[str] = set()
+    unexpected = 0
+    for key in native_keys:
+        logical = REGISTRY_NATIVE_ALIASES.get(key, key)
+        if key in expected_ids and key != logical and logical in expected_ids:
+            # A future self-defined declaration colliding with the registry's
+            # native name needs an explicit contract change.
+            duplicates.add(logical)
+            continue
+        if logical not in expected_ids:
+            unexpected += 1
+            continue
+        if logical in seen:
+            duplicates.add(logical)
+        seen.add(logical)
+        identity[key] = logical
+    missing = expected_ids - seen
+    if missing or duplicates or unexpected:
+        raise ProfileError(
+            f"{target}: MCP stage inventory mismatch; "
+            f"missing={','.join(sorted(missing)) or 'none'}; "
+            f"duplicate={','.join(sorted(duplicates)) or 'none'}; "
+            f"unexpected_count={unexpected}"
+        )
+    return identity
+
+
 def project_mcp(
     servers: Mapping[str, dict[str, Any]],
     profile: RuntimeProfile,
     expected_ids: frozenset[str],
     *,
     native_disabled: bool,
+    target: str = "MCP",
 ) -> dict[str, dict[str, Any]]:
     """Project verified managed rows only, never unmanaged client config.
 
     The adapter must supply the actual expected target inventory (including
     documented target exclusions), not infer it from the artifact itself.
     """
-    if set(servers) != expected_ids:
-        raise ProfileError("MCP stage inventory mismatch")
+    identity = native_mcp_identity(set(servers), expected_ids, target=target)
     result: dict[str, dict[str, Any]] = {}
     for server_id, row in servers.items():
         if not isinstance(row, dict):
             raise ProfileError("invalid staged MCP row")
         if native_disabled and "disabled" in row and type(row["disabled"]) is not bool:
             raise ProfileError("invalid staged MCP disabled flag")
-        if server_id in profile.mcp:
+        if identity[server_id] in profile.mcp:
             if native_disabled and row.get("disabled") is True:
                 raise ProfileError("profile requires an APM-disabled MCP")
             result[server_id] = deepcopy(row)

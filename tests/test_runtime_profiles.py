@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "_scripts"))
 from profile_resolver import (  # noqa: E402
     PROFILE_ENV,
     ProfileError,
+    native_mcp_identity,
     project_host_models,
     project_mcp,
     resolve_profile,
@@ -129,3 +130,59 @@ def test_host_projection(manifest):
     del providers["amazon-bedrock"]["models"][work.default_model.split("/", 1)[1]]
     with pytest.raises(ProfileError):
         project_host_models(base, work, native)
+
+
+@pytest.mark.parametrize("name", ["personal", "work"])
+@pytest.mark.parametrize("native_disabled", [True, False])
+def test_registry_native_alias_projection(manifest, name, native_disabled):
+    personal = resolve_profile(manifest, "personal")
+    work = resolve_profile(manifest, "work")
+    profile = resolve_profile(manifest, name)
+    inventory = personal.mcp | work.mcp
+    logical = "com.atlassian/atlassian-mcp-server"
+    native = "atlassian-mcp-server"
+    rows = {key: {"type": "remote", "url": "https://example.invalid/mcp"}
+            for key in inventory}
+    rows[native] = rows.pop(logical)
+    original = deepcopy(rows)
+    projected = project_mcp(rows, profile, inventory, native_disabled=native_disabled,
+                            target="opencode" if native_disabled else "codex")
+    active = {key for key, row in projected.items() if not row.get("disabled", False)}
+    assert set(native_mcp_identity(active, profile.mcp, target="fixture").values()) == profile.mcp
+    assert logical not in projected
+    assert (native in active) == (name == "work")
+    if native_disabled and name == "personal":
+        assert projected[native]["disabled"] is True
+    assert rows == original
+
+
+@pytest.mark.parametrize("kind", ["missing", "duplicate", "foreign", "wrong_registry"])
+def test_native_registry_identity_rejects_incomplete_or_ambiguous(kind):
+    logical = "com.atlassian/atlassian-mcp-server"
+    native = "atlassian-mcp-server"
+    expected = frozenset({logical, "codegraph"})
+    keys = {native, "codegraph"}
+    if kind == "missing":
+        keys.remove(native)
+    elif kind == "duplicate":
+        keys.add(logical)
+    elif kind == "foreign":
+        keys.add("untrusted-secret-like-key")
+    else:
+        keys.remove(native)
+        keys.add("other/atlassian-mcp-server")
+    with pytest.raises(ProfileError, match="opencode: MCP stage inventory mismatch") as err:
+        native_mcp_identity(keys, expected, target="opencode")
+    assert "untrusted-secret-like-key" not in str(err.value)
+    if kind == "missing":
+        assert "missing=" + logical in str(err.value)
+    if kind == "duplicate":
+        assert "duplicate=" + logical in str(err.value)
+    if kind in {"foreign", "wrong_registry"}:
+        assert "unexpected_count=1" in str(err.value)
+
+
+def test_alias_collision_with_future_declaration_rejected():
+    expected = frozenset({"atlassian-mcp-server", "com.atlassian/atlassian-mcp-server"})
+    with pytest.raises(ProfileError, match="inventory mismatch"):
+        native_mcp_identity(set(expected), expected, target="opencode")

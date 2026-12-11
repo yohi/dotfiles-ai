@@ -59,7 +59,12 @@ The existing Host stage builder runs frozen replay. All configured client
 MCP candidates are generated from copies of the same staged dependency cache
 and lock in isolated roots. Claude user-scope replay additionally isolates
 HOME, APM_HOME and the native Claude target. A failure or inventory mismatch
-stops publication. The existing Host Single Writer consumes the projected
+stops publication. APM 0.40.0 uses the short native key `atlassian-mcp-server`
+for the locked registry declaration `com.atlassian/atlassian-mcp-server`.
+Profile validation uses this explicit identity mapping, retaining the native
+key and raw snapshot; missing IDs, duplicate aliases and unknown keys are
+rejected. Diagnostics include the target, missing/duplicate locked IDs and
+unknown-key count, not connection definitions. The existing Host Single Writer consumes the projected
 native Host configuration while retaining the original APM stage snapshot.
 
 For Codex and Antigravity, canonical repository files are linked to their

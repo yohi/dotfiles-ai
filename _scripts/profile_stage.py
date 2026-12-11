@@ -22,7 +22,9 @@ from typing import Any
 
 import yaml
 
-from profile_resolver import PROFILE_ENV, ProfileError, project_mcp, resolve_profile, select_profile
+from profile_resolver import (
+    PROFILE_ENV, ProfileError, native_mcp_identity, project_mcp, resolve_profile, select_profile,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
@@ -137,7 +139,7 @@ def candidate_servers(
         if target != "opencode" and "enabled" in row and row["enabled"] is not True:
             raise ProfileError("target candidate has an inactive or invalid enabled flag")
     projected: dict[str, dict[str, Any]] = project_mcp(
-        rows, profile, inventory, native_disabled=target == "opencode",
+        rows, profile, inventory, native_disabled=target == "opencode", target=target,
     )
     return projected
 
@@ -176,8 +178,12 @@ def run(root: Path, stage: Path | None, target: str | None) -> dict[str, Any]:
         if read_regular(stage, Path("apm.lock.yaml"), MAX_LOCK) != lock_bytes:
             raise ProfileError("candidate lock differs from the shared lock")
         rows = candidate_servers(stage, target, profile, inventories[target])
-        active = {key for key, row in rows.items() if not row.get("disabled", False)}
-        if active != inventories[target] & profile.mcp:
+        # Native OpenCode retains disabled rows; other targets retain selected
+        # rows only. Compare logical declaration IDs, not registry basenames.
+        expected_active = inventories[target] & profile.mcp
+        active_keys = {key for key, row in rows.items() if not row.get("disabled", False)}
+        active = set(native_mcp_identity(active_keys, expected_active, target=target).values())
+        if active != expected_active:
             raise ProfileError("projected active MCP inventory differs from plan")
         if target == "opencode":
             candidate = {**host, "mcp": {"servers": rows}}

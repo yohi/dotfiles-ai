@@ -68,7 +68,7 @@ def prepare_host_projection(
     if not isinstance(lock, dict):
         raise ProfileError("invalid profile Host lock")
     inventory = lock_inventory(lock, manifest)["opencode"]
-    projected = project_mcp(servers, profile, inventory, native_disabled=True)
+    projected = project_mcp(servers, profile, inventory, native_disabled=True, target="opencode")
     return render(manifest, name), projected
 
 

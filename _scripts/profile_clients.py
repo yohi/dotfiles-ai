@@ -22,7 +22,7 @@ from typing import Any
 import toml
 import yaml
 
-from profile_resolver import ProfileError, RuntimeProfile, project_mcp, resolve_profile
+from profile_resolver import ProfileError, RuntimeProfile, native_mcp_identity, project_mcp, resolve_profile
 from profile_stage import MAX_LOCK, lock_inventory, read_regular
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -266,8 +266,7 @@ def _replay_target(
         if raw is None:
             raise ProfileError(f"{target}: isolated replay produced no native file")
         rows = _rows(target, _parse(target, raw))
-        if set(rows) != expected:
-            raise ProfileError(f"{target}: native MCP inventory differs from locked plan")
+        native_mcp_identity(set(rows), expected, target=target)
         if str(root) in json.dumps(rows, ensure_ascii=False):
             raise ProfileError(f"{target}: native MCP refers to a disposable stage")
         return rows
@@ -316,7 +315,7 @@ def prepare_clients(source: Path, home: Path, name: str, command: str) -> list[C
     plans = []
     for target in configured_targets(home):
         full = _replay_target(source, target, command, inventories[target], common)
-        selected = project_mcp(full, profile, inventories[target], native_disabled=False)
+        selected = project_mcp(full, profile, inventories[target], native_disabled=False, target=target)
         path, link = _destinations(home, target)
         receipt = _safe_path(home, f".config/opencode-v2/.runtime-profile-{target}.json")
         plans.append(plan_client(target, path, link, receipt, full, selected))
@@ -338,7 +337,7 @@ def replay_client_candidates(source: Path, name: str, command: str) -> dict[str,
     counts = {}
     for target in CLIENT_KEYS:
         rows = _replay_target(source, target, command, inventories[target], common)
-        selected = project_mcp(rows, profile, inventories[target], native_disabled=False)
+        selected = project_mcp(rows, profile, inventories[target], native_disabled=False, target=target)
         counts[target] = len(selected)
     return counts
 
@@ -361,9 +360,9 @@ def verify_clients(home: Path, name: str) -> dict[str, int]:
             _safe_path(home, f".config/opencode-v2/.runtime-profile-{target}.json"),
             target, path,
         )
+        native_mcp_identity(set(rows), inventories[target] & profile.mcp, target=target)
         if (receipt is None or receipt["status"] != "active"
-                or receipt["after"] != _hash(rows)
-                or set(rows) != inventories[target] & profile.mcp):
+                or receipt["after"] != _hash(rows)):
             raise ProfileError(f"{target}: profile publication is incomplete")
         counts[target] = len(rows)
     return counts

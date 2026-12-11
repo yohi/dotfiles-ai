@@ -11,7 +11,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "_scripts"))
 from profile_clients import plan_client, publish_client  # noqa: E402
-from profile_resolver import ProfileError  # noqa: E402
+from profile_resolver import ProfileError, project_mcp, resolve_profile  # noqa: E402
+import yaml  # noqa: E402
 
 
 @pytest.mark.parametrize("target,key", [("claude", "mcpServers"), ("antigravity", "mcpServers")])
@@ -77,3 +78,24 @@ def test_concurrent_edit_refused(tmp_path):
         publish_client(plan)
     assert json.loads(path.read_text()) == {"user_edit": True}
     assert not receipt.exists()
+
+
+@pytest.mark.parametrize("target", ["codex", "claude", "antigravity"])
+def test_native_registry_key_preserved_through_client_switch(tmp_path, target):
+    manifest = yaml.safe_load((ROOT / "apm.yml").read_text())
+    personal = resolve_profile(manifest, "personal")
+    work = resolve_profile(manifest, "work")
+    full = {"atlassian-mcp-server": {"url": "https://example.invalid/mcp"},
+            "codegraph": {"command": "fixture"}}
+    expected = frozenset({"com.atlassian/atlassian-mcp-server", "codegraph"})
+    path = tmp_path / ("config.toml" if target == "codex" else "native.json")
+    receipt = tmp_path / "receipt.json"
+    for profile, active in ((personal, {"codegraph"}), (work, set(full)), (personal, {"codegraph"})):
+        selected = project_mcp(full, profile, expected, native_disabled=False, target=target)
+        publish_client(plan_client(target, path, None, receipt, full, selected))
+        if target == "codex":
+            rows = tomllib.loads(path.read_text())["mcp_servers"]
+        else:
+            rows = json.loads(path.read_text())["mcpServers"]
+        assert set(rows) == active
+        assert "com.atlassian/atlassian-mcp-server" not in rows

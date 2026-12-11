@@ -120,10 +120,13 @@ def test_plan_no_deployment(tmp_path, monkeypatch):
     assert os.environ["DOTFILES_AI_PROFILE"] == "work"
 
 
-def test_isolated_frozen_host_replay(tmp_path, monkeypatch, manifest, lock):
+@pytest.mark.parametrize("registry_native", [False, True])
+def test_isolated_frozen_host_replay(tmp_path, monkeypatch, manifest, lock, registry_native):
     # Exercise the real stage builder with a fixture APM executable; no network.
     inventory = lock_inventory(lock, manifest)["opencode"]
     rows = {key: {"type": "local", "command": ["fixture"]} for key in inventory}
+    if registry_native:
+        rows["atlassian-mcp-server"] = rows.pop("com.atlassian/atlassian-mcp-server")
     data = json.dumps({"mcp": {"servers": rows}})
     fake = tmp_path / "apm"
     fake.write_text(
