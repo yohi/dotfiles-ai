@@ -240,17 +240,20 @@ class LauncherFlowTests(unittest.TestCase):
             else patch.object(oc2.sys, 'stdin', FakeInput(stdin_tty))
         )
         with patch.dict(oc2.os.environ), tty_context:
-            for name in ('OC_CF_ACCOUNT_ID', 'OC_CF_GATEWAY_ID', 'OC_CF_API_TOKEN'):
-                oc2.os.environ.pop(name, None)
-            oc2.os.environ.update(env)
-            with patch.object(oc2, 'Runner', return_value=self.fake), \
-                    patch.object(oc2.shutil, 'which', return_value='/fake/sbx'), \
-                    contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                try:
-                    status = oc2.main(args)
-                except SystemExit as exc:
-                    status = 0 if exc.code is None else int(exc.code)
-                return status, output.getvalue()
+            home = self.root / 'home'
+            home.mkdir(exist_ok=True)
+            with patch.object(oc2.pathlib.Path, 'home', return_value=home):
+                for name in ('OC_CF_ACCOUNT_ID', 'OC_CF_GATEWAY_ID', 'OC_CF_API_TOKEN'):
+                    oc2.os.environ.pop(name, None)
+                oc2.os.environ.update(env)
+                with patch.object(oc2, 'Runner', return_value=self.fake), \
+                        patch.object(oc2.shutil, 'which', return_value='/fake/sbx'), \
+                        contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    try:
+                        status = oc2.main(args)
+                    except SystemExit as exc:
+                        status = 0 if exc.code is None else int(exc.code)
+                    return status, output.getvalue()
 
     def _write_cloudflare_apm(self) -> None:
         (self.repo / 'apm.yml').write_text(

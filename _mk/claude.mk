@@ -203,7 +203,8 @@ run-claude: ## Claude Code を起動
 # エイリアス
 # ========================================
 
-.PHONY: install-claude-code install-opcode setup-claude uninstall-claude sync-claude sync-claude-apm-mcp
+.PHONY: install-claude-code install-opcode setup-claude uninstall-claude sync-claude \
+        sync-claude-apm-mcp sync-claude-apm-mcp-impl
 
 install-claude-code: install-packages-claude-code  ## Claude Codeをインストール(エイリアス)
 
@@ -224,7 +225,10 @@ sync-claude: ## apm.yml (SSOT) から Claude 用設定ファイルを生成す�
 	$(Q_ECHO) "✅ Claude 設定ファイルの生成が完了しました"
 
 sync-claude-apm-mcp: ## apm.ymlをClaudeのユーザースコープMCP設定に適用
-	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py"
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --run -- \
+		$(MAKE) --no-print-directory sync-claude-apm-mcp-impl
+
+sync-claude-apm-mcp-impl:
 	@if [ -L "$(CLAUDE_APM_CONFIG_PATH)" ]; then \
 		echo "❌ Claude user config is a symlink; refusing APM atomic write: $(CLAUDE_APM_CONFIG_PATH)" >&2; \
 		exit 1; \

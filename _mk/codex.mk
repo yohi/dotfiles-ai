@@ -13,7 +13,9 @@ CODEX_GLOBAL_CONFIG ?= $(CODEX_DOT_DIR)/config.toml
 CODEX_SEED_CONFIG ?= $(CODEX_REPO_DIR)/config.toml
 APM_COMMAND ?= apm
 
-.PHONY: setup-codex sync-codex sync-codex-apm-seed sync-codex-apm-mcp uninstall-codex check-codex install-packages-codex
+.PHONY: setup-codex sync-codex sync-codex-apm-seed sync-codex-apm-seed-impl \
+        sync-codex-impl sync-codex-apm-mcp sync-codex-apm-mcp-impl \
+        uninstall-codex check-codex install-packages-codex
 
 # Codex CLI のインストール
 install-packages-codex: ## Codex CLI のインストール / アップデート
@@ -73,6 +75,10 @@ setup-codex: ## ~/.codex を実体化し、APM生成設定をグローバルに�
 
 # 設定ファイルの同期（個別リンク作成）
 sync-codex: ## リポジトリ内の設定ファイルを ~/.codex へ個別にリンクする
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --link-run -- \
+		$(MAKE) --no-print-directory sync-codex-impl
+
+sync-codex-impl:
 	@echo "🔄 Codex 設定ファイルの同期中..."
 	@mkdir -p "$(CODEX_DOT_DIR)"
 	
@@ -136,7 +142,10 @@ sync-codex: ## リポジトリ内の設定ファイルを ~/.codex へ個別に�
 	@echo "✅ 同期が完了しました"
 
 sync-codex-apm-seed: ## APM install 前に既存Codex設定をプロジェクト出力へ引き継ぐ
-	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py"
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --run -- \
+		$(MAKE) --no-print-directory sync-codex-apm-seed-impl
+
+sync-codex-apm-seed-impl:
 	@mkdir -p "$(dir $(CODEX_APM_CONFIG))"
 	@if [ ! -f "$(CODEX_APM_CONFIG)" ]; then \
 		if [ -f "$(CODEX_GLOBAL_CONFIG)" ]; then \
@@ -149,7 +158,10 @@ sync-codex-apm-seed: ## APM install 前に既存Codex設定をプロジェクト
 # v3 (F-003): frozen 経路で Codex のみを再生成する。--target codex により
 # APM は廃止済みの root opencode.json を書き換えず、lockfile も更新しない。
 sync-codex-apm-mcp: ## APMからCodexプロジェクト設定を生成 (frozen: lockfile を書き換えない)
-	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py"
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --run -- \
+		$(MAKE) --no-print-directory sync-codex-apm-mcp-impl
+
+sync-codex-apm-mcp-impl:
 	@$(MAKE) --no-print-directory sync-codex-apm-seed
 	@if [ -f ".env" ]; then \
 		set -a; . ./.env; set +a; \

@@ -359,9 +359,12 @@ def main(argv: list[str] | None = None) -> int:
         print("CHECK_ONLY: Host V2 settings are compatible; no changes made")
         return 0
     with apply_lock(home):
-        from path_safety import read_runtime_profile
+        sys.path.insert(0, str(REPO / "_scripts"))
+        from profile_legacy_guard import require_legacy_allowed
 
-        if read_runtime_profile(home) is not None or "DOTFILES_AI_PROFILE" in os.environ:
+        try:
+            require_legacy_allowed(REPO, home)
+        except (RuntimeError, OSError, ValueError):
             stop("legacy model-only apply is unavailable for a runtime profile")
         validate_host_paths(home)
         expected = expected_config()

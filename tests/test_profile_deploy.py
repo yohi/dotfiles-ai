@@ -304,6 +304,46 @@ def test_proc_visibility_required(tmp_path):
         path_safety._require_no_private_processes(tmp_path, tmp_path / "missing-proc")
 
 
+@pytest.mark.parametrize("argv,comm,exe,blocked", [
+    ([b"/home/user/.local/bin/sbx", b"exec", b"-it", b"oc2-v2"], b"sbx", "/usr/bin/sbx", True),
+    ([b"/usr/bin/sbx", b"version"], b"sbx", "/usr/bin/sbx", False),
+    ([b"/usr/bin/other", b"exec"], b"other", "/usr/bin/other", False),
+])
+def test_profile_quiescence_rejects_active_sandbox_exec(
+    tmp_path, monkeypatch, argv, comm, exe, blocked,
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    proc = tmp_path / "proc"
+    pid = proc / str(os.getpid() + 1000000)
+    pid.mkdir(parents=True)
+    (pid / "cmdline").write_bytes(b"\0".join(argv) + b"\0")
+    (pid / "comm").write_bytes(comm + b"\n")
+    (pid / "exe").symlink_to(exe)
+    monkeypatch.setattr(path_safety, "_process_args", lambda _path: argv)
+    monkeypatch.setattr(path_safety, "_process_executable", lambda _path: exe)
+    monkeypatch.setattr(path_safety, "_owned_process", lambda _path: True)
+    monkeypatch.setattr(path_safety, "_require_process_quiescent", lambda *_args: None)
+    if blocked:
+        with pytest.raises(path_safety.ProfileQuiescenceError, match="Sandbox"):
+            path_safety._require_no_private_processes(home, proc)
+    else:
+        path_safety._require_no_private_processes(home, proc)
+
+
+def test_profile_quiescence_rejects_unreadable_sandbox_process_evidence(
+    tmp_path, monkeypatch,
+):
+    pid = tmp_path / "1234567"
+    pid.mkdir()
+    (pid / "comm").write_bytes(b"sbx\n")
+    monkeypatch.setattr(path_safety, "_owned_process", lambda _path: True)
+    monkeypatch.setattr(path_safety, "_process_args", lambda _path: None)
+    monkeypatch.setattr(path_safety, "_process_executable", lambda _path: None)
+    with pytest.raises(path_safety.ProfileQuiescenceError, match="Sandbox"):
+        path_safety._require_sandbox_exec_quiescent(pid)
+
+
 @pytest.mark.parametrize("hostname,port", [
     ("example.invalid", 49376), ("127.0.0.2", 49376),
     ("127.0.0.1", 0), ("::1", 65536),

@@ -8,6 +8,7 @@ not requested. Existing unrelated sandboxes are never modified.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 import getpass
 import hashlib
@@ -49,6 +50,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / 'host/opencode2'))
+sys.path.insert(0, str(REPO_ROOT / '_scripts'))
+from path_safety import read_runtime_profile, require_runtime_profile  # noqa: E402
+from v3_apply_lock import shared_apply_lock  # noqa: E402
+
 VERSION = '2.2.5'
 ROOT = '/home/agent/workspace/oc2'
 SHELL_WORKLOAD: Final[str] = 'docker.io/docker/sbx-kit-shell:1.0.0'
@@ -2418,7 +2424,18 @@ def _session_action(args: argparse.Namespace, workspace: pathlib.Path,
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+@contextmanager
+def managed_sandbox_session(home: pathlib.Path):
+    """Exclude profile applies from managed Sandbox preparation and sessions."""
+    with shared_apply_lock(home):
+        require_runtime_profile(home)
+        receipt = read_runtime_profile(home)
+        if receipt is not None and receipt['profile'] != 'personal':
+            raise RuntimeError('the managed Sandbox requires an active Personal profile')
+        yield
+
+
+def _main(argv: list[str] | None = None) -> int:
     effective_argv = argv if argv is not None else sys.argv[1:]
     if any(argument == '--slice-b' or argument.startswith('--slice-b=')
            for argument in effective_argv):
@@ -2476,23 +2493,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--host-broker-cleanup-only', action='store_true',
                    help='cleanup Task-owned Host Broker resources from the systemd ExecStopPost')
     args = p.parse_args(effective_argv)
-    # Work does not authorize the existing Personal Sandbox provider set.
-    # Cleanup remains available after an interrupted profile transition.
-    if not args.host_broker_cleanup_only:
-        receipt = pathlib.Path.home() / ".config/opencode-v2/.runtime-profile.json"
-        if os.environ.get("DOTFILES_AI_PROFILE") == "work":
-            print("OC2_STOP: WORK_PROFILE_SANDBOX_UNAVAILABLE", file=sys.stderr)
-            return 1
-        if receipt.exists() or receipt.is_symlink():
-            try:
-                if receipt.is_symlink() or receipt.stat().st_size > 4096:
-                    raise ValueError("unsafe profile receipt")
-                profile = json.loads(receipt.read_text(encoding="utf-8"))
-                if profile.get("profile") != "personal" or profile.get("status") != "active":
-                    raise ValueError("Sandbox unavailable")
-            except (OSError, ValueError, AttributeError):
-                print("OC2_STOP: RUNTIME_PROFILE_SANDBOX_UNAVAILABLE", file=sys.stderr)
-                return 1
     oc2_workspace = importlib.import_module('oc2_workspace')
 
     try:
@@ -2881,6 +2881,28 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except (Stop, OSError, ValueError, subprocess.TimeoutExpired,
             oc2_workspace.WorkspaceError, oc2_host_broker.HostBrokerError) as exc:
+        print('OC2_STOP: ' + str(exc), file=sys.stderr)
+        return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    effective_argv = argv if argv is not None else sys.argv[1:]
+    if (
+        '--host-broker-cleanup-only' in effective_argv
+        or any(argument == '--slice-b' or argument.startswith('--slice-b=')
+               for argument in effective_argv)
+        or any(argument in {'--help', '-h', '--version'} for argument in effective_argv)
+    ):
+        return _main(effective_argv)
+
+    home = pathlib.Path.home()
+    try:
+        if '--dry-run' in effective_argv:
+            require_runtime_profile(home)
+            return _main(effective_argv)
+        with managed_sandbox_session(home):
+            return _main(effective_argv)
+    except (OSError, RuntimeError, ValueError) as exc:
         print('OC2_STOP: ' + str(exc), file=sys.stderr)
         return 1
 

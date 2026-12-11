@@ -481,6 +481,41 @@ def _require_process_quiescent(path: Path, prefix: str) -> None:
         )
 
 
+def _require_sandbox_exec_quiescent(path: Path) -> None:
+    """Reject a surviving local ``sbx exec`` relay after its launcher exits."""
+    if not _owned_process(path):
+        return
+    args = _process_args(path)
+    if args is not None:
+        for index, value in enumerate(args[:-1]):
+            if (value.rsplit(b"/", 1)[-1].lower() in {b"sbx", b"sbx.exe"}
+                    and args[index + 1] == b"exec"):
+                raise ProfileQuiescenceError(
+                    f"exit the managed Sandbox session before profile deployment "
+                    f"(PID {path.name})"
+                )
+        return
+
+    executable = _process_executable(path)
+    executable_name = (
+        os.fsencode(executable).rsplit(b"/", 1)[-1].lower()
+        if executable is not None else b""
+    )
+    try:
+        with (path / "comm").open("rb") as stream:
+            process_name = stream.read(256).strip().lower()
+    except (FileNotFoundError, ProcessLookupError):
+        if not path.exists():
+            return
+        process_name = b""
+    except PermissionError:
+        process_name = b""
+    if executable_name in {b"sbx", b"sbx.exe"} or process_name in {b"sbx", b"sbx.exe"}:
+        raise ProfileQuiescenceError(
+            f"cannot verify managed Sandbox session quiescence (PID {path.name})"
+        )
+
+
 def _require_no_private_processes(home: Path, proc: Path = Path("/proc")) -> None:
     # Pre-existing CLI processes may predate the launcher lock.
     prefix = str(home / f".local/opt/opencode-v2-{VERSION}") + "/"
@@ -489,6 +524,7 @@ def _require_no_private_processes(home: Path, proc: Path = Path("/proc")) -> Non
     for path in proc.iterdir():
         if path.name.isdecimal() and int(path.name) != os.getpid():
             _require_process_quiescent(path, prefix)
+            _require_sandbox_exec_quiescent(path)
 
 
 def require_profile_quiescence(home: Path) -> None:

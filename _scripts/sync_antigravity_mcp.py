@@ -204,14 +204,7 @@ def _deploy(repo: Path, source: Path) -> None:
             temporary.unlink()
 
 
-def main() -> int:
-    from profile_legacy_guard import require_legacy_allowed
-
-    repo = _repo()
-    try:
-        require_legacy_allowed(repo, Path.home())
-    except (RuntimeError, OSError, ValueError) as exc:
-        stop(str(exc))
+def _sync_locked(repo: Path) -> int:
     apm = _apm()
     # A-1: the pin check runs before any staging so a wrong-version APM can
     # neither replay nor deploy.
@@ -221,8 +214,10 @@ def main() -> int:
     try:
         command = [*apm, "install", "--frozen", "--only", "mcp",
                    "--target", "antigravity", "--root", str(stage)]
+        lock_fd = int(os.environ["DOTFILES_V3_LOCK_FD"])
         result = subprocess.run(command, cwd=stage, text=True,
-                                capture_output=True, check=False)
+                                capture_output=True, check=False,
+                                pass_fds=(lock_fd,))
         if result.stdout:
             sys.stdout.write(result.stdout)
         # APM 0.40 may omit environment-dependent servers on success.
@@ -257,6 +252,21 @@ def main() -> int:
         print(f"SYNCED: Antigravity MCP config regenerated ({servers} servers) "
               "by the frozen stage replay; apm.lock.yaml unchanged", flush=True)
     return 0
+
+
+def main() -> int:
+    from profile_legacy_guard import legacy_writer_lock
+
+    repo = _repo()
+    guarded = legacy_writer_lock(repo, Path.home())
+    try:
+        guarded.__enter__()
+    except (RuntimeError, OSError, ValueError) as exc:
+        stop(str(exc))
+    try:
+        return _sync_locked(repo)
+    finally:
+        guarded.__exit__(None, None, None)
 
 
 if __name__ == "__main__":
