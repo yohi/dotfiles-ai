@@ -58,6 +58,13 @@ DOTFILES_AI_PROFILE=work .venv/bin/python -B _scripts/profile_stage.py \
   --target opencode --stage /path/to/isolated/stage
 ```
 
+For a fresh isolated Host replay using the existing stage builder and pinned APM,
+run `DOTFILES_AI_PROFILE=work make profile-stage`. This runs APM install/compile
+in a disposable directory, checks the lock and candidate, and never calls the
+live writer. APM may download dependencies or update its own caches; no credential
+values are printed and no provider inference is invoked. Export any required
+registry environment variables before running; the script does not source `.env`.
+
 The equivalent target choices for staged native artifacts are `codex` and
 `antigravity`. The command requires an exact lock match and expected MCP
 inventory. It does not itself run APM or prove replay provenance. Claude

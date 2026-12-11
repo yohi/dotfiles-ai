@@ -651,7 +651,7 @@ def render_profile_host_config(manifest: dict, profile_name: str) -> dict:
 
     base = render_opencode_config(manifest, "host")
     native_ids = frozenset(manifest["x-opencode"]["host"]["native_providers"])
-    candidates = {}
+    candidates: dict[str, dict[str, Any]] = {}
     for name in ("personal", "work"):
         candidate = project_host_models(base, resolve_profile(manifest, name), native_ids)
         validate_config(candidate)

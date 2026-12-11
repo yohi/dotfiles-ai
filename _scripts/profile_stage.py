@@ -12,7 +12,10 @@ import os
 import re
 import runpy
 import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -133,7 +136,10 @@ def candidate_servers(
             raise ProfileError("invalid OpenCode MCP transport")
         if target != "opencode" and "enabled" in row and row["enabled"] is not True:
             raise ProfileError("target candidate has an inactive or invalid enabled flag")
-    return project_mcp(rows, profile, inventory, native_disabled=target == "opencode")
+    projected: dict[str, dict[str, Any]] = project_mcp(
+        rows, profile, inventory, native_disabled=target == "opencode",
+    )
+    return projected
 
 
 def run(root: Path, stage: Path | None, target: str | None) -> dict[str, Any]:
@@ -183,16 +189,54 @@ def run(root: Path, stage: Path | None, target: str | None) -> dict[str, Any]:
     return report
 
 
+def replay_host() -> dict[str, Any]:
+    """Run the existing Host stage builder in a disposable directory only."""
+    planned = run(ROOT, None, None)
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    apm = contract["_load_sync_apm"]()
+    command = shutil.which(os.environ.get("HOST_V2_APM_BIN", "apm"))
+    if command is None or apm.apm_version(command) != apm.expected_apm_version():
+        raise ProfileError("the pinned APM executable is required")
+    _, manifest_text, _ = apm.prepare_apm_manifest()
+    with tempfile.TemporaryDirectory(prefix="dotfiles-ai-profile-stage-") as directory:
+        stage = Path(directory)
+        apm.stage_apm_source(stage, manifest_text)
+        (stage / ".opencode").mkdir()
+        (stage / apm.OPENCODE_JSON_FILE).write_text(
+            '{"mcp":{"servers":{}}}\n', encoding="utf-8",
+        )
+        for args in (
+            ["install", "--frozen", "--root", str(stage), "--target", "opencode"],
+            ["compile", "--root", str(stage), "--target", "opencode"],
+        ):
+            result = subprocess.run(
+                [command, *args], cwd=stage, capture_output=True, check=False,
+            )
+            if result.returncode:
+                raise ProfileError(f"isolated APM {args[0]} failed")
+        apm.normalize_host_v2_stage(stage)
+        checked = run(ROOT, stage, "opencode")
+        if any(checked[key] != planned[key] for key in planned
+               if key != "status"):
+            raise ProfileError("profile or locked inventory changed during replay")
+        checked["status"] = "FROZEN_HOST_CANDIDATE_CHECKED"
+        checked["apm_replay"] = True
+        return checked
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--replay-host", action="store_true", help="run an isolated frozen Host stage")
     parser.add_argument("--stage", type=Path, help="existing isolated APM candidate root")
     parser.add_argument("--target", choices=tuple(TARGETS))
     args = parser.parse_args()
     if (args.stage is None) != (args.target is None):
         parser.error("--stage and --target must be used together")
+    if args.replay_host and args.stage is not None:
+        parser.error("--replay-host cannot be combined with --stage")
     try:
-        report = run(ROOT, args.stage, args.target)
-    except (RuntimeError, ValueError, OSError, yaml.YAMLError, KeyError, TypeError):
+        report = replay_host() if args.replay_host else run(ROOT, args.stage, args.target)
+    except Exception:  # CLI boundary: never emit raw parser/credential-bearing errors.
         # A parser or renderer error may include configuration values.
         print("PROFILE_STOP: invalid profile, inventory or candidate; no files changed", file=sys.stderr)
         return 1

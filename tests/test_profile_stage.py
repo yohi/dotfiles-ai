@@ -14,7 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "_scripts"))
 from profile_resolver import ProfileError, resolve_profile  # noqa: E402
-from profile_stage import candidate_servers, lock_inventory, read_profile_value, run  # noqa: E402
+from profile_stage import candidate_servers, lock_inventory, read_profile_value, replay_host, run  # noqa: E402
 
 
 @pytest.fixture
@@ -118,3 +118,37 @@ def test_plan_no_deployment(tmp_path, monkeypatch):
     assert len(report["targets"]["antigravity"]["enabled"]) == 6
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
     assert os.environ["DOTFILES_AI_PROFILE"] == "work"
+
+
+def test_isolated_frozen_host_replay(tmp_path, monkeypatch, manifest, lock):
+    # Exercise the real stage builder with a fixture APM executable; no network.
+    inventory = lock_inventory(lock, manifest)["opencode"]
+    rows = {key: {"type": "local", "command": ["fixture"]} for key in inventory}
+    data = json.dumps({"mcp": {"servers": rows}})
+    fake = tmp_path / "apm"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, sys\n"
+        "if sys.argv[1] == '--version':\n"
+        "    print('APM CLI version 0.40.0')\n"
+        "elif sys.argv[1] == 'install':\n"
+        "    assert '--frozen' in sys.argv\n"
+        f"    pathlib.Path('opencode.json').write_text({data!r})\n"
+        "elif sys.argv[1] == 'compile':\n"
+        "    pass\n"
+        "else:\n"
+        "    raise SystemExit(2)\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o700)
+    monkeypatch.setenv("HOST_V2_APM_BIN", str(fake))
+    monkeypatch.setenv("DOTFILES_AI_PROFILE", "work")
+    before = (ROOT / "apm.lock.yaml").read_bytes()
+    # Redirect only the .env read so a developer's personal profile declaration
+    # cannot affect this fixture. No live client configuration is accessed.
+    monkeypatch.setattr("profile_stage.read_profile_value", lambda root: None)
+    report = replay_host()
+    assert report["status"] == "FROZEN_HOST_CANDIDATE_CHECKED"
+    assert report["candidate_active_count"] == 8
+    assert report["deployed"] is False
+    assert (ROOT / "apm.lock.yaml").read_bytes() == before
