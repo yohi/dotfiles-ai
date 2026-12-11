@@ -85,7 +85,7 @@ jobs:
         PYTHONPATH: .
         CI_PYTEST_SHARD: ${{ matrix.lane }}
         CI_PYTEST_SHARDS: '5'
-      run: uv run --locked python _scripts/ci_pytest_shard.py
+      run: uv run --locked --no-build python _scripts/ci_pytest_shard.py
 
   test:
     # Preserve the existing branch-protection check name. A failure, skip,

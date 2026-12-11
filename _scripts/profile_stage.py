@@ -38,13 +38,25 @@ MAX_LOCK = 16 * 1024 * 1024
 MAX_CONFIG = 2 * 1024 * 1024
 
 
+def _validate_candidate_paths(root: Path, relative: Path) -> None:
+    if (root.anchor != "/" or ".." in root.parts or relative.is_absolute()
+            or not relative.parts or ".." in relative.parts):
+        raise ProfileError("unsafe candidate root or path")
+
+
 def _open_candidate_parent(root: Path, relative: Path) -> int:
-    """Walk from the filesystem root with directory descriptors, never links."""
+    """Validate at the descriptor boundary and open only single directory names."""
+    # The explicit candidate root is caller-selected, but no input may escape
+    # it through a relative path, or redirect the walk through a symlink.
+    _validate_candidate_paths(root, relative)
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open("/", flags)
     try:
         for component in (*root.parts[1:], *relative.parts[:-1]):
-            child = os.open(component, flags, dir_fd=fd)
+            name = os.path.basename(component)
+            if (name != component or name in {"", ".", ".."} or "\x00" in name):
+                raise ProfileError("unsafe candidate directory component")
+            child = os.open(name, flags, dir_fd=fd)
             os.close(fd)
             fd = child
     except BaseException:
@@ -55,13 +67,16 @@ def _open_candidate_parent(root: Path, relative: Path) -> int:
 
 def read_regular(root: Path, relative: Path, limit: int) -> bytes:
     """Descriptor-relative, bounded regular-file read without symlink races."""
-    if (not root.is_absolute() or ".." in root.parts or relative.is_absolute()
-            or not relative.parts or ".." in relative.parts or limit < 0):
-        raise ProfileError("unsafe candidate root or path")
+    _validate_candidate_paths(root, relative)
+    if limit < 0:
+        raise ProfileError("unsafe candidate size limit")
+    name = os.path.basename(relative.name)
+    if name != relative.name or name in {"", ".", ".."} or "\x00" in name:
+        raise ProfileError("unsafe candidate file name")
     try:
         parent = _open_candidate_parent(root, relative)
         try:
-            fd = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                          dir_fd=parent)
             with os.fdopen(fd, "rb") as stream:
                 info = os.fstat(stream.fileno())

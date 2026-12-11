@@ -342,6 +342,19 @@ def _shared_codex_candidate(source: Path, expected: frozenset[str]) -> dict[str,
     return _read_native_candidate(source, source / CODEX_CONFIG, "codex", expected)
 
 
+def _root_mcp_rows(declarations: list) -> dict:
+    """Normalize declaration identities without changing their authored values."""
+    rows = {}
+    for item in declarations:
+        row = {"name": item} if isinstance(item, str) else item
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            raise ProfileError("invalid root MCP declaration")
+        if row["name"] in rows:
+            raise ProfileError("duplicate root MCP declaration")
+        rows[row["name"]] = row
+    return rows
+
+
 def _claude_scope_manifest(
     source: Path, lock_bytes: bytes, expected: frozenset[str],
 ) -> tuple[dict, dict]:
@@ -358,14 +371,7 @@ def _claude_scope_manifest(
     configs = common.get("mcp_configs")
     if not isinstance(declarations, list) or not isinstance(configs, dict):
         raise ProfileError("invalid Claude MCP declaration catalog")
-    rows = {}
-    for item in declarations:
-        row = {"name": item} if isinstance(item, str) else item
-        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
-            raise ProfileError("invalid root MCP declaration")
-        if row["name"] in rows:
-            raise ProfileError("duplicate root MCP declaration")
-        rows[row["name"]] = row
+    rows = _root_mcp_rows(declarations)
     if set(rows) != expected or _hash(rows) != _hash(configs):
         raise ProfileError("Claude MCP declarations differ from verified project lock")
     scoped = {

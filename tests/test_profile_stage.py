@@ -14,7 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "_scripts"))
 from profile_resolver import ProfileError, resolve_profile  # noqa: E402
-from profile_stage import candidate_servers, lock_inventory, read_profile_value, read_regular, replay_host, run  # noqa: E402
+from profile_stage import _open_candidate_parent, candidate_servers, lock_inventory, read_profile_value, read_regular, replay_host, run  # noqa: E402
 
 
 @pytest.fixture
@@ -245,3 +245,36 @@ def test_read_regular_accepts_bounded_nested_file(tmp_path):
     (tmp_path / "nested").mkdir()
     (tmp_path / "nested/data").write_bytes(b"ok")
     assert read_regular(tmp_path, Path("nested/data"), 2) == b"ok"
+
+
+@pytest.mark.parametrize("kind", ["absolute", "relative-root", "root-parent", "relative-parent", "empty"])
+def test_candidate_parent_validates_at_descriptor_boundary(tmp_path, monkeypatch, kind):
+    root = tmp_path
+    relative = Path("nested/file")
+    if kind == "absolute":
+        relative = tmp_path / "file"
+    elif kind == "relative-root":
+        root = Path("stage")
+    elif kind == "root-parent":
+        root = tmp_path / ".."
+    elif kind == "relative-parent":
+        relative = Path("../file")
+    else:
+        relative = Path(".")
+    def unexpected_open(*args, **kwargs):
+        pytest.fail("invalid candidate reached os.open")
+
+    monkeypatch.setattr(os, "open", unexpected_open)
+    with pytest.raises(ProfileError, match="unsafe candidate"):
+        _open_candidate_parent(root, relative)
+
+
+def test_candidate_root_rejects_symlink_ancestor(tmp_path):
+    real = tmp_path / "real"
+    (real / "nested").mkdir(parents=True)
+    (real / "nested/file").write_bytes(b"data")
+    alias = tmp_path / "alias"
+    alias.symlink_to(real, target_is_directory=True)
+    root = alias / "nested"
+    with pytest.raises(ProfileError):
+        read_regular(root, Path("file"), 4)

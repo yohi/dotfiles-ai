@@ -215,6 +215,35 @@ def validate_cli(home: Path) -> Path:
     return cli
 
 
+def _validate_service_registration(value: dict) -> None:
+    url = value.get("url")
+    if not isinstance(url, str):
+        fail("Host V2 service registration lacks a local URL")
+    parsed = urlsplit(url)
+    if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1")
+            or parsed.username is not None or parsed.password is not None
+            or parsed.port is None or parsed.path not in ("", "/")
+            or parsed.query or parsed.fragment):
+        fail("Host V2 service registration must use a loopback HTTP endpoint")
+
+
+def _validate_service_settings(value: dict) -> None:
+    if value.get("hostname", "127.0.0.1") not in ("127.0.0.1", "::1"):
+        fail("Host V2 shared service must bind to loopback")
+    if value.get("remote") not in (None, False):
+        fail("Host V2 remote service exposure is not authorized")
+    env = value.get("env", {})
+    if not isinstance(env, dict):
+        fail("Host V2 service environment must be an object")
+    for key in env:
+        if (key in {"HOME", "OPENCODE_DB", "OPENCODE_TEST_HOME",
+                    "OPENCODE_PASSWORD", "OPENCODE_CLI_CONFIG_CONTENT",
+                    "OPENCODE2_ALLOW_PROJECT_CONFIG"}
+                or key.startswith(("XDG_", "OPENCODE_CONFIG",
+                                   "OPENCODE_DISABLE_", "OPENCODE_SERVER_"))):
+            fail("Host V2 service environment would override launcher isolation")
+
+
 def _validate_service_object(path: Path, *, registration: bool) -> dict:
     """Read only owned, private native service metadata; never print its secrets."""
     if path.is_symlink() or not path.is_file():
@@ -227,30 +256,9 @@ def _validate_service_object(path: Path, *, registration: bool) -> dict:
     if not isinstance(value, dict):
         fail("Host V2 service metadata must be a JSON object")
     if registration:
-        url = value.get("url")
-        if not isinstance(url, str):
-            fail("Host V2 service registration lacks a local URL")
-        parsed = urlsplit(url)
-        if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1")
-                or parsed.username is not None or parsed.password is not None
-                or parsed.port is None or parsed.path not in ("", "/")
-                or parsed.query or parsed.fragment):
-            fail("Host V2 service registration must use a loopback HTTP endpoint")
+        _validate_service_registration(value)
     else:
-        if value.get("hostname", "127.0.0.1") not in ("127.0.0.1", "::1"):
-            fail("Host V2 shared service must bind to loopback")
-        if value.get("remote") not in (None, False):
-            fail("Host V2 remote service exposure is not authorized")
-        env = value.get("env", {})
-        if not isinstance(env, dict):
-            fail("Host V2 service environment must be an object")
-        for key in env:
-            if (key in {"HOME", "OPENCODE_DB", "OPENCODE_TEST_HOME",
-                        "OPENCODE_PASSWORD", "OPENCODE_CLI_CONFIG_CONTENT",
-                        "OPENCODE2_ALLOW_PROJECT_CONFIG"}
-                    or key.startswith(("XDG_", "OPENCODE_CONFIG",
-                                       "OPENCODE_DISABLE_", "OPENCODE_SERVER_"))):
-                fail("Host V2 service environment would override launcher isolation")
+        _validate_service_settings(value)
     return dict(value)
 
 
