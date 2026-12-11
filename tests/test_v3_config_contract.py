@@ -625,12 +625,32 @@ def test_frozen_stage_never_falls_back() -> None:
             f"uv sync must be locked: {invocation}")
 
 
-def test_apm_approval_not_bypassed() -> None:
-    text = _ci_text()
+def _assert_ci_failure_propagation(text: str) -> None:
     # Approval/security gates must surface as failures, never be swallowed.
     assert "continue-on-error" not in text, "steps may not hide failed approval gates"
     assert "|| true" not in text, "steps may not hide failed approval gates"
-    assert "always()" not in text, "APM steps may not run unconditionally after failure"
+    jobs = yaml.safe_load(text)["jobs"]
+    # Only the result-only aggregate may run after failure. Require its
+    # entire job contract, not merely its name or an allowlisted condition.
+    # In particular, no APM command, checkout, extra step or failure
+    # suppression can be inserted into this exception.
+    assert "validation" in jobs
+    assert jobs.get("test") == {
+        "name": "Integrity & Regression Checks",
+        "runs-on": "ubuntu-latest",
+        "needs": "validation",
+        "if": "always()",
+        "steps": [{
+            "name": "Require every validation lane to succeed",
+            "env": {"VALIDATION_RESULT": "${{ needs.validation.result }}"},
+            "run": 'test "$VALIDATION_RESULT" = success\n',
+        }],
+    }, "aggregate must report the actual validation result without running APM"
+    assert text.count("always()") == 1, "APM steps may not run unconditionally after failure"
+
+
+def test_apm_approval_not_bypassed() -> None:
+    _assert_ci_failure_propagation(_ci_text())
 
     invocations = [
         invocation
@@ -640,6 +660,29 @@ def test_apm_approval_not_bypassed() -> None:
     tokens = [token for invocation in invocations for token in invocation]
     for flag in _FORBIDDEN_FLAGS:
         assert flag not in tokens, f"{flag} bypasses APM approval/security gates"
+
+
+@pytest.mark.parametrize("fault", ["aggregate-command", "extra-step", "validation-condition",
+                                   "step-condition", "ignore-failure", "missing-dependency"])
+def test_ci_aggregate_cannot_bypass_approval(fault: str) -> None:
+    workflow = yaml.safe_load(_ci_text())
+    aggregate = workflow["jobs"]["test"]
+    validation = workflow["jobs"]["validation"]
+    if fault == "aggregate-command":
+        aggregate["steps"][0]["run"] = "apm install --frozen"
+    elif fault == "extra-step":
+        aggregate["steps"].append({"run": "echo additional-step"})
+    elif fault == "validation-condition":
+        validation["if"] = "always()"
+    elif fault == "step-condition":
+        validation["steps"][0]["if"] = "always()"
+    elif fault == "ignore-failure":
+        validation["continue-on-error"] = True
+    else:
+        del aggregate["needs"]
+    modified = yaml.safe_dump(workflow)
+    with pytest.raises(AssertionError):
+        _assert_ci_failure_propagation(modified)
 
 
 # ---------------------------------------------------------------------------
