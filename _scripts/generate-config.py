@@ -1013,17 +1013,18 @@ def _host_apply(args: argparse.Namespace) -> None:
     home = _resolve_home(args)
     from profile_deploy import prepare_host_projection, require_writer_profile
 
-    require_writer_profile(home, args.runtime_profile)
+    runtime_profile = getattr(args, "runtime_profile", None)
+    require_writer_profile(home, runtime_profile)
     state = _host_preflight(home, require_receipt_pair=False,
                             allow_missing_config=True)
     stage = args.stage
     staged_servers = _read_stage(stage)
     manifest = load_manifest(args.manifest)
-    if args.runtime_profile is None:
+    if runtime_profile is None:
         rendered = render_opencode_config(manifest, "host")
     else:
         rendered, staged_servers = prepare_host_projection(
-            args.manifest, stage, manifest, args.runtime_profile, staged_servers,
+            args.manifest, stage, manifest, runtime_profile, staged_servers,
             render_profile_host_config,
         )
     merged = merge_host_config(

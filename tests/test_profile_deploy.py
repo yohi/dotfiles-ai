@@ -1,8 +1,10 @@
 """Offline tests of profile publication guards and canonical Host projection."""
 from __future__ import annotations
 
+import errno
 import json
 import runpy
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "_scripts"))
 sys.path.insert(0, str(ROOT / "host/opencode2"))
+import path_safety  # noqa: E402
 from path_safety import (  # noqa: E402
     RUNTIME_PROFILE_RECEIPT, read_runtime_profile, require_runtime_profile, runtime_config_hashes,
 )
@@ -131,3 +134,115 @@ def test_canonical_writer_switches_profile_without_changing_raw_stage(tmp_path, 
             assert set(current["providers"]) == {"amazon-bedrock"}
         assert (stage / "opencode.json").read_text() == raw
         assert read_runtime_profile(home) == {"profile": name, "status": "pending"}
+
+
+def _service_registration(home):
+    path = home / path_safety.PRIVATE_STATE_DIR / "service-test.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"url": "http://127.0.0.1:49376", "password": "fixture-secret"}))
+    path.chmod(0o600)
+    launcher = home / ".local/bin/opencode"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\nexit 0\n")
+    launcher.chmod(0o700)
+    return path, launcher
+
+
+class _FixtureSocket:
+    def __init__(self, result):
+        self.result = result
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return None
+
+    def settimeout(self, _timeout):
+        pass
+
+    def connect_ex(self, endpoint):
+        assert endpoint == ("127.0.0.1", 49376)
+        return self.result
+
+
+@pytest.mark.parametrize("port_result", [errno.ECONNREFUSED, 0, errno.ETIMEDOUT])
+def test_retained_service_registration_requires_stopped_and_closed(tmp_path, monkeypatch, port_result):
+    path, launcher = _service_registration(tmp_path)
+    before = path.read_bytes()
+    checks = []
+
+    def native_status(command, **kwargs):
+        assert command == [str(launcher), "service", "status"]
+        assert kwargs["timeout"] == 10
+        assert kwargs["env"]["HOME"] == str(tmp_path)
+        assert kwargs["env"]["OPENCODE2_ALLOW_PROJECT_CONFIG"] == "0"
+        return subprocess.CompletedProcess(command, 0, b"stopped\n", b"")
+
+    monkeypatch.setattr(path_safety.subprocess, "run", native_status)
+    monkeypatch.setattr(path_safety.socket, "socket", lambda *_args: _FixtureSocket(port_result))
+    monkeypatch.setattr(path_safety, "_require_no_private_processes", lambda home: checks.append(home))
+    if port_result == errno.ECONNREFUSED:
+        path_safety.require_profile_quiescence(tmp_path)
+        assert checks == [tmp_path]
+    else:
+        with pytest.raises(path_safety.ProfileQuiescenceError, match="endpoint"):
+            path_safety.require_profile_quiescence(tmp_path)
+        assert checks == []
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("code,stdout,stderr", [
+    (0, b"http://127.0.0.1:49376\n", b""),
+    (1, b"stopped\n", b""),
+    (0, b"unknown\n", b""),
+    (0, b"stopped\n", b"fixture-secret"),
+])
+def test_uncertain_native_status_fails_closed(tmp_path, monkeypatch, code, stdout, stderr):
+    path, _ = _service_registration(tmp_path)
+    before = path.read_bytes()
+    monkeypatch.setattr(
+        path_safety.subprocess, "run",
+        lambda command, **_kwargs: subprocess.CompletedProcess(command, code, stdout, stderr),
+    )
+    with pytest.raises(path_safety.ProfileQuiescenceError) as err:
+        path_safety.require_profile_quiescence(tmp_path)
+    assert "fixture-secret" not in str(err.value)
+    assert path.read_bytes() == before
+
+
+def test_status_timeout_fails_closed(tmp_path, monkeypatch):
+    _service_registration(tmp_path)
+
+    def timeout(command, **_kwargs):
+        raise subprocess.TimeoutExpired(command, 10)
+
+    monkeypatch.setattr(path_safety.subprocess, "run", timeout)
+    with pytest.raises(path_safety.ProfileQuiescenceError, match="probe failed"):
+        path_safety.require_profile_quiescence(tmp_path)
+
+
+def test_stopped_service_still_checks_private_processes(tmp_path, monkeypatch):
+    _service_registration(tmp_path)
+    monkeypatch.setattr(path_safety, "_require_native_service_stopped", lambda home: None)
+    monkeypatch.setattr(path_safety, "_require_registration_endpoints_closed", lambda paths: None)
+
+    def running(_home):
+        raise path_safety.ProfileQuiescenceError("exit running private OpenCode sessions")
+
+    monkeypatch.setattr(path_safety, "_require_no_private_processes", running)
+    with pytest.raises(path_safety.ProfileQuiescenceError, match="exit running"):
+        path_safety.require_profile_quiescence(tmp_path)
+
+
+def test_profile_cli_reports_safe_quiescence_reason(monkeypatch, capsys):
+    import profile_deploy
+
+    monkeypatch.setattr(sys, "argv", ["profile_deploy.py"])
+
+    def blocked(_home):
+        raise path_safety.ProfileQuiescenceError("native service status is uncertain")
+
+    monkeypatch.setattr(profile_deploy, "apply_profile", blocked)
+    assert profile_deploy.main() == 1
+    assert "PROFILE_SYNC_STOP: native service status is uncertain" in capsys.readouterr().err

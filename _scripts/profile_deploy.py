@@ -27,6 +27,7 @@ if str(HOST) not in sys.path:
     sys.path.insert(0, str(HOST))
 from path_safety import (  # noqa: E402
     RUNTIME_PROFILE_RECEIPT,
+    ProfileQuiescenceError,
     check_chain,
     config_directory,
     read_runtime_profile,
@@ -193,7 +194,7 @@ def main() -> int:
             print("usage: profile_deploy.py [--mode]", file=sys.stderr)
             return 2
         report = apply_profile(Path.home())
-    except ProfileError as exc:
+    except (ProfileError, ProfileQuiescenceError) as exc:
         print(f"PROFILE_SYNC_STOP: {exc}", file=sys.stderr)
         return 1
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, yaml.YAMLError):

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
+import socket
 import stat
+import subprocess
 import sys
 from urllib.parse import urlsplit
 
@@ -326,18 +329,62 @@ def require_runtime_profile(home: Path) -> None:
             fail("runtime profile configuration changed; repeat explicit profile sync")
 
 
-def require_profile_quiescence(home: Path) -> None:
-    """Require an explicit service stop; do not stop or kill anything ourselves."""
-    validate_service_namespace(home)
-    state = check_chain(home, PRIVATE_STATE_DIR)
-    if state.exists() and any(state.glob("service*.json")):
-        fail("stop the native OpenCode service before profile deployment")
+class ProfileQuiescenceError(RuntimeError):
+    """Safe, actionable liveness diagnostic (never contains native output)."""
+
+
+def _require_native_service_stopped(home: Path) -> None:
+    """Ask the managed native CLI for status, not for a lifecycle change."""
+    launcher = check_chain(home, ".local/bin/opencode")
+    if not launcher.is_file() or not os.access(launcher, os.X_OK):
+        raise ProfileQuiescenceError("cannot verify native service status; guarded launcher unavailable")
+    try:
+        result = subprocess.run(
+            [str(launcher), "service", "status"], cwd=home,
+            env={**os.environ, "HOME": str(home), "OPENCODE2_ALLOW_PROJECT_CONFIG": "0"},
+            capture_output=True, check=False, timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ProfileQuiescenceError("cannot verify native service status; status probe failed") from exc
+    if result.returncode != 0:
+        raise ProfileQuiescenceError("cannot verify native service status; status probe returned an error")
+    if result.stdout.strip() != b"stopped" or result.stderr.strip():
+        raise ProfileQuiescenceError(
+            "native service is running or status is uncertain; run 'opencode service stop' "
+            "and confirm 'opencode service status' reports stopped"
+        )
+
+
+def _require_registration_endpoints_closed(registrations: list[Path]) -> None:
+    """Independently verify all recorded loopback listeners are absent."""
+    for path in registrations:
+        try:
+            _validate_service_object(path, registration=True)
+            parsed = urlsplit(json.loads(path.read_text(encoding="utf-8"))["url"])
+            hostname, port = parsed.hostname, parsed.port
+            if hostname not in ("127.0.0.1", "::1") or port is None:
+                raise ValueError("invalid loopback endpoint")
+            family = socket.AF_INET6 if hostname == "::1" else socket.AF_INET
+            with socket.socket(family, socket.SOCK_STREAM) as sock:
+                sock.settimeout(1.0)
+                result = sock.connect_ex((hostname, port))
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+            raise ProfileQuiescenceError("cannot verify registered native service endpoint") from exc
+        if result == 0:
+            raise ProfileQuiescenceError(
+                "registered native service endpoint is still listening; stop the service before sync"
+            )
+        if result != errno.ECONNREFUSED:
+            raise ProfileQuiescenceError("cannot verify registered native service endpoint is stopped")
+
+
+def _require_no_private_processes(home: Path) -> None:
     # Pre-existing CLI processes may predate the launcher lock. Check the
     # private V2 prefix in same-user Linux process executable/argument paths.
     prefix = str(home / f".local/opt/opencode-v2-{VERSION}") + "/"
     proc = Path("/proc")
     if not proc.is_dir():
-        fail("runtime profile deployment requires Linux process visibility")
+        raise ProfileQuiescenceError("runtime profile deployment requires Linux process visibility")
     for path in proc.iterdir():
         if not path.name.isdecimal() or int(path.name) == os.getpid():
             continue
@@ -350,11 +397,29 @@ def require_profile_quiescence(home: Path) -> None:
         except (FileNotFoundError, ProcessLookupError):
             continue
         except PermissionError:
-            fail("cannot verify same-user OpenCode process quiescence")
+            raise ProfileQuiescenceError("cannot verify same-user OpenCode process quiescence")
         if executable.startswith(prefix) or any(
             arg.startswith(prefix.encode()) for arg in args
         ):
-            fail("exit running private OpenCode sessions before profile deployment")
+            raise ProfileQuiescenceError("exit running private OpenCode sessions before profile deployment")
+
+
+def require_profile_quiescence(home: Path) -> None:
+    """Allow retained registrations only with positive evidence of quiescence.
+
+    The existing apply lock excludes managed launches. Never remove a
+    registration, stop a service, or treat an uncertain probe as stopped.
+    """
+    try:
+        validate_service_namespace(home)
+        state = check_chain(home, PRIVATE_STATE_DIR)
+        registrations = sorted(state.glob("service*.json")) if state.exists() else []
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ProfileQuiescenceError("native service metadata is unsafe or unreadable") from exc
+    if registrations:
+        _require_native_service_stopped(home)
+        _require_registration_endpoints_closed(registrations)
+    _require_no_private_processes(home)
 
 
 def main(argv: list[str] | None = None) -> int:

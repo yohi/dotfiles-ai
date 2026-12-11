@@ -750,7 +750,10 @@ def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None
         shutil.rmtree(stage / ".git", ignore_errors=True)
         # Ownership merge, snapshot promotion, adapter swap and both receipts
         # belong to the single managed writer, not to this stage builder.
-        _run_managed_writer(stage, home, version, runtime_profile)
+        if runtime_profile is None:
+            _run_managed_writer(stage, home, version)
+        else:
+            _run_managed_writer(stage, home, version, runtime_profile)
         # Refresh only after the managed writer has validated and published
         # the stage. The prior snapshot/receipt identify stale owned skills;
         # unrelated runtime entries remain untouched.

@@ -38,7 +38,12 @@ For actual deployment, install the updated guarded launchers using
 `make update-opencode` (or `make setup` for a fresh installation), explicitly
 stop the native shared service and close all clients/standalone sessions.
 Select the profile and run `make sync`. Use the same command to switch
-profiles. No service is stopped automatically. Export required registry/MCP
+profiles. No service is stopped automatically. Retained native service registration
+files are not deleted: when present, sync requires the managed native
+`opencode service status` to report `stopped` successfully, all registered
+loopback endpoints to refuse connections, and no running private CLI
+processes. Unknown status or a listening endpoint stops sync with a
+specific diagnostic. Export required registry/MCP
 environment variables beforehand; the new profile path does not source shell
 text from .env.
 
