@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 import sys
 
 import pytest
@@ -105,7 +106,7 @@ def test_host_projection(manifest):
     work = resolve_profile(manifest, "work")
     native = frozenset({"claude-agent"})
     keys = (personal.providers | work.providers) - native
-    providers = {key: {} for key in keys}
+    providers: dict[str, Any] = {key: {} for key in keys}
     providers["amazon-bedrock"] = {
         "models": {model: {"modelID": model} for model in manifest["provider"]["amazon-bedrock"]["whitelist"]}
     }

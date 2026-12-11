@@ -59,6 +59,11 @@ sync-impl: sync-preflight
 	touch "$(REPO_ROOT)/.last_sync" && \
 	echo "✅ sync: SSOT からの同期が完了しました"
 
+# Read-only candidate command; never invokes an installer or a live writer.
+.PHONY: profile-plan
+profile-plan: ## [Runtime Profile] Personal / Work の実効候補を表示（配備なし）
+	@.venv/bin/python -B _scripts/profile_stage.py
+
 check-host-tui: ## [Host V2] Native TUI Plugin の固定版設定を確認する (offline)
 	@.venv/bin/python -B host/opencode2/sync_tui.py --check
 

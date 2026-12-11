@@ -1,7 +1,7 @@
 # Runtime profiles — Issue #204
 
-**Status: foundation only; not activated. Do not merge until the deployment and
-service transition paths are complete.**
+**Status: candidate rendering implemented; not activated. Do not merge until
+live deployment and service transition paths are complete.**
 
 The common manifest declares two endpoint/provider allowlists. The existing
 lock remains common. The resolver and projection helpers do not write files,
@@ -36,3 +36,35 @@ entitlement. Personal per-model exclusions are initially empty; dynamic
 catalog exclusions are not supported by the foundation. Provider rules are
 OpenCode-specific; other clients' model backends and remote portal ACLs are
 not controlled here.
+
+## Read-only candidate verification
+
+After the usual Python environment bootstrap, run:
+
+```sh
+DOTFILES_AI_PROFILE=personal make profile-plan
+DOTFILES_AI_PROFILE=work make profile-plan
+```
+
+The process value must agree with a literal local `.env` declaration if present.
+No command sources `.env` or starts a service. The command reports the actual
+canonical Host model/provider candidate, the locked per-target MCP inventory,
+and target exclusions, without printing connection or credential values.
+
+To check an already-generated isolated APM candidate against the same lock:
+
+```sh
+DOTFILES_AI_PROFILE=work .venv/bin/python -B _scripts/profile_stage.py \
+  --target opencode --stage /path/to/isolated/stage
+```
+
+The equivalent target choices for staged native artifacts are `codex` and
+`antigravity`. The command requires an exact lock match and expected MCP
+inventory. It does not itself run APM or prove replay provenance. Claude
+user-scope output has not yet been integrated or verified. Individual model
+filtering currently affects only static rendered catalogs, not a proven
+runtime model-denial policy.
+
+**Do not use the existing make sync to activate these profiles yet.** The
+live writer, client ownership, service transition and startup guards remain
+unintegrated; a normal sync would still apply the legacy selection.

@@ -640,6 +640,27 @@ def render_opencode_config(manifest: dict, target: str) -> dict:
     return rendered
 
 
+def render_profile_host_config(manifest: dict, profile_name: str) -> dict:
+    """Render a profile candidate through the canonical Host renderer.
+
+    This is deliberately a pure candidate function, not a live apply path.
+    Validate the entire base catalog before narrowing, and validate both
+    profile selections against that same catalog.
+    """
+    from profile_resolver import project_host_models, resolve_profile
+
+    base = render_opencode_config(manifest, "host")
+    native_ids = frozenset(manifest["x-opencode"]["host"]["native_providers"])
+    candidates = {}
+    for name in ("personal", "work"):
+        candidate = project_host_models(base, resolve_profile(manifest, name), native_ids)
+        validate_config(candidate)
+        candidates[name] = candidate
+    # Resolve the requested name explicitly, rather than falling back.
+    resolve_profile(manifest, profile_name)
+    return candidates[profile_name]
+
+
 def merge_host_config(
     current: dict, rendered: dict, staged_servers: dict,
     prior_model: dict | None, prior_apm: dict | None,
