@@ -236,14 +236,7 @@ def _render_apm_manifest(manifest: dict) -> str:
     )
 
 
-def prepare_apm_manifest(*, complete_locked_sources: bool = False) -> tuple[dict, str, list[HostPlugin]]:
-    """Project only APM-owned fields out of the anchor-bearing source SSOT."""
-    parsed = _load_apm_source()
-    host_plugins = project_host_plugins(parsed)
-    dependencies = parsed["dependencies"]
-    packages, servers = dependencies.get("apm"), dependencies.get("mcp")
-    if not isinstance(packages, list) or not isinstance(servers, list):
-        stop("APM SSOT must contain dependencies.apm and dependencies.mcp lists")
+def _validate_apm_manifest_metadata(parsed: dict) -> tuple[list, dict | None]:
     targets = parsed.get("targets")
     if (not isinstance(targets, list)
             or not all(isinstance(target, str) and target for target in targets)
@@ -252,12 +245,24 @@ def prepare_apm_manifest(*, complete_locked_sources: bool = False) -> tuple[dict
     executables = parsed.get("executables")
     if executables is not None and not isinstance(executables, dict):
         stop("APM SSOT executables policy must be a mapping")
+    if not isinstance(parsed.get("name"), str) or not parsed["name"]:
+        stop("APM SSOT name is missing")
+    return targets, executables
+
+
+def prepare_apm_manifest(*, complete_locked_sources: bool = False) -> tuple[dict, str, list[HostPlugin]]:
+    """Project only APM-owned fields out of the anchor-bearing source SSOT."""
+    parsed = _load_apm_source()
+    host_plugins = project_host_plugins(parsed)
+    dependencies = parsed["dependencies"]
+    packages, servers = dependencies.get("apm"), dependencies.get("mcp")
+    if not isinstance(packages, list) or not isinstance(servers, list):
+        stop("APM SSOT must contain dependencies.apm and dependencies.mcp lists")
+    targets, executables = _validate_apm_manifest_metadata(parsed)
     if not packages and not servers:
         stop("APM SSOT has no dependencies to synchronize")
     if any(not isinstance(item, (str, dict)) for item in [*packages, *servers]):
         stop("APM SSOT dependencies contain an unsupported entry")
-    if not isinstance(parsed.get("name"), str) or not parsed["name"]:
-        stop("APM SSOT name is missing")
     # Legacy Host-only staging retains its existing exclusion. Profile
     # staging also feeds APM's strict MCP-only preflight, which inspects
     # every locked package source, including those without MCPs. The

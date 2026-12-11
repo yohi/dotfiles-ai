@@ -29,6 +29,11 @@ from profile_stage import MAX_LOCK, lock_inventory, read_regular
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_CLIENT = 16 * 1024 * 1024
+APM_MANIFEST = "apm.yml"
+APM_LOCK = "apm.lock.yaml"
+CONFIG_GENERATOR = "_scripts/generate-config.py"
+CODEX_CONFIG = ".codex/config.toml"
+CLAUDE_CONFIG = ".claude.json"
 CLIENT_KEYS = {"codex": "mcp_servers", "claude": "mcpServers", "antigravity": "mcpServers"}
 
 
@@ -204,27 +209,30 @@ def publish_client(plan: ClientPlan) -> None:
     _atomic(plan.receipt, _serialize("claude", {**journal, "status": "active"}))
 
 
+def _copy_instructions(source: Path, destination: Path) -> None:
+    instructions = source / ".apm/instructions"
+    if not instructions.exists() and not instructions.is_symlink():
+        return
+    if instructions.is_symlink() or not instructions.is_dir():
+        raise ProfileError("unsafe staged instruction directory")
+    target = destination / ".apm/instructions"
+    target.mkdir(parents=True, exist_ok=True)
+    entries = list(instructions.iterdir())
+    if len(entries) > 64:
+        raise ProfileError("too many staged instruction files")
+    for item in entries:
+        if (item.is_symlink() or not item.is_file()
+                or not item.name.endswith(".instructions.md")
+                or item.stat().st_size > 256 * 1024):
+            raise ProfileError("unsafe staged instruction file")
+        shutil.copyfile(item, target / item.name)
+
+
 def _copy_stage(source: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
-    for filename in ("apm.yml", "apm.lock.yaml", ".gitignore"):
+    for filename in (APM_MANIFEST, APM_LOCK, ".gitignore"):
         shutil.copyfile(source / filename, destination / filename)
-    # Reproduce the approved root-local instruction input as well as the
-    # locked dependency cache. This is the same input copied by Host staging.
-    instructions = source / ".apm/instructions"
-    if instructions.exists() or instructions.is_symlink():
-        if instructions.is_symlink() or not instructions.is_dir():
-            raise ProfileError("unsafe staged instruction directory")
-        target = destination / ".apm/instructions"
-        target.mkdir(parents=True, exist_ok=True)
-        entries = list(instructions.iterdir())
-        if len(entries) > 64:
-            raise ProfileError("too many staged instruction files")
-        for item in entries:
-            if (item.is_symlink() or not item.is_file()
-                    or not item.name.endswith(".instructions.md")
-                    or item.stat().st_size > 256 * 1024):
-                raise ProfileError("unsafe staged instruction file")
-            shutil.copyfile(item, target / item.name)
+    _copy_instructions(source, destination)
     modules = source / "apm_modules"
     if modules.is_symlink() or not modules.is_dir():
         raise ProfileError("isolated client replay lacks Host APM modules")
@@ -293,10 +301,10 @@ def run_replay_step(
 
 def replay_project_stage(stage: Path, command: str, *, with_codex: bool, compile_host: bool) -> None:
     """One complete project replay for the two locked primitive targets."""
-    lock_bytes = read_regular(stage, Path("apm.lock.yaml"), MAX_LOCK)
+    lock_bytes = read_regular(stage, Path(APM_LOCK), MAX_LOCK)
     targets = "opencode,codex" if with_codex else "opencode"
     if with_codex:
-        native = stage / ".codex/config.toml"
+        native = stage / CODEX_CONFIG
         native.parent.mkdir(parents=True, exist_ok=True)
         native.write_text("[mcp_servers]\n", encoding="utf-8")
     run_replay_step(
@@ -308,7 +316,7 @@ def replay_project_stage(stage: Path, command: str, *, with_codex: bool, compile
             command, ["compile", "--root", str(stage), "--target", "opencode"],
             stage, "opencode: compile",
         )
-    if read_regular(stage, Path("apm.lock.yaml"), MAX_LOCK) != lock_bytes:
+    if read_regular(stage, Path(APM_LOCK), MAX_LOCK) != lock_bytes:
         raise ProfileError("shared project replay modified the common lock")
 
 
@@ -328,7 +336,7 @@ def _read_native_candidate(
 
 
 def _shared_codex_candidate(source: Path, expected: frozenset[str]) -> dict[str, dict[str, Any]]:
-    return _read_native_candidate(source, source / ".codex/config.toml", "codex", expected)
+    return _read_native_candidate(source, source / CODEX_CONFIG, "codex", expected)
 
 
 def _replay_target(
@@ -359,7 +367,7 @@ def _replay_target(
             })
             cwd = user
             args = ["install", "--global", "--frozen", "--only", "mcp", "--target", "claude"]
-            native = user / ".claude.json"
+            native = user / CLAUDE_CONFIG
             metadata = apm_home
         else:
             metadata = root / "project"
@@ -374,21 +382,21 @@ def _replay_target(
             if target == "antigravity":
                 args.extend(["--only", "mcp"])
             args.extend(["--target", target, "--root", str(metadata)])
-            relative = ".codex/config.toml" if target == "codex" else ".agents/mcp_config.json"
+            relative = CODEX_CONFIG if target == "codex" else ".agents/mcp_config.json"
             native = metadata / relative
             native.parent.mkdir(parents=True, exist_ok=True)
             if target == "codex":
                 native.write_text("[mcp_servers]\n", encoding="utf-8")
         progress(f"{target}: stage", "PASS", time.monotonic() - copy_started)
         run_replay_step(command, args, cwd, f"{target}: install", env=env)
-        if read_regular(metadata, Path("apm.lock.yaml"), MAX_LOCK) != lock_bytes:
+        if read_regular(metadata, Path(APM_LOCK), MAX_LOCK) != lock_bytes:
             raise ProfileError(f"{target}: isolated replay modified the common lock")
         return _read_native_candidate(root, native, target, expected)
 
 
 def configured_targets(home: Path) -> list[str]:
     result = ["codex"]
-    if (home / ".claude").exists() or (home / ".claude.json").exists() or os.environ.get("CLAUDE_CONFIG_DIR"):
+    if (home / ".claude").exists() or (home / CLAUDE_CONFIG).exists() or os.environ.get("CLAUDE_CONFIG_DIR"):
         result.append("claude")
     if (home / ".gemini/antigravity-cli").exists():
         result.append("antigravity")
@@ -400,26 +408,26 @@ def _destinations(home: Path, target: str) -> tuple[Path, Path | None]:
         configured = os.environ.get("CODEX_HOME")
         if configured and Path(configured) != home / ".codex":
             raise ProfileError("noncanonical CODEX_HOME is not supported by managed profile sync")
-        return (_safe_path(ROOT, ".codex/config.toml"),
-                _safe_path(home, ".codex/config.toml", leaf_link=True))
+        return (_safe_path(ROOT, CODEX_CONFIG),
+                _safe_path(home, CODEX_CONFIG, leaf_link=True))
     if target == "antigravity":
         return (_safe_path(ROOT, ".agents/mcp_config.json"),
                 _safe_path(home, ".gemini/antigravity-cli/mcp_config.json", leaf_link=True))
     directory = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home)
     if not directory.is_absolute() or not directory.is_relative_to(home):
         raise ProfileError("Claude user config must be under the managed HOME")
-    return (_safe_path(home, str((directory / ".claude.json").relative_to(home))), None)
+    return (_safe_path(home, str((directory / CLAUDE_CONFIG).relative_to(home))), None)
 
 
 def prepare_clients(source: Path, home: Path, name: str, command: str) -> list[ClientPlan]:
     """Generate and validate every configured candidate before the first live write."""
     import runpy
 
-    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
-    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    contract = runpy.run_path(str(ROOT / CONFIG_GENERATOR))
+    manifest = contract["load_manifest"](ROOT / APM_MANIFEST)
     profile: RuntimeProfile = resolve_profile(manifest, name)
-    common = read_regular(ROOT, Path("apm.lock.yaml"), MAX_LOCK)
-    if read_regular(source, Path("apm.lock.yaml"), MAX_LOCK) != common:
+    common = read_regular(ROOT, Path(APM_LOCK), MAX_LOCK)
+    if read_regular(source, Path(APM_LOCK), MAX_LOCK) != common:
         raise ProfileError("Host stage lock differs from committed lock")
     lock = yaml.safe_load(common)
     inventories = lock_inventory(lock, manifest)
@@ -441,11 +449,11 @@ def replay_client_candidates(source: Path, name: str, command: str) -> dict[str,
     """Real all-target candidate smoke without any destination or live writes."""
     import runpy
 
-    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
-    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    contract = runpy.run_path(str(ROOT / CONFIG_GENERATOR))
+    manifest = contract["load_manifest"](ROOT / APM_MANIFEST)
     profile = resolve_profile(manifest, name)
-    common = read_regular(ROOT, Path("apm.lock.yaml"), MAX_LOCK)
-    if read_regular(source, Path("apm.lock.yaml"), MAX_LOCK) != common:
+    common = read_regular(ROOT, Path(APM_LOCK), MAX_LOCK)
+    if read_regular(source, Path(APM_LOCK), MAX_LOCK) != common:
         raise ProfileError("Host stage lock mismatch")
     inventories = lock_inventory(yaml.safe_load(common), manifest)
     inventories["claude"] = inventories["opencode"]
@@ -472,10 +480,10 @@ def replay_client_candidates(source: Path, name: str, command: str) -> dict[str,
 def verify_clients(home: Path, name: str) -> dict[str, int]:
     import runpy
 
-    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
-    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    contract = runpy.run_path(str(ROOT / CONFIG_GENERATOR))
+    manifest = contract["load_manifest"](ROOT / APM_MANIFEST)
     profile = resolve_profile(manifest, name)
-    inventories = lock_inventory(yaml.safe_load((ROOT / "apm.lock.yaml").read_bytes()), manifest)
+    inventories = lock_inventory(yaml.safe_load((ROOT / APM_LOCK).read_bytes()), manifest)
     inventories["claude"] = inventories["opencode"]
     counts = {}
     for target in configured_targets(home):

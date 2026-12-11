@@ -215,7 +215,7 @@ def validate_cli(home: Path) -> Path:
     return cli
 
 
-def _validate_service_object(path: Path, *, registration: bool) -> None:
+def _validate_service_object(path: Path, *, registration: bool) -> dict:
     """Read only owned, private native service metadata; never print its secrets."""
     if path.is_symlink() or not path.is_file():
         fail("Host V2 service metadata must be a regular file")
@@ -251,6 +251,7 @@ def _validate_service_object(path: Path, *, registration: bool) -> None:
                     or key.startswith(("XDG_", "OPENCODE_CONFIG",
                                        "OPENCODE_DISABLE_", "OPENCODE_SERVER_"))):
                 fail("Host V2 service environment would override launcher isolation")
+    return dict(value)
 
 
 def validate_service_namespace(home: Path) -> None:
@@ -355,19 +356,32 @@ def _require_native_service_stopped(home: Path) -> None:
         )
 
 
+def _probe_loopback(hostname: str | None, port: int) -> int:
+    """The network sink only receives literal loopback addresses, never file data."""
+    if not 1 <= port <= 65535:
+        raise ValueError("invalid loopback port")
+    if hostname == "127.0.0.1":
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1.0)
+            return sock.connect_ex(("127.0.0.1", port))
+    if hostname == "::1":
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1.0)
+            return sock.connect_ex(("::1", port))
+    raise ValueError("invalid loopback endpoint")
+
+
 def _require_registration_endpoints_closed(registrations: list[Path]) -> None:
     """Independently verify all recorded loopback listeners are absent."""
     for path in registrations:
         try:
-            _validate_service_object(path, registration=True)
-            parsed = urlsplit(json.loads(path.read_text(encoding="utf-8"))["url"])
-            hostname, port = parsed.hostname, parsed.port
-            if hostname not in ("127.0.0.1", "::1") or port is None:
-                raise ValueError("invalid loopback endpoint")
-            family = socket.AF_INET6 if hostname == "::1" else socket.AF_INET
-            with socket.socket(family, socket.SOCK_STREAM) as sock:
-                sock.settimeout(1.0)
-                result = sock.connect_ex((hostname, port))
+            # Use exactly the validated metadata, not a second file read.
+            value = _validate_service_object(path, registration=True)
+            parsed = urlsplit(value["url"])
+            port = parsed.port
+            if port is None or not 1 <= port <= 65535:
+                raise ValueError("invalid loopback port")
+            result = _probe_loopback(parsed.hostname, port)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             raise ProfileQuiescenceError("cannot verify registered native service endpoint") from exc
         if result == 0:
@@ -385,73 +399,76 @@ def _potential_opencode_name(value: bytes) -> bool:
             {b"bun", b"bun.exe", b"node", b"nodejs", b"deno"})
 
 
-def _require_process_quiescent(path: Path, prefix: str) -> None:
-    """Inspect independent evidence; inaccessible unrelated processes are not a veto.
-
-    This is a supplemental check for pre-guard processes, not proof of system-wide
-    process absence. The managed launch lock remains the primary exclusion.
-    """
-    pid = path.name
+def _owned_process(path: Path) -> bool:
     try:
-        if path.stat().st_uid != os.getuid():
-            return
+        return path.stat().st_uid == os.getuid()
     except (FileNotFoundError, ProcessLookupError):
-        return
+        return False
     except PermissionError as exc:
-        raise ProfileQuiescenceError(f"cannot verify process ownership (PID {pid})") from exc
+        raise ProfileQuiescenceError(
+            f"cannot verify process ownership (PID {path.name})"
+        ) from exc
 
-    args: list[bytes] | None = None
-    executable: str | None = None
+
+def _process_args(path: Path) -> list[bytes] | None:
     try:
         with (path / "cmdline").open("rb") as stream:
             raw = stream.read(1024 * 1024 + 1)
         if len(raw) <= 1024 * 1024:
-            args = raw.split(b"\0") if raw else []
+            return raw.split(b"\0") if raw else []
     except (FileNotFoundError, ProcessLookupError, PermissionError):
         pass
+    return None
 
-    # Check readable argv before attempting the more restricted exe link.
-    if args is not None and any(arg.startswith(os.fsencode(prefix)) for arg in args):
-        raise ProfileQuiescenceError(
-            f"exit running private OpenCode sessions before profile deployment (PID {pid})"
-        )
+
+def _process_executable(path: Path) -> str | None:
     try:
-        executable = os.readlink(path / "exe")
+        return os.readlink(path / "exe")
     except (FileNotFoundError, ProcessLookupError, PermissionError):
-        pass
-    if executable is not None and executable.startswith(prefix):
-        raise ProfileQuiescenceError(
-            f"exit running private OpenCode sessions before profile deployment (PID {pid})"
-        )
+        return None
 
+
+def _incomplete_process_candidate(
+    path: Path, args: list[bytes] | None, executable: str | None,
+) -> bool:
     if args is not None and executable is not None:
-        return
+        return False
     # A process that disappeared between reads no longer blocks deployment.
     try:
         with (path / "comm").open("rb") as stream:
             name = stream.read(256).strip()
     except (FileNotFoundError, ProcessLookupError):
         if not path.exists():
-            return
+            return False
         name = b""
     except PermissionError:
         name = b""
-
-    # If argv is readable, a generic interpreter is only suspicious when its
-    # executable is unavailable AND its own name identifies OpenCode, or its
-    # invocation directly names OpenCode. If argv is inaccessible, interpreters
-    # must also be treated as candidates; a readable unrelated browser is not.
     argv_name = args[0] if args else b""
     exe_name = os.fsencode(executable) if executable is not None else b""
     candidates = (name, argv_name, exe_name)
     named_opencode = any(
         value.rsplit(b"/", 1)[-1].lower().startswith(b"opencode") for value in candidates
     )
-    if named_opencode or (args is None and (
+    return named_opencode or (args is None and (
         not any(candidates) or any(_potential_opencode_name(value) for value in candidates)
-    )):
+    ))
+
+
+def _require_process_quiescent(path: Path, prefix: str) -> None:
+    """Supplement the managed launch lock with independent process evidence."""
+    if not _owned_process(path):
+        return
+    args = _process_args(path)
+    # Check readable argv before attempting the more restricted exe link.
+    running = f"exit running private OpenCode sessions before profile deployment (PID {path.name})"
+    if args is not None and any(arg.startswith(os.fsencode(prefix)) for arg in args):
+        raise ProfileQuiescenceError(running)
+    executable = _process_executable(path)
+    if executable is not None and executable.startswith(prefix):
+        raise ProfileQuiescenceError(running)
+    if _incomplete_process_candidate(path, args, executable):
         raise ProfileQuiescenceError(
-            f"cannot verify OpenCode-related process quiescence (PID {pid}); "
+            f"cannot verify OpenCode-related process quiescence (PID {path.name}); "
             "exit the session or inspect the process before retrying"
         )
 

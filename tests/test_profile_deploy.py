@@ -302,3 +302,31 @@ def test_disappeared_process_is_not_a_blocker(tmp_path):
 def test_proc_visibility_required(tmp_path):
     with pytest.raises(path_safety.ProfileQuiescenceError, match="Linux process visibility"):
         path_safety._require_no_private_processes(tmp_path, tmp_path / "missing-proc")
+
+
+@pytest.mark.parametrize("hostname,port", [
+    ("example.invalid", 49376), ("127.0.0.2", 49376),
+    ("127.0.0.1", 0), ("::1", 65536),
+])
+def test_loopback_probe_rejects_invalid_destination_before_socket(monkeypatch, hostname, port):
+    def unexpected(*args):
+        pytest.fail("invalid destination reached socket creation")
+
+    monkeypatch.setattr(path_safety.socket, "socket", unexpected)
+    with pytest.raises(ValueError):
+        path_safety._probe_loopback(hostname, port)
+
+
+def test_loopback_probe_ipv6_uses_literal_address(monkeypatch):
+    class FixtureSocket(_FixtureSocket):
+        def connect_ex(self, endpoint):
+            assert endpoint == ("::1", 49376)
+            return errno.ECONNREFUSED
+
+    def create(family, kind):
+        assert family == path_safety.socket.AF_INET6
+        assert kind == path_safety.socket.SOCK_STREAM
+        return FixtureSocket(errno.ECONNREFUSED)
+
+    monkeypatch.setattr(path_safety.socket, "socket", create)
+    assert path_safety._probe_loopback("::1", 49376) == errno.ECONNREFUSED

@@ -184,5 +184,6 @@ def test_native_registry_identity_rejects_incomplete_or_ambiguous(kind):
 
 def test_alias_collision_with_future_declaration_rejected():
     expected = frozenset({"atlassian-mcp-server", "com.atlassian/atlassian-mcp-server"})
+    keys = set(expected)
     with pytest.raises(ProfileError, match="inventory mismatch"):
-        native_mcp_identity(set(expected), expected, target="opencode")
+        native_mcp_identity(keys, expected, target="opencode")

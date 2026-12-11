@@ -42,7 +42,8 @@ def test_codex_canonical_link_and_roundtrip(tmp_path):
     full = {"one": {"command": "test", "args": ["a"]}}
     plan = plan_client("codex", path, link, receipt, full, full)
     publish_client(plan)
-    assert link.is_symlink() and link.resolve() == path
+    assert link.is_symlink()
+    assert link.resolve() == path
     assert tomllib.loads(path.read_text())["mcp_servers"] == full
     publish_client(plan_client("codex", path, link, receipt, full, {}))
     assert tomllib.loads(path.read_text())["mcp_servers"] == {}
@@ -160,11 +161,10 @@ def test_replay_failure_does_not_disclose_native_output(tmp_path, monkeypatch):
         )
 
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    lock_bytes = (source / "apm.lock.yaml").read_bytes()
+    expected = frozenset({"codegraph"})
     with pytest.raises(ProfileError, match="UNRECORDED_TARGET_OWNERSHIP") as err:
-        profile_clients._replay_target(
-            source, "codex", "fixture-apm", frozenset({"codegraph"}),
-            (source / "apm.lock.yaml").read_bytes(),
-        )
+        profile_clients._replay_target(source, "codex", "fixture-apm", expected, lock_bytes)
     assert "private-stdout-token" not in str(err.value)
     assert "private-stderr-token" not in str(err.value)
 

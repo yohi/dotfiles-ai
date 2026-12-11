@@ -13,6 +13,7 @@ import re
 import runpy
 import shlex
 import shutil
+import stat
 import sys
 import tempfile
 import tomllib
@@ -37,19 +38,40 @@ MAX_LOCK = 16 * 1024 * 1024
 MAX_CONFIG = 2 * 1024 * 1024
 
 
+def _open_candidate_parent(root: Path, relative: Path) -> int:
+    """Walk from the filesystem root with directory descriptors, never links."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open("/", flags)
+    try:
+        for component in (*root.parts[1:], *relative.parts[:-1]):
+            child = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def read_regular(root: Path, relative: Path, limit: int) -> bytes:
-    """Refuse symlink components and bound the file read."""
-    if not root.is_dir() or root.is_symlink() or relative.is_absolute() or ".." in relative.parts:
+    """Descriptor-relative, bounded regular-file read without symlink races."""
+    if (not root.is_absolute() or ".." in root.parts or relative.is_absolute()
+            or not relative.parts or ".." in relative.parts or limit < 0):
         raise ProfileError("unsafe candidate root or path")
-    path = root
-    for part in relative.parts:
-        path = path / part
-        if path.is_symlink():
-            raise ProfileError("candidate path contains a symlink")
-    if not path.is_file() or path.stat().st_size > limit:
-        raise ProfileError("candidate file absent or exceeds size limit")
-    with path.open("rb") as stream:
-        data = stream.read(limit + 1)
+    try:
+        parent = _open_candidate_parent(root, relative)
+        try:
+            fd = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         dir_fd=parent)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                    raise ProfileError("candidate file absent or exceeds size limit")
+                data = stream.read(limit + 1)
+        finally:
+            os.close(parent)
+    except OSError as exc:
+        raise ProfileError("candidate path is missing, unreadable or unsafe") from exc
     if len(data) > limit:
         raise ProfileError("candidate file exceeds size limit")
     return data

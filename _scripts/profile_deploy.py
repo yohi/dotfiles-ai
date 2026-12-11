@@ -23,6 +23,8 @@ from v3_apply_lock import apply_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "host/opencode2"
+PATH_HELPER = "path_safety.py"
+SYNC_PROGRESS_LABEL = "profile sync: shared project and configured clients"
 if str(HOST) not in sys.path:
     sys.path.insert(0, str(HOST))
 from path_safety import (  # noqa: E402
@@ -94,7 +96,7 @@ def _require_guarded_install(home: Path) -> None:
     """Do not publish a receipt that an old managed launcher would ignore."""
     for name, template in (
         ("opencode", "opencode2"), ("opencode2", "opencode2"),
-        ("path_safety.py", "path_safety.py"), ("opencode2-path-safety.py", "path_safety.py"),
+        (PATH_HELPER, PATH_HELPER), ("opencode2-path-safety.py", PATH_HELPER),
     ):
         installed = check_chain(home, f".local/bin/{name}")
         if (not installed.is_file()
@@ -148,7 +150,7 @@ def apply_profile(home: Path) -> dict[str, Any]:
         _require_user_overlay(home)
         descriptor = int(os.environ["DOTFILES_V3_LOCK_FD"])
         child_env = {**os.environ, "DOTFILES_AI_PROFILE": name}
-        progress("profile sync: shared project and configured clients", "START")
+        progress(SYNC_PROGRESS_LABEL, "START")
         result = subprocess.run(
             [sys.executable, "-B", str(HOST / "sync_apm.py"), "--apply",
              "--runtime-profile", name],
@@ -156,9 +158,9 @@ def apply_profile(home: Path) -> dict[str, Any]:
             capture_output=True, check=False,
         )
         if result.returncode != 0:
-            progress("profile sync: shared project and configured clients", "FAIL")
+            progress(SYNC_PROGRESS_LABEL, "FAIL")
             raise ProfileError("Host writer failed; runtime profile remains pending")
-        progress("profile sync: shared project and configured clients", "PASS")
+        progress(SYNC_PROGRESS_LABEL, "PASS")
         if run(ROOT, None, None) != planned:
             raise ProfileError("profile or lock changed; runtime profile remains pending")
         _make(home, "setup-skillport")

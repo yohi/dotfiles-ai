@@ -14,7 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "_scripts"))
 from profile_resolver import ProfileError, resolve_profile  # noqa: E402
-from profile_stage import candidate_servers, lock_inventory, read_profile_value, replay_host, run  # noqa: E402
+from profile_stage import candidate_servers, lock_inventory, read_profile_value, read_regular, replay_host, run  # noqa: E402
 
 
 @pytest.fixture
@@ -210,3 +210,38 @@ def test_profile_source_retains_all_locked_package_declarations(manifest, lock):
     assert complete["dependencies"]["mcp"] == manifest["dependencies"]["mcp"]
     legacy, _, _ = apm.prepare_apm_manifest()
     assert excluded not in legacy["dependencies"]["apm"]
+
+
+@pytest.mark.parametrize("kind", ["absolute", "parent", "leaf-link", "dir-link", "root-link", "fifo", "oversize"])
+def test_read_regular_rejects_unsafe_paths(tmp_path, kind):
+    root = tmp_path / "stage"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret").write_bytes(b"fixture-secret")
+    relative = Path("data")
+    if kind == "absolute":
+        relative = outside / "secret"
+    elif kind == "parent":
+        relative = Path("../outside/secret")
+    elif kind == "leaf-link":
+        (root / relative).symlink_to(outside / "secret")
+    elif kind == "dir-link":
+        (root / "link").symlink_to(outside, target_is_directory=True)
+        relative = Path("link/secret")
+    elif kind == "root-link":
+        alias = tmp_path / "alias"
+        alias.symlink_to(root, target_is_directory=True)
+        root = alias
+    elif kind == "fifo":
+        os.mkfifo(root / relative)
+    else:
+        (root / relative).write_bytes(b"too long")
+    with pytest.raises(ProfileError):
+        read_regular(root, relative, 4)
+
+
+def test_read_regular_accepts_bounded_nested_file(tmp_path):
+    (tmp_path / "nested").mkdir()
+    (tmp_path / "nested/data").write_bytes(b"ok")
+    assert read_regular(tmp_path, Path("nested/data"), 2) == b"ok"
