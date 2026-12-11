@@ -64,3 +64,11 @@ jobs:
     - name: Run All Tests
       run: |
         make test
+
+    - name: Verify runtime profile candidates with pinned APM
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GITHUB_APM_PAT: ${{ secrets.GITHUB_APM_PAT }}
+        DOTFILES_AI_PROFILE: work
+      run: |
+        make profile-client-stage

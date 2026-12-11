@@ -98,3 +98,36 @@ def test_host_writer_projection_preserves_stage(tmp_path, name, active):
             ROOT / "apm.yml", tmp_path, manifest, name, rows,
             contract["render_profile_host_config"],
         )
+
+
+def test_canonical_writer_switches_profile_without_changing_raw_stage(tmp_path, monkeypatch):
+    import argparse
+
+    home = tmp_path / "home"
+    home.mkdir()
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    lock_bytes = (ROOT / "apm.lock.yaml").read_bytes()
+    (stage / "apm.lock.yaml").write_bytes(lock_bytes)
+    inventory = lock_inventory(yaml.safe_load(lock_bytes), manifest)["opencode"]
+    rows = {key: {"type": "local", "command": ["fixture"]} for key in inventory}
+    raw = json.dumps({"mcp": {"servers": rows}})
+    (stage / "opencode.json").write_text(raw, encoding="utf-8")
+    monkeypatch.setattr("profile_deploy.read_profile_value", lambda root: None)
+    monkeypatch.setattr("profile_deploy.require_profile_quiescence", lambda root: None)
+    for name, count in (("personal", 6), ("work", 8), ("personal", 6)):
+        monkeypatch.setenv("DOTFILES_AI_PROFILE", name)
+        write_receipt(home, {"profile": name, "status": "pending"})
+        contract["_host_apply"](argparse.Namespace(
+            manifest=ROOT / "apm.yml", stage=stage, home=home,
+            runtime_profile=name, apm_version="0.40.0",
+        ))
+        current = json.loads((home / ".config/opencode-v2/opencode/opencode.json").read_text())
+        assert len([row for row in current["mcp"]["servers"].values()
+                    if not row.get("disabled", False)]) == count
+        if name == "work":
+            assert set(current["providers"]) == {"amazon-bedrock"}
+        assert (stage / "opencode.json").read_text() == raw
+        assert read_runtime_profile(home) == {"profile": name, "status": "pending"}

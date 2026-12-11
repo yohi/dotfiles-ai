@@ -167,6 +167,8 @@ def apply_profile(home: Path) -> dict[str, Any]:
         _make(home, "link-agent-commands", "AGENT_TARGETS=" + " ".join(["opencode", *targets]))
         _make(home, "sync-agents-rules")
         counts = verify_clients(home, name)
+        if run(ROOT, None, None) != planned:
+            raise ProfileError("profile or lock changed during final publication")
         _require_user_overlay(home)
         require_profile_quiescence(home)
         value = {"profile": name, "status": "active", **runtime_config_hashes(home)}
@@ -191,6 +193,9 @@ def main() -> int:
             print("usage: profile_deploy.py [--mode]", file=sys.stderr)
             return 2
         report = apply_profile(Path.home())
+    except ProfileError as exc:
+        print(f"PROFILE_SYNC_STOP: {exc}", file=sys.stderr)
+        return 1
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, yaml.YAMLError):
         print("PROFILE_SYNC_STOP: preflight or deployment failed; inspect the receipt "
               "and rerun explicit sync after resolving the cause", file=sys.stderr)

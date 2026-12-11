@@ -189,7 +189,7 @@ def run(root: Path, stage: Path | None, target: str | None) -> dict[str, Any]:
     return report
 
 
-def replay_host() -> dict[str, Any]:
+def replay_host(*, all_clients: bool = False) -> dict[str, Any]:
     """Run the existing Host stage builder in a disposable directory only."""
     planned = run(ROOT, None, None)
     contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
@@ -221,21 +221,32 @@ def replay_host() -> dict[str, Any]:
             raise ProfileError("profile or locked inventory changed during replay")
         checked["status"] = "FROZEN_HOST_CANDIDATE_CHECKED"
         checked["apm_replay"] = True
+        if all_clients:
+            from profile_clients import replay_client_candidates
+
+            checked["client_mcp_counts"] = replay_client_candidates(stage, planned["profile"], command)
+            checked["status"] = "FROZEN_ALL_CLIENT_CANDIDATES_CHECKED"
         return checked
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--replay-host", action="store_true", help="run an isolated frozen Host stage")
+    replay = parser.add_mutually_exclusive_group()
+    replay.add_argument("--replay-host", action="store_true", help="run an isolated frozen Host stage")
+    replay.add_argument("--replay-clients", action="store_true", help="run all isolated native MCP stages")
     parser.add_argument("--stage", type=Path, help="existing isolated APM candidate root")
     parser.add_argument("--target", choices=tuple(TARGETS))
     args = parser.parse_args()
     if (args.stage is None) != (args.target is None):
         parser.error("--stage and --target must be used together")
-    if args.replay_host and args.stage is not None:
-        parser.error("--replay-host cannot be combined with --stage")
+    if (args.replay_host or args.replay_clients) and args.stage is not None:
+        parser.error("replay cannot be combined with --stage")
     try:
-        report = replay_host() if args.replay_host else run(ROOT, args.stage, args.target)
+        report = (replay_host(all_clients=args.replay_clients)
+                  if args.replay_host or args.replay_clients else run(ROOT, args.stage, args.target))
+    except ProfileError as exc:
+        print(f"PROFILE_STOP: {exc}", file=sys.stderr)
+        return 1
     except Exception:  # CLI boundary: never emit raw parser/credential-bearing errors.
         # A parser or renderer error may include configuration values.
         print("PROFILE_STOP: invalid profile, inventory or candidate; no files changed", file=sys.stderr)

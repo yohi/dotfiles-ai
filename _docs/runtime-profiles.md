@@ -27,6 +27,8 @@ DOTFILES_AI_PROFILE=personal make profile-plan
 DOTFILES_AI_PROFILE=work make profile-stage
 ```
 
+Use `DOTFILES_AI_PROFILE=work make profile-client-stage` to exercise all native
+MCP candidate targets in isolation. The CI includes this real APM replay.
 These are read-only candidate commands (the latter runs isolated APM replay,
 which may download dependencies and update APM caches). No credentials or
 connection definitions are printed. Existing staged artifacts can be checked

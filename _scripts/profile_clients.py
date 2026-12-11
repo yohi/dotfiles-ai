@@ -45,7 +45,7 @@ class ClientPlan:
 
 def _hash(rows: dict) -> str:
     return hashlib.sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False,
-                                     default=str).encode()).hexdigest()
+                                     allow_nan=False).encode()).hexdigest()
 
 
 def _safe_path(root: Path, relative: str, *, leaf_link: bool = False) -> Path:
@@ -321,6 +321,26 @@ def prepare_clients(source: Path, home: Path, name: str, command: str) -> list[C
         receipt = _safe_path(home, f".config/opencode-v2/.runtime-profile-{target}.json")
         plans.append(plan_client(target, path, link, receipt, full, selected))
     return plans
+
+
+def replay_client_candidates(source: Path, name: str, command: str) -> dict[str, int]:
+    """Real all-target candidate smoke without any destination or live writes."""
+    import runpy
+
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    profile = resolve_profile(manifest, name)
+    common = read_regular(ROOT, Path("apm.lock.yaml"), MAX_LOCK)
+    if read_regular(source, Path("apm.lock.yaml"), MAX_LOCK) != common:
+        raise ProfileError("Host stage lock mismatch")
+    inventories = lock_inventory(yaml.safe_load(common), manifest)
+    inventories["claude"] = inventories["opencode"]
+    counts = {}
+    for target in CLIENT_KEYS:
+        rows = _replay_target(source, target, command, inventories[target], common)
+        selected = project_mcp(rows, profile, inventories[target], native_disabled=False)
+        counts[target] = len(selected)
+    return counts
 
 
 def verify_clients(home: Path, name: str) -> dict[str, int]:

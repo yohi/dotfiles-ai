@@ -275,9 +275,9 @@ class Fixture:
         if manifest.is_file():
             text = manifest.read_text(encoding="utf-8")
             if "\nx-runtime-profiles:\n" in text:
-                start = text.index("x-runtime-profiles:\n")
-                end = text.index("x-opencode:\n", start)
-                manifest.write_text(text[:start] + text[end:], encoding="utf-8")
+                profile_start = text.index("x-runtime-profiles:\n")
+                profile_end = text.index("x-opencode:\n", profile_start)
+                manifest.write_text(text[:profile_start] + text[profile_end:], encoding="utf-8")
         # The fake SkillPort stub below is the only doc generator available
         # offline, so make the fixture's committed catalog equal the
         # toolchain's deterministic regeneration output. Otherwise every sync

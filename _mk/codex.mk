@@ -136,6 +136,7 @@ sync-codex: ## リポジトリ内の設定ファイルを ~/.codex へ個別に�
 	@echo "✅ 同期が完了しました"
 
 sync-codex-apm-seed: ## APM install 前に既存Codex設定をプロジェクト出力へ引き継ぐ
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py"
 	@mkdir -p "$(dir $(CODEX_APM_CONFIG))"
 	@if [ ! -f "$(CODEX_APM_CONFIG)" ]; then \
 		if [ -f "$(CODEX_GLOBAL_CONFIG)" ]; then \

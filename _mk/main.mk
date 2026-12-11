@@ -49,17 +49,18 @@ sync: ## [同期] frozen lockfile リプレイと設定配備 (ツールの暗�
 	@$(call v3_locked,sync-impl)
 
 sync-impl: sync-preflight
-	@mode=$(.venv/bin/python -B _scripts/profile_deploy.py --mode) || exit 1; \
-	if [ "$mode" = profile ]; then \
+	@mode=$$(.venv/bin/python -B _scripts/profile_deploy.py --mode) || exit 1; \
+	if [ "$$mode" = profile ]; then \
 		.venv/bin/python -B _scripts/profile_deploy.py && \
 		touch "$(REPO_ROOT)/.last_sync" && \
 		echo "✅ sync: Runtime Profile の同期が完了しました"; \
-	elif [ "$mode" = legacy ]; then \
+	elif [ "$$mode" = legacy ]; then \
 		$(MAKE) --no-print-directory sync-legacy-impl; \
 	else exit 1; fi
 
 .PHONY: sync-legacy-impl
 sync-legacy-impl:
+	@test "$$(.venv/bin/python -B _scripts/profile_deploy.py --mode)" = legacy || { echo "Runtime Profile required" >&2; exit 1; }
 	@v3_profiles=$$(.venv/bin/python -B _scripts/sync_apm_all.py --print-profiles) || exit 1; \
 	eval "$$v3_profiles"; \
 	{ $(MAKE) --no-print-directory sync-apm-stage && \
@@ -71,12 +72,15 @@ sync-legacy-impl:
 	echo "✅ sync: SSOT からの同期が完了しました"
 
 # Read-only candidate command; never invokes an installer or a live writer.
-.PHONY: profile-plan profile-stage profile-sync
+.PHONY: profile-plan profile-stage profile-client-stage profile-sync
 profile-plan: ## [Runtime Profile] Personal / Work の実効候補を表示（配備なし）
 	@.venv/bin/python -B _scripts/profile_stage.py
 
 profile-stage: ## [Runtime Profile] 隔離 Host frozen replay と候補検証（配備なし）
 	@.venv/bin/python -B _scripts/profile_stage.py --replay-host
+
+profile-client-stage: ## [Runtime Profile] 全クライアントの隔離候補検証
+	@.venv/bin/python -B _scripts/profile_stage.py --replay-clients
 
 profile-sync: sync ## [Runtime Profile] canonical sync の別名
 
