@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -34,6 +35,8 @@ APM_LOCK = "apm.lock.yaml"
 CONFIG_GENERATOR = "_scripts/generate-config.py"
 CODEX_CONFIG = ".codex/config.toml"
 CLAUDE_CONFIG = ".claude.json"
+CLAUDE_TARGET = "claude"
+REGISTRY_DECLARATION = "com.atlassian/atlassian-mcp-server"
 CLIENT_KEYS = {"codex": "mcp_servers", "claude": "mcpServers", "antigravity": "mcpServers"}
 
 
@@ -339,56 +342,188 @@ def _shared_codex_candidate(source: Path, expected: frozenset[str]) -> dict[str,
     return _read_native_candidate(source, source / CODEX_CONFIG, "codex", expected)
 
 
+def _claude_scope_manifest(
+    source: Path, lock_bytes: bytes, expected: frozenset[str],
+) -> tuple[dict, dict]:
+    """Derive a root-only MCP manifest from the already frozen project catalog."""
+    if read_regular(source, Path(APM_LOCK), MAX_LOCK) != lock_bytes:
+        raise ProfileError("Claude source lock changed")
+    common = yaml.safe_load(lock_bytes)
+    manifest = yaml.safe_load(read_regular(source, Path(APM_MANIFEST), MAX_CLIENT))
+    if not isinstance(common, dict) or not isinstance(manifest, dict):
+        raise ProfileError("invalid Claude source catalog")
+    if common.get("mcp_config_provenance") or common.get("mcp_omissions"):
+        raise ProfileError("Claude scope requires root-only admitted MCP declarations")
+    declarations = manifest["dependencies"]["mcp"]
+    configs = common.get("mcp_configs")
+    if not isinstance(declarations, list) or not isinstance(configs, dict):
+        raise ProfileError("invalid Claude MCP declaration catalog")
+    rows = {}
+    for item in declarations:
+        row = {"name": item} if isinstance(item, str) else item
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            raise ProfileError("invalid root MCP declaration")
+        if row["name"] in rows:
+            raise ProfileError("duplicate root MCP declaration")
+        rows[row["name"]] = row
+    if set(rows) != expected or _hash(rows) != _hash(configs):
+        raise ProfileError("Claude MCP declarations differ from verified project lock")
+    scoped = {
+        "name": "dotfiles-ai-claude-profile",
+        "version": "1.0.0",
+        "targets": [CLAUDE_TARGET],
+        "dependencies": {"mcp": declarations},
+    }
+    if "executables" in manifest:
+        scoped["executables"] = manifest["executables"]
+    return scoped, common
+
+
+def _check_claude_claims(scoped: dict, expected: frozenset[str]) -> None:
+    """Require APM-generated ownership evidence for exactly the new user target."""
+    if scoped.get("mcp_target_servers") != {CLAUDE_TARGET: sorted(expected)}:
+        raise ProfileError("Claude scoped lock ownership differs from expected inventory")
+    rows = scoped.get("deployments")
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        raise ProfileError("Claude scoped lock lacks complete deployment evidence")
+    claims = set()
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("kind") != "uri"
+                or row.get("target") != "mcp" or row.get("runtime") != CLAUDE_TARGET
+                or row.get("scope") != "user" or row.get("owners") != ["."]
+                or row.get("active_owner") != "."
+                or not isinstance(row.get("value"), str)
+                or not isinstance(row.get("content_hash"), str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", row["content_hash"])):
+            raise ProfileError("invalid Claude scoped MCP ownership evidence")
+        claims.add(row["value"])
+    if claims != expected:
+        raise ProfileError("Claude scoped ownership claims differ from project inventory")
+
+
+def _validate_claude_scope_lock(data: bytes, common: dict, expected: frozenset[str]) -> None:
+    scoped = yaml.safe_load(data)
+    if not isinstance(scoped, dict):
+        raise ProfileError("invalid Claude scoped lock")
+    if (scoped.get("apm_version") != common.get("apm_version")
+            or scoped.get("dependencies") != []
+            or scoped.get("mcp_servers") != sorted(expected)
+            or scoped.get("mcp_config_provenance")
+            or scoped.get("mcp_omissions")
+            or scoped.get("manifest_targets") not in (None, [CLAUDE_TARGET])):
+        raise ProfileError("Claude scoped lock changed the approved dependency contract")
+    permitted = {
+        "lockfile_version", "apm_version", "generated_at", "manifest_targets",
+        "dependencies", "deployments", "mcp_servers", "mcp_configs",
+        "mcp_target_servers", "mcp_config_provenance", "mcp_omissions",
+    }
+    if set(scoped) - permitted:
+        raise ProfileError("Claude scoped lock contains unexpected state")
+    if not isinstance(scoped.get("mcp_configs"), dict):
+        raise ProfileError("Claude scoped lock lacks MCP declarations")
+    if _hash(scoped["mcp_configs"]) != _hash(common["mcp_configs"]):
+        raise ProfileError("Claude scoped lock changed the locked MCP declarations")
+    _check_claude_claims(scoped, expected)
+
+
+def _validate_claude_registry(
+    source: Path, rows: dict[str, dict[str, Any]], expected: frozenset[str], common: dict,
+) -> None:
+    """Registry payloads are not pinned by the declarative lock: bind the URL
+    to the same run's proven Codex native candidate, fail closed on new shapes.
+    """
+    registry = {
+        name for name, config in common["mcp_configs"].items()
+        if config.get("registry") is not False
+    }
+    if not registry:
+        return
+    if registry != {REGISTRY_DECLARATION}:
+        raise ProfileError("unsupported Claude registry declaration inventory")
+    codex = _shared_codex_candidate(source, expected)
+    claude_keys = native_mcp_identity(set(rows), expected, target=CLAUDE_TARGET)
+    codex_keys = native_mcp_identity(set(codex), expected, target="codex")
+    left = next(rows[key] for key, name in claude_keys.items() if name in registry)
+    right = next(codex[key] for key, name in codex_keys.items() if name in registry)
+    if (left.get("type") != "http" or not isinstance(left.get("url"), str)
+            or left["url"] != right.get("url")
+            or left.get("headers") or right.get("http_headers")
+            or right.get("env_http_headers") or right.get("bearer_token_env_var")
+            or left.get("command") or right.get("command")):
+        raise ProfileError("Claude registry render differs from verified project endpoint")
+
+
+def _replay_claude_scope(
+    source: Path, command: str, expected: frozenset[str], lock_bytes: bytes,
+) -> dict[str, dict[str, Any]]:
+    """Establish native user ownership through APM, then replay it frozen."""
+    scoped, common = _claude_scope_manifest(source, lock_bytes, expected)
+    with tempfile.TemporaryDirectory(prefix="profile-claude-") as directory:
+        root = Path(directory)
+        user = root / "home"
+        metadata = user / ".apm"
+        native = user / CLAUDE_CONFIG
+        env = {**os.environ,
+            "HOME": str(user), "APM_HOME": str(metadata), "CLAUDE_CONFIG_DIR": str(user),
+            "XDG_CONFIG_HOME": str(user / ".config"),
+            "XDG_DATA_HOME": str(user / ".local/share"),
+            "XDG_STATE_HOME": str(user / ".local/state"),
+            "XDG_CACHE_HOME": str(user / ".cache"),
+            "CODEX_HOME": str(user / ".codex"), "COPILOT_HOME": str(user / ".copilot"),
+        }
+        _atomic(metadata / APM_MANIFEST, yaml.safe_dump(scoped, sort_keys=False).encode())
+        args = ["--global", "--only", "mcp", "--target", CLAUDE_TARGET]
+        # No APM package dependencies or existing user ownership are copied.
+        # Only the verified root MCP declarations can generate a fresh lock.
+        run_replay_step(command, ["install", "--no-frozen", *args], user,
+                        "claude: scoped ownership", env=env)
+        derived = read_regular(metadata, Path(APM_LOCK), MAX_LOCK)
+        _validate_claude_scope_lock(derived, common, expected)
+        first = _read_native_candidate(root, native, CLAUDE_TARGET, expected)
+        _validate_claude_registry(source, first, expected, common)
+        # Replay from a clean native file with the APM-generated user lock.
+        # The discarded file is inside the disposable HOME, never the real HOME.
+        native.unlink()
+        run_replay_step(command, ["install", "--frozen", *args], user,
+                        "claude: frozen replay", env=env)
+        if read_regular(metadata, Path(APM_LOCK), MAX_LOCK) != derived:
+            raise ProfileError("Claude frozen replay modified its scoped lock")
+        result = _read_native_candidate(root, native, CLAUDE_TARGET, expected)
+        if _hash(result) != _hash(first):
+            raise ProfileError("Claude frozen replay changed the native MCP render")
+        _validate_claude_registry(source, result, expected, common)
+        if read_regular(source, Path(APM_LOCK), MAX_LOCK) != lock_bytes:
+            raise ProfileError("Claude replay modified the common project lock")
+        return result
+
+
 def _replay_target(
     source: Path, target: str, command: str, expected: frozenset[str],
     lock_bytes: bytes,
 ) -> dict[str, dict[str, Any]]:
+    if target == CLAUDE_TARGET:
+        return _replay_claude_scope(source, command, expected, lock_bytes)
+    if target not in {"codex", "antigravity"}:
+        raise ProfileError("unsupported project replay target")
     with tempfile.TemporaryDirectory(prefix=f"profile-{target}-") as directory:
         root = Path(directory)
-        env = os.environ.copy()
-        copy_started = time.monotonic()
+        started = time.monotonic()
         progress(f"{target}: stage", "START")
-        if target == "claude":
-            # APM_HOME is metadata only: also isolate HOME and native
-            # target roots so the user-scope command cannot write live config.
-            user = root / "home"
-            user.mkdir()
-            apm_home = user / ".apm"
-            _copy_stage(source, apm_home)
-            env.update({
-                "HOME": str(user), "APM_HOME": str(apm_home),
-                "CLAUDE_CONFIG_DIR": str(user),
-                "XDG_CONFIG_HOME": str(user / ".config"),
-                "XDG_DATA_HOME": str(user / ".local/share"),
-                "XDG_STATE_HOME": str(user / ".local/state"),
-                "XDG_CACHE_HOME": str(user / ".cache"),
-                "CODEX_HOME": str(user / ".codex"),
-                "COPILOT_HOME": str(user / ".copilot"),
-            })
-            cwd = user
-            args = ["install", "--global", "--frozen", "--only", "mcp", "--target", "claude"]
-            native = user / CLAUDE_CONFIG
-            metadata = apm_home
-        else:
-            metadata = root / "project"
-            _copy_stage(source, metadata)
-            subprocess.run(["git", "init", "-q"], cwd=metadata, check=True)
-            cwd = metadata
-            # Antigravity has recorded MCP ownership but no primitive
-            # deployment records in the committed project lock. A complete
-            # install was refused (UNRECORDED_DEPLOYMENT) in real CI;
-            # replay only MCP using the already-hydrated locked modules.
-            args = ["install", "--frozen"]
-            if target == "antigravity":
-                args.extend(["--only", "mcp"])
-            args.extend(["--target", target, "--root", str(metadata)])
-            relative = CODEX_CONFIG if target == "codex" else ".agents/mcp_config.json"
-            native = metadata / relative
-            native.parent.mkdir(parents=True, exist_ok=True)
-            if target == "codex":
-                native.write_text("[mcp_servers]\n", encoding="utf-8")
-        progress(f"{target}: stage", "PASS", time.monotonic() - copy_started)
-        run_replay_step(command, args, cwd, f"{target}: install", env=env)
+        metadata = root / "project"
+        _copy_stage(source, metadata)
+        subprocess.run(["git", "init", "-q"], cwd=metadata, check=True)
+        # Antigravity has recorded MCP ownership but no primitive deployment.
+        args = ["install", "--frozen"]
+        if target == "antigravity":
+            args.extend(["--only", "mcp"])
+        args.extend(["--target", target, "--root", str(metadata)])
+        relative = CODEX_CONFIG if target == "codex" else ".agents/mcp_config.json"
+        native = metadata / relative
+        native.parent.mkdir(parents=True, exist_ok=True)
+        if target == "codex":
+            native.write_text("[mcp_servers]\n", encoding="utf-8")
+        progress(f"{target}: stage", "PASS", time.monotonic() - started)
+        run_replay_step(command, args, metadata, f"{target}: install", env=os.environ.copy())
         if read_regular(metadata, Path(APM_LOCK), MAX_LOCK) != lock_bytes:
             raise ProfileError(f"{target}: isolated replay modified the common lock")
         return _read_native_candidate(root, native, target, expected)

@@ -69,6 +69,6 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GITHUB_APM_PAT: ${{ secrets.GITHUB_APM_PAT }}
-        DOTFILES_AI_PROFILE: work
       run: |
-        make profile-client-stage
+        time DOTFILES_AI_PROFILE=work make profile-client-stage
+        time DOTFILES_AI_PROFILE=personal make profile-client-stage

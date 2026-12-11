@@ -252,3 +252,115 @@ def test_specific_frozen_reason_precedes_generic_headline(detail, expected):
         (detail + " fixture-secret").encode(),
     )
     assert replay_failure_reason(result) == expected
+
+
+def _claude_lock_fixture(expected, configs):
+    return {
+        "lockfile_version": "1", "apm_version": "0.40.0", "dependencies": [],
+        "mcp_servers": sorted(expected), "mcp_configs": configs,
+        "mcp_target_servers": {"claude": sorted(expected)},
+        "deployments": [
+            {"kind": "uri", "target": "mcp", "runtime": "claude", "scope": "user",
+             "value": name, "owners": ["."], "active_owner": ".",
+             "content_hash": "sha256:" + "a" * 64}
+            for name in sorted(expected)
+        ],
+    }
+
+
+def test_claude_projection_preserves_real_root_catalog(tmp_path):
+    source = _fixture_source(tmp_path)
+    manifest = yaml.safe_load((ROOT / "apm.yml").read_text())
+    common = (ROOT / "apm.lock.yaml").read_bytes()
+    (source / "apm.yml").write_text(yaml.safe_dump(manifest))
+    (source / "apm.lock.yaml").write_bytes(common)
+    expected = frozenset(yaml.safe_load(common)["mcp_servers"])
+    scoped, lock = profile_clients._claude_scope_manifest(source, common, expected)
+    assert scoped["targets"] == ["claude"]
+    assert scoped["dependencies"] == {"mcp": manifest["dependencies"]["mcp"]}
+    assert scoped["executables"] == manifest["executables"]
+    assert lock["dependencies"]
+    assert (source / "apm.lock.yaml").read_bytes() == common
+
+
+@pytest.mark.parametrize("fault", [
+    "declaration", "dependency", "ownership", "scope", "hash", "provenance", "extra",
+])
+def test_claude_scoped_lock_rejects_drift(fault):
+    expected = frozenset({"fixture"})
+    configs = {"fixture": {"name": "fixture", "registry": False, "command": "fixture"}}
+    common = {"apm_version": "0.40.0", "mcp_configs": configs}
+    derived = _claude_lock_fixture(expected, {k: dict(v) for k, v in configs.items()})
+    if fault == "declaration":
+        derived["mcp_configs"]["fixture"]["command"] = "other"
+    elif fault == "dependency":
+        derived["dependencies"] = [{"repo_url": "fixture/other"}]
+    elif fault == "ownership":
+        derived["mcp_target_servers"] = {"codex": ["fixture"]}
+    elif fault == "scope":
+        derived["deployments"][0]["scope"] = "project"
+    elif fault == "hash":
+        derived["deployments"][0]["content_hash"] = None
+    elif fault == "provenance":
+        derived["mcp_config_provenance"] = {"fixture": "other"}
+    else:
+        derived["unexpected"] = True
+    encoded = yaml.safe_dump(derived).encode()
+    with pytest.raises(ProfileError):
+        profile_clients._validate_claude_scope_lock(encoded, common, expected)
+
+
+def test_claude_scoped_bootstrap_then_frozen_replay(tmp_path, monkeypatch):
+    source = _fixture_source(tmp_path)
+    expected = frozenset({"fixture"})
+    configs = {"fixture": {"name": "fixture", "registry": False, "transport": "stdio",
+                           "command": "fixture"}}
+    common = yaml.safe_dump({
+        "apm_version": "0.40.0", "mcp_configs": configs,
+        "mcp_servers": ["fixture"], "dependencies": [{"repo_url": "locked/package"}],
+    }).encode()
+    (source / "apm.yml").write_text(yaml.safe_dump({
+        "name": "fixture", "dependencies": {"mcp": list(configs.values())},
+    }))
+    (source / "apm.lock.yaml").write_bytes(common)
+    calls = []
+
+    def run(command, *, cwd, env, **kwargs):
+        mode = command[2]
+        calls.append((mode, cwd))
+        assert command[1:] == ["install", mode, "--global", "--only", "mcp", "--target", "claude"]
+        assert env["HOME"] == str(cwd)
+        metadata = Path(env["APM_HOME"])
+        assert metadata == cwd / ".apm"
+        assert not (metadata / "apm_modules").exists()
+        assert yaml.safe_load((metadata / "apm.yml").read_text())["dependencies"] == {
+            "mcp": list(configs.values()),
+        }
+        native = cwd / ".claude.json"
+        assert not native.exists()
+        if mode == "--no-frozen":
+            assert not (metadata / "apm.lock.yaml").exists()
+            (metadata / "apm.lock.yaml").write_text(yaml.safe_dump(_claude_lock_fixture(expected, configs)))
+        else:
+            assert mode == "--frozen"
+            assert (metadata / "apm.lock.yaml").is_file()
+        native.write_text('{"mcpServers":{"fixture":{"type":"stdio","command":"fixture"}}}')
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    rows = profile_clients._replay_target(source, "claude", "fixture-apm", expected, common)
+    assert rows == {"fixture": {"type": "stdio", "command": "fixture"}}
+    assert [mode for mode, _cwd in calls] == ["--no-frozen", "--frozen"]
+    assert all(not cwd.exists() for _, cwd in calls)
+    assert (source / "apm.lock.yaml").read_bytes() == common
+
+
+def test_claude_registry_rejects_different_endpoint(tmp_path, monkeypatch):
+    logical = profile_clients.REGISTRY_DECLARATION
+    expected = frozenset({logical})
+    common = {"mcp_configs": {logical: {"name": logical}}}
+    monkeypatch.setattr(profile_clients, "_shared_codex_candidate",
+                        lambda *_args: {"atlassian-mcp-server": {"url": "https://example.invalid/mcp"}})
+    rows = {"atlassian-mcp-server": {"type": "http", "url": "https://other.invalid/mcp"}}
+    with pytest.raises(ProfileError, match="registry render differs"):
+        profile_clients._validate_claude_registry(tmp_path, rows, expected, common)

@@ -6,8 +6,9 @@ yet verified. Do not merge solely on candidate-rendering evidence.**
 Choose exactly one local declaration in .env, or export
 `DOTFILES_AI_PROFILE=personal` / `DOTFILES_AI_PROFILE=work`.
 Conflicting, missing or invalid values stop the profile sync. The common
-manifest and lock remain the only dependency catalog. No profile rewrites
-the lockfile or generates a second lock.
+manifest and lock remain the only persistent dependency catalog. No profile
+rewrites the common lock. Claude alone uses a disposable, APM-generated
+user-scope MCP lock (Owner-approved); it is never committed or published.
 
 ## Selection
 
@@ -67,17 +68,23 @@ locked code-review command; the legacy path is unchanged.
 Codex reads the validated native TOML from that shared stage; there is no
 second Codex install or dependency-tree copy. The all-client MCP smoke omits
 the separate Host compile; actual deployment still compiles and checks the
-Host assets. Antigravity and Claude retain separate isolated MCP-only
-replays with the same staged dependency cache, approved root-local inputs
-and lock. The committed primitive records belong to OpenCode and Codex;
-real CI at 35cc7d4 rejected Antigravity's complete install as an unrecorded
-deployment. The narrower frozen replay still requires the complete locked
-Antigravity MCP inventory; success has not yet been established.
+Host assets. Antigravity uses an isolated MCP-only frozen replay of the same
+staged dependency cache and common lock (real CI at 4024bc9 passed).
+Claude uses a separate temporary HOME and APM_HOME. After the complete
+project frozen stage passes, it derives a root-only MCP manifest from
+the exact locked declarations; transitive MCP provenance or omissions
+are rejected. APM itself generates a new user-scope lock using an explicit
+non-frozen MCP-only install, with no APM package dependencies. The new
+lock must record the same MCP configs, exact Claude user ownership and
+native fingerprints; all other dependency/ownership state is rejected.
+A second, frozen install recreates the disposable native file with that
+lock unchanged and an identical native MCP table. The registry endpoint
+must agree with the same run's validated Codex native render; additional
+registry authentication shapes are refused. The temporary lock and HOME
+are discarded. No project target ownership is copied or fabricated, and
+the common lock and existing dependency pins remain unchanged.
 Fixed progress messages identify stage start/end and elapsed seconds without
-exposing raw APM logs. Claude user-scope replay additionally isolates HOME,
-APM_HOME and the native Claude target. No user-scope target ownership is
-fabricated in the project lock. Its absence can still block Claude even
-after the full dependency-source mismatch is corrected. The all-client smoke runs independent
+exposing raw APM logs. The all-client smoke runs independent
 candidates and reports passed counts and safe failure categories (never
 raw APM logs); any failure or inventory mismatch stops publication. APM 0.40.0 uses the short native key `atlassian-mcp-server`
 for the locked registry declaration `com.atlassian/atlassian-mcp-server`.
@@ -118,6 +125,6 @@ refuse an active/pending profile.
   the managed oc2 entry refuses Work and incomplete receipts except cleanup.
 - No credentials, sessions or service processes are deleted. Unknown
   configuration ownership stops rather than overwrites.
-- Real APM Claude user-scope frozen replay with the common project lock,
-  complete native runtime behavior, and the transition under real service
-  conditions require evidence before merge.
+- Real APM Claude user-scope bootstrap and frozen replay of its disposable
+  scoped lock, complete native runtime behavior, and the transition under
+  real service conditions require evidence before merge.
