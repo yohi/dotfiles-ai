@@ -28,13 +28,15 @@ def _signal_group(process_group: int, sig: signal.Signals) -> None:
         pass
 
 
-def _stop_group(process: subprocess.Popen, grace_seconds: float) -> tuple[str | bytes, str | bytes]:
+def _stop_group(
+    process: subprocess.Popen, grace_seconds: float, *, text: bool,
+) -> tuple[str | bytes, str | bytes]:
     _signal_group(process.pid, signal.SIGTERM)
     # Wait briefly for cooperative children, then kill the whole isolated group.
     time.sleep(grace_seconds)
     _signal_group(process.pid, signal.SIGKILL)
     stdout, stderr = process.communicate()
-    return stdout or ("" if process.text_mode else b""), stderr or ("" if process.text_mode else b"")
+    return stdout or ("" if text else b""), stderr or ("" if text else b"")
 
 
 def run_bounded(
@@ -64,10 +66,10 @@ def run_bounded(
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        stdout, stderr = _stop_group(process, grace_seconds=0.2)
+        stdout, stderr = _stop_group(process, grace_seconds=0.2, text=text)
         return ProcessResult(command, 124, stdout, stderr, timed_out=True)
     except BaseException:
-        _stop_group(process, grace_seconds=0.2)
+        _stop_group(process, grace_seconds=0.2, text=text)
         raise
     return ProcessResult(command, process.returncode, stdout or ("" if text else b""),
                          stderr or ("" if text else b""))
@@ -108,6 +110,7 @@ def run_bounded_streaming(
     def reader() -> None:
         try:
             stream = process.stderr
+            assert stream is not None  # Popen always uses stderr=PIPE here.
             for line in stream:
                 lines.put(("line", line.rstrip("\n")))
         finally:

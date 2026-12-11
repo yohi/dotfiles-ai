@@ -70,7 +70,7 @@ def test_bounded_process_preserves_nonzero_exit_code(tmp_path):
 
 
 def test_streaming_runner_forwards_lines_and_keeps_raw_stream(tmp_path):
-    lines = []
+    lines: list[str] = []
     script = (
         "import sys;"
         "print('PROFILE_PROGRESS: fixture: install START', file=sys.stderr);"
@@ -117,7 +117,7 @@ def test_streaming_runner_timeout_kills_descendants_before_returning(tmp_path):
         "    time.sleep(.01)\n"
         "time.sleep(10)\n"
     )
-    lines = []
+    lines: list[str] = []
 
     result = run_bounded_streaming(
         [sys.executable, "-c", parent],
