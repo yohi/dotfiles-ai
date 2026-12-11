@@ -125,8 +125,11 @@ def test_project_replay_hydrates_complete_frozen_stage(tmp_path, monkeypatch, ta
     def run(command, *, cwd, **kwargs):
         if command[0] == "git":
             return subprocess.CompletedProcess(command, 0)
-        assert command == ["fixture-apm", "install", "--frozen",
-                           "--target", target, "--root", str(cwd)]
+        expected_command = ["fixture-apm", "install", "--frozen"]
+        if target == "antigravity":
+            expected_command.extend(["--only", "mcp"])
+        expected_command.extend(["--target", target, "--root", str(cwd)])
+        assert command == expected_command
         assert (cwd / "apm.lock.yaml").read_bytes() == lock
         assert (cwd / ".apm/instructions/root.instructions.md").read_text() == "locked instruction\n"
         assert (cwd / "apm_modules").is_dir()

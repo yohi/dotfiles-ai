@@ -360,12 +360,14 @@ def _replay_target(
             _copy_stage(source, metadata)
             subprocess.run(["git", "init", "-q"], cwd=metadata, check=True)
             cwd = metadata
-            # The MCP-only path has stricter pre-hydration checks in APM
-            # 0.40.0 (allow_pending_mcp=False), unlike the proven Host
-            # pipeline. Replay the full locked install in this disposable
-            # project so source declarations can be hydrated and validated
-            # before native MCP rendering. No live adapter is published.
-            args = ["install", "--frozen", "--target", target, "--root", str(metadata)]
+            # Antigravity has recorded MCP ownership but no primitive
+            # deployment records in the committed project lock. A complete
+            # install was refused (UNRECORDED_DEPLOYMENT) in real CI;
+            # replay only MCP using the already-hydrated locked modules.
+            args = ["install", "--frozen"]
+            if target == "antigravity":
+                args.extend(["--only", "mcp"])
+            args.extend(["--target", target, "--root", str(metadata)])
             relative = ".codex/config.toml" if target == "codex" else ".agents/mcp_config.json"
             native = metadata / relative
             native.parent.mkdir(parents=True, exist_ok=True)

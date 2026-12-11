@@ -60,10 +60,12 @@ with `--target opencode,codex` for profile sync and the all-client smoke.
 Codex reads the validated native TOML from that shared stage; there is no
 second Codex install or dependency-tree copy. The all-client MCP smoke omits
 the separate Host compile; actual deployment still compiles and checks the
-Host assets. Antigravity and Claude retain separate isolated replays with
-the same staged dependency cache, approved root-local inputs and lock.
-The committed primitive records belong to OpenCode and Codex, so adding
-Antigravity to their full-install target list is not assumed safe.
+Host assets. Antigravity and Claude retain separate isolated MCP-only
+replays with the same staged dependency cache, approved root-local inputs
+and lock. The committed primitive records belong to OpenCode and Codex;
+real CI at 35cc7d4 rejected Antigravity's complete install as an unrecorded
+deployment. The narrower frozen replay still requires the complete locked
+Antigravity MCP inventory; success has not yet been established.
 Fixed progress messages identify stage start/end and elapsed seconds without
 exposing raw APM logs. Claude user-scope replay additionally isolates HOME,
 APM_HOME and the native Claude target. No user-scope target ownership is
