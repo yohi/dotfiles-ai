@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import errno
+import hashlib
 import json
 import os
 from pathlib import Path
+import socket
 import stat
+import subprocess
 import sys
 from urllib.parse import urlsplit
 
@@ -29,6 +33,8 @@ V1_ROOTS = (
 )
 PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
 CONFIG_ROOT_RECEIPT = ".config/opencode-v2/.dotfiles-config-root"
+RUNTIME_PROFILE_RECEIPT = ".config/opencode-v2/.runtime-profile.json"
+PROFILE_NAMES = frozenset({"personal", "work"})
 PRIVATE_DATA_DIR = ".local/share/opencode-v2/opencode"
 APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
 PRIVATE_CACHE_DIR = ".cache/opencode-v2/opencode"
@@ -209,7 +215,36 @@ def validate_cli(home: Path) -> Path:
     return cli
 
 
-def _validate_service_object(path: Path, *, registration: bool) -> None:
+def _validate_service_registration(value: dict) -> None:
+    url = value.get("url")
+    if not isinstance(url, str):
+        fail("Host V2 service registration lacks a local URL")
+    parsed = urlsplit(url)
+    if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1")
+            or parsed.username is not None or parsed.password is not None
+            or parsed.port is None or parsed.path not in ("", "/")
+            or parsed.query or parsed.fragment):
+        fail("Host V2 service registration must use a loopback HTTP endpoint")
+
+
+def _validate_service_settings(value: dict) -> None:
+    if value.get("hostname", "127.0.0.1") not in ("127.0.0.1", "::1"):
+        fail("Host V2 shared service must bind to loopback")
+    if value.get("remote") not in (None, False):
+        fail("Host V2 remote service exposure is not authorized")
+    env = value.get("env", {})
+    if not isinstance(env, dict):
+        fail("Host V2 service environment must be an object")
+    for key in env:
+        if (key in {"HOME", "OPENCODE_DB", "OPENCODE_TEST_HOME",
+                    "OPENCODE_PASSWORD", "OPENCODE_CLI_CONFIG_CONTENT",
+                    "OPENCODE2_ALLOW_PROJECT_CONFIG"}
+                or key.startswith(("XDG_", "OPENCODE_CONFIG",
+                                   "OPENCODE_DISABLE_", "OPENCODE_SERVER_"))):
+            fail("Host V2 service environment would override launcher isolation")
+
+
+def _validate_service_object(path: Path, *, registration: bool) -> dict:
     """Read only owned, private native service metadata; never print its secrets."""
     if path.is_symlink() or not path.is_file():
         fail("Host V2 service metadata must be a regular file")
@@ -221,30 +256,10 @@ def _validate_service_object(path: Path, *, registration: bool) -> None:
     if not isinstance(value, dict):
         fail("Host V2 service metadata must be a JSON object")
     if registration:
-        url = value.get("url")
-        if not isinstance(url, str):
-            fail("Host V2 service registration lacks a local URL")
-        parsed = urlsplit(url)
-        if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1")
-                or parsed.username is not None or parsed.password is not None
-                or parsed.port is None or parsed.path not in ("", "/")
-                or parsed.query or parsed.fragment):
-            fail("Host V2 service registration must use a loopback HTTP endpoint")
+        _validate_service_registration(value)
     else:
-        if value.get("hostname", "127.0.0.1") not in ("127.0.0.1", "::1"):
-            fail("Host V2 shared service must bind to loopback")
-        if value.get("remote") not in (None, False):
-            fail("Host V2 remote service exposure is not authorized")
-        env = value.get("env", {})
-        if not isinstance(env, dict):
-            fail("Host V2 service environment must be an object")
-        for key in env:
-            if (key in {"HOME", "OPENCODE_DB", "OPENCODE_TEST_HOME",
-                        "OPENCODE_PASSWORD", "OPENCODE_CLI_CONFIG_CONTENT",
-                        "OPENCODE2_ALLOW_PROJECT_CONFIG"}
-                    or key.startswith(("XDG_", "OPENCODE_CONFIG",
-                                       "OPENCODE_DISABLE_", "OPENCODE_SERVER_"))):
-                fail("Host V2 service environment would override launcher isolation")
+        _validate_service_settings(value)
+    return dict(value)
 
 
 def validate_service_namespace(home: Path) -> None:
@@ -264,11 +279,279 @@ def validate_service_namespace(home: Path) -> None:
             _validate_service_object(path, registration=registration)
 
 
+def read_runtime_profile(home: Path) -> dict | None:
+    """Read only the private runtime receipt, never resolve provider secrets."""
+    path = check_chain(home, RUNTIME_PROFILE_RECEIPT)
+    if not path.exists():
+        return None
+    info = path.stat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_size > 4096):
+        fail("runtime profile receipt is unsafe")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(value, dict) or value.get("profile") not in PROFILE_NAMES
+            or value.get("status") not in ("pending", "active")):
+        fail("runtime profile receipt is invalid")
+    expected = {"profile", "status"}
+    if value["status"] == "active":
+        expected |= {"config_sha256", "user_config_sha256"}
+    if set(value) != expected:
+        fail("runtime profile receipt contains unexpected fields")
+    return dict(value)
+
+
+def runtime_config_hashes(home: Path) -> dict[str, str | None]:
+    """Bind the native configuration and its tracked user overlay to a receipt."""
+    directory = config_directory(home)
+    result: dict[str, str | None] = {}
+    for name, key, required in (
+        ("opencode.json", "config_sha256", True),
+        ("opencode.jsonc", "user_config_sha256", False),
+    ):
+        path = check_chain(directory, name)
+        if not required and not path.exists():
+            result[key] = None
+            continue
+        if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
+            fail("runtime profile configuration file is missing or unsafe")
+        result[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def require_runtime_profile(home: Path) -> None:
+    """Gate managed launcher startup after a profile has been selected."""
+    receipt = read_runtime_profile(home)
+    requested = os.environ.get("DOTFILES_AI_PROFILE")
+    if receipt is None:
+        if requested is not None:
+            fail("runtime profile not deployed; run the explicit profile sync")
+        return
+    if receipt["status"] != "active":
+        fail("runtime profile deployment incomplete; complete the explicit profile sync")
+    if requested is not None and requested != receipt["profile"]:
+        fail("requested runtime profile differs from the deployed profile")
+    if os.environ.get("OPENCODE2_ALLOW_PROJECT_CONFIG", "0") != "0":
+        fail("project configuration overrides are unavailable with runtime profiles")
+    for key, digest in runtime_config_hashes(home).items():
+        if receipt.get(key) != digest:
+            fail("runtime profile configuration changed; repeat explicit profile sync")
+
+
+class ProfileQuiescenceError(RuntimeError):
+    """Safe, actionable liveness diagnostic (never contains native output)."""
+
+
+def _require_native_service_stopped(home: Path) -> None:
+    """Ask the managed native CLI for status, not for a lifecycle change."""
+    launcher = check_chain(home, ".local/bin/opencode")
+    if not launcher.is_file() or not os.access(launcher, os.X_OK):
+        raise ProfileQuiescenceError("cannot verify native service status; guarded launcher unavailable")
+    try:
+        result = subprocess.run(
+            [str(launcher), "service", "status"], cwd=home,
+            env={**os.environ, "HOME": str(home), "OPENCODE2_ALLOW_PROJECT_CONFIG": "0"},
+            capture_output=True, check=False, timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ProfileQuiescenceError("cannot verify native service status; status probe failed") from exc
+    if result.returncode != 0:
+        raise ProfileQuiescenceError("cannot verify native service status; status probe returned an error")
+    if result.stdout.strip() != b"stopped" or result.stderr.strip():
+        raise ProfileQuiescenceError(
+            "native service is running or status is uncertain; run 'opencode service stop' "
+            "and confirm 'opencode service status' reports stopped"
+        )
+
+
+def _probe_loopback(hostname: str | None, port: int) -> int:
+    """The network sink only receives literal loopback addresses, never file data."""
+    if not 1 <= port <= 65535:
+        raise ValueError("invalid loopback port")
+    if hostname == "127.0.0.1":
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1.0)
+            return sock.connect_ex(("127.0.0.1", port))
+    if hostname == "::1":
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1.0)
+            return sock.connect_ex(("::1", port))
+    raise ValueError("invalid loopback endpoint")
+
+
+def _require_registration_endpoints_closed(registrations: list[Path]) -> None:
+    """Independently verify all recorded loopback listeners are absent."""
+    for path in registrations:
+        try:
+            # Use exactly the validated metadata, not a second file read.
+            value = _validate_service_object(path, registration=True)
+            parsed = urlsplit(value["url"])
+            port = parsed.port
+            if port is None or not 1 <= port <= 65535:
+                raise ValueError("invalid loopback port")
+            result = _probe_loopback(parsed.hostname, port)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+            raise ProfileQuiescenceError("cannot verify registered native service endpoint") from exc
+        if result == 0:
+            raise ProfileQuiescenceError(
+                "registered native service endpoint is still listening; stop the service before sync"
+            )
+        if result != errno.ECONNREFUSED:
+            raise ProfileQuiescenceError("cannot verify registered native service endpoint is stopped")
+
+
+def _potential_opencode_name(value: bytes) -> bool:
+    """Conservative fallback for processes with incomplete path evidence."""
+    name = value.rsplit(b"/", 1)[-1].lower()
+    return (name.startswith(b"opencode") or name in
+            {b"bun", b"bun.exe", b"node", b"nodejs", b"deno"})
+
+
+def _owned_process(path: Path) -> bool:
+    try:
+        return path.stat().st_uid == os.getuid()
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    except PermissionError as exc:
+        raise ProfileQuiescenceError(
+            f"cannot verify process ownership (PID {path.name})"
+        ) from exc
+
+
+def _process_args(path: Path) -> list[bytes] | None:
+    try:
+        with (path / "cmdline").open("rb") as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) <= 1024 * 1024:
+            return raw.split(b"\0") if raw else []
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        pass
+    return None
+
+
+def _process_executable(path: Path) -> str | None:
+    try:
+        return os.readlink(path / "exe")
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        return None
+
+
+def _incomplete_process_candidate(
+    path: Path, args: list[bytes] | None, executable: str | None,
+) -> bool:
+    if args is not None and executable is not None:
+        return False
+    # A process that disappeared between reads no longer blocks deployment.
+    try:
+        with (path / "comm").open("rb") as stream:
+            name = stream.read(256).strip()
+    except (FileNotFoundError, ProcessLookupError):
+        if not path.exists():
+            return False
+        name = b""
+    except PermissionError:
+        name = b""
+    argv_name = args[0] if args else b""
+    exe_name = os.fsencode(executable) if executable is not None else b""
+    candidates = (name, argv_name, exe_name)
+    named_opencode = any(
+        value.rsplit(b"/", 1)[-1].lower().startswith(b"opencode") for value in candidates
+    )
+    return named_opencode or (args is None and (
+        not any(candidates) or any(_potential_opencode_name(value) for value in candidates)
+    ))
+
+
+def _require_process_quiescent(path: Path, prefix: str) -> None:
+    """Supplement the managed launch lock with independent process evidence."""
+    if not _owned_process(path):
+        return
+    args = _process_args(path)
+    # Check readable argv before attempting the more restricted exe link.
+    running = f"exit running private OpenCode sessions before profile deployment (PID {path.name})"
+    if args is not None and any(arg.startswith(os.fsencode(prefix)) for arg in args):
+        raise ProfileQuiescenceError(running)
+    executable = _process_executable(path)
+    if executable is not None and executable.startswith(prefix):
+        raise ProfileQuiescenceError(running)
+    if _incomplete_process_candidate(path, args, executable):
+        raise ProfileQuiescenceError(
+            f"cannot verify OpenCode-related process quiescence (PID {path.name}); "
+            "exit the session or inspect the process before retrying"
+        )
+
+
+def _require_sandbox_exec_quiescent(path: Path) -> None:
+    """Reject a surviving local ``sbx exec`` relay after its launcher exits."""
+    if not _owned_process(path):
+        return
+    args = _process_args(path)
+    if args is not None:
+        for index, value in enumerate(args[:-1]):
+            if (value.rsplit(b"/", 1)[-1].lower() in {b"sbx", b"sbx.exe"}
+                    and args[index + 1] == b"exec"):
+                raise ProfileQuiescenceError(
+                    f"exit the managed Sandbox session before profile deployment "
+                    f"(PID {path.name})"
+                )
+        return
+
+    executable = _process_executable(path)
+    executable_name = (
+        os.fsencode(executable).rsplit(b"/", 1)[-1].lower()
+        if executable is not None else b""
+    )
+    try:
+        with (path / "comm").open("rb") as stream:
+            process_name = stream.read(256).strip().lower()
+    except (FileNotFoundError, ProcessLookupError):
+        if not path.exists():
+            return
+        process_name = b""
+    except PermissionError:
+        process_name = b""
+    if executable_name in {b"sbx", b"sbx.exe"} or process_name in {b"sbx", b"sbx.exe"}:
+        raise ProfileQuiescenceError(
+            f"cannot verify managed Sandbox session quiescence (PID {path.name})"
+        )
+
+
+def _require_no_private_processes(home: Path, proc: Path = Path("/proc")) -> None:
+    # Pre-existing CLI processes may predate the launcher lock.
+    prefix = str(home / f".local/opt/opencode-v2-{VERSION}") + "/"
+    if not proc.is_dir():
+        raise ProfileQuiescenceError("runtime profile deployment requires Linux process visibility")
+    for path in proc.iterdir():
+        if path.name.isdecimal() and int(path.name) != os.getpid():
+            _require_process_quiescent(path, prefix)
+            _require_sandbox_exec_quiescent(path)
+
+
+def require_profile_quiescence(home: Path) -> None:
+    """Allow retained registrations only with positive evidence of quiescence.
+
+    The existing apply lock excludes managed launches. Never remove a
+    registration, stop a service, or treat an uncertain probe as stopped.
+    """
+    try:
+        validate_service_namespace(home)
+        state = check_chain(home, PRIVATE_STATE_DIR)
+        registrations = sorted(state.glob("service*.json")) if state.exists() else []
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ProfileQuiescenceError("native service metadata is unsafe or unreadable") from exc
+    if registrations:
+        _require_native_service_stopped(home)
+        _require_registration_endpoints_closed(registrations)
+    _require_no_private_processes(home)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, required=True)
     parser.add_argument("--check-cli", action="store_true")
     parser.add_argument("--check-service", action="store_true")
+    parser.add_argument("--check-runtime-profile", action="store_true")
+    parser.add_argument("--check-launch-lock", action="store_true")
     args = parser.parse_args(argv)
     if args.check_cli:
         validate_cli(args.home)
@@ -276,6 +559,15 @@ def main(argv: list[str] | None = None) -> int:
         validate_host_paths(args.home)
     if args.check_service:
         validate_service_namespace(args.home)
+    if args.check_runtime_profile:
+        require_runtime_profile(args.home)
+    if args.check_launch_lock:
+        lock_dir = check_chain(args.home, ".local/state/dotfiles-ai-v3")
+        lock_file = check_chain(args.home, f".local/state/dotfiles-ai-v3/apply.{os.getuid()}.lock")
+        if lock_dir.exists() and not lock_dir.is_dir():
+            fail("unsafe apply lock directory")
+        if lock_file.exists() and not lock_file.is_file():
+            fail("unsafe apply lock file")
     return 0
 
 

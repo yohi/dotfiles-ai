@@ -640,6 +640,27 @@ def render_opencode_config(manifest: dict, target: str) -> dict:
     return rendered
 
 
+def render_profile_host_config(manifest: dict, profile_name: str) -> dict:
+    """Render a profile candidate through the canonical Host renderer.
+
+    This is deliberately a pure candidate function, not a live apply path.
+    Validate the entire base catalog before narrowing, and validate both
+    profile selections against that same catalog.
+    """
+    from profile_resolver import project_host_models, resolve_profile
+
+    base = render_opencode_config(manifest, "host")
+    native_ids = frozenset(manifest["x-opencode"]["host"]["native_providers"])
+    candidates: dict[str, dict[str, Any]] = {}
+    for name in ("personal", "work"):
+        candidate = project_host_models(base, resolve_profile(manifest, name), native_ids)
+        validate_config(candidate)
+        candidates[name] = candidate
+    # Resolve the requested name explicitly, rather than falling back.
+    resolve_profile(manifest, profile_name)
+    return candidates[profile_name]
+
+
 def merge_host_config(
     current: dict, rendered: dict, staged_servers: dict,
     prior_model: dict | None, prior_apm: dict | None,
@@ -990,11 +1011,22 @@ def _host_apply(args: argparse.Namespace) -> None:
     models = _load_sync_models()
     apm = _load_sync_apm()
     home = _resolve_home(args)
+    from profile_deploy import prepare_host_projection, require_writer_profile
+
+    runtime_profile = getattr(args, "runtime_profile", None)
+    require_writer_profile(home, runtime_profile)
     state = _host_preflight(home, require_receipt_pair=False,
                             allow_missing_config=True)
     stage = args.stage
     staged_servers = _read_stage(stage)
-    rendered = render_opencode_config(load_manifest(args.manifest), "host")
+    manifest = load_manifest(args.manifest)
+    if runtime_profile is None:
+        rendered = render_opencode_config(manifest, "host")
+    else:
+        rendered, staged_servers = prepare_host_projection(
+            args.manifest, stage, manifest, runtime_profile, staged_servers,
+            render_profile_host_config,
+        )
     merged = merge_host_config(
         state["current"], rendered, staged_servers,
         state["prior_model"], state["prior_apm"],
@@ -1073,6 +1105,8 @@ def _host_apply(args: argparse.Namespace) -> None:
         "apm_version": apm_version_value,
         "source": apm.APM_SOURCE_FILE,
     }
+    if runtime_profile is not None:
+        apm_state["projected_mcp"] = sorted(servers)
     # Individual writes are atomic. Snapshot/adapter provenance checks still
     # protect against an interrupted promotion; no config digest is required.
     models.atomic_json(state["config_path"], merged)
@@ -1117,6 +1151,8 @@ def _validate_target_usage(parser: argparse.ArgumentParser, args: argparse.Names
             parser.error("--apm-version must be a X.Y.Z version")
         if not (args.target == "host" and args.apply):
             parser.error("--apm-version requires --target host --apply")
+    if args.runtime_profile is not None and not (args.target == "host" and args.apply):
+        parser.error("--runtime-profile requires --target host --apply")
     if args.target is None:
         parser.error("--target host|sandbox is required with --check/--apply/--render")
     if args.target == "host":
@@ -1160,6 +1196,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--home", type=Path, help="HOME override for Host V2 commands",
     )
+    parser.add_argument("--runtime-profile", choices=("personal", "work"))
     parser.add_argument(
         "--apm-version", metavar="X.Y.Z",
         help="APM version recorded in a new Host ownership receipt",

@@ -23,7 +23,9 @@ APM_COMMAND ?= apm
 PROJECT_SETTINGS_CONFIG := $(REPO_ROOT)/antigravity/settings.json
 
 .PHONY: install-antigravity install-antigravity-ide install-antigravity-hub install-antigravity-cli
-.PHONY: setup-antigravity setup-antigravity-mcp sync-antigravity sync-antigravity-mcp uninstall-antigravity check-antigravity clean-antigravity-install
+.PHONY: setup-antigravity setup-antigravity-mcp setup-antigravity-mcp-impl \
+        sync-antigravity sync-antigravity-mcp uninstall-antigravity check-antigravity \
+        clean-antigravity-install
 
 # Antigravity一式をインストール
 install-antigravity: install-antigravity-ide install-antigravity-hub install-antigravity-cli sync-antigravity ## Antigravity一式をインストールして設定を同期
@@ -135,6 +137,11 @@ setup-antigravity: ## 生成された設定をAntigravityのグローバル設�
 	@$(MAKE) --no-print-directory setup-antigravity-mcp
 
 setup-antigravity-mcp: ## APM生成MCP設定をAntigravity CLIへリンク
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --link-run -- \
+		$(MAKE) --no-print-directory setup-antigravity-mcp-impl
+
+setup-antigravity-mcp-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-link-lock
 	@mkdir -p "$(ANTIGRAVITY_CONFIG_DIR)"
 	@if [ -f "$(ANTIGRAVITY_PROJECT_MCP_CONFIG)" ]; then \
 		if [ -L "$(ANTIGRAVITY_MCP_PATH)" ]; then \

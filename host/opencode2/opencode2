@@ -105,6 +105,29 @@ else
   export OPENCODE_DISABLE_PROJECT_CONFIG=1
 fi
 
+# Hold the shared side of the existing apply lock during managed launches.
+# Stop/status/version remain available even after an interrupted deployment.
+case "${args[0]:-}" in
+  --version|-v|--help|-h) diagnostic=1 ;;
+  service)
+    case "${args[1]:-}" in stop|status) diagnostic=1 ;; *) diagnostic=0 ;; esac
+    ;;
+  *) diagnostic=0 ;;
+esac
+if (( ! diagnostic )); then
+  python3 "$path_helper" --home "$HOME" --check-launch-lock
+  lock_dir="$HOME/.local/state/dotfiles-ai-v3"
+  (umask 077; mkdir -p "$lock_dir")
+  python3 "$path_helper" --home "$HOME" --check-launch-lock
+  (umask 077; touch "$lock_dir/apply.$UID.lock")
+  exec 9<>"$lock_dir/apply.$UID.lock"
+  if ! flock -s -n 9; then
+    printf 'opencode2: configuration sync in progress\n' >&2
+    exit 73
+  fi
+  python3 "$path_helper" --home "$HOME" --check-runtime-profile
+fi
+
 # Validate the native service namespace before discovery or lifecycle changes.
 # The upstream service uses the private XDG state/config roots; no custom
 # process manager, credentials, or registration file are generated here.

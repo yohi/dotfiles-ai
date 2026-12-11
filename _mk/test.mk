@@ -14,8 +14,8 @@ test-mcp-connectivity: ## Check MCP connectivity for all CLI tools
 	@chmod +x _scripts/test-mcp-connectivity.sh
 	@./_scripts/test-mcp-connectivity.sh
 
-.PHONY: test-all
-test-all: test-integrity check-skill-adapters ## Run all tests in the project
+.PHONY: test-pre-pytest test-all
+test-pre-pytest: test-integrity check-skill-adapters ## Run integrity and non-pytest regression tests
 	@echo "Running all tests..."
 	@bash -c 'shopt -s nullglob; \
 		PYTHON_CMD="python3"; \
@@ -31,6 +31,8 @@ test-all: test-integrity check-skill-adapters ## Run all tests in the project
 			echo "Running bash test: $$f"; \
 			bash "$$f" || exit 1; \
 		done'
+
+test-all: test-pre-pytest ## Run all tests in the project
 	@echo "Running pytest suite..."
 	@if [ "$$(find tests -name 'test_*.py' 2>/dev/null | wc -l)" -gt 0 ]; then \
 		if command -v uv > /dev/null 2>&1; then \

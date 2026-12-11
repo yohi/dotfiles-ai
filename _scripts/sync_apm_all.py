@@ -18,6 +18,9 @@ import sys
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "_scripts"))
+from v3_apply_lock import apply_lock  # noqa: E402
+
 SUPPORTED_TARGETS = frozenset({"opencode", "codex", "claude", "gemini", "antigravity"})
 # E-1/M-07: opencode/opencode.jsonc is an owner-edited tracked user asset with
 # no generator left in the repo, so it is deliberately absent from here: its
@@ -353,20 +356,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.check:
             print(f"CHECK_PASS: {len(steps)} steps planned, no writes, no provider or MCP calls", flush=True)
             return 0
-        for i, step in enumerate(steps):
-            print(f"RUN [{i+1}/{len(steps)}] {step.name}", flush=True)
-            proc = subprocess.run(
-                step.command, cwd=REPO, check=False,
-                pass_fds=_lock_pass_fds(),
-            )
-            if proc.returncode != 0:
-                print(f"FAILED [{step.name}]: exit={proc.returncode}", file=sys.stderr, flush=True)
-                print(f"PARTIAL: {i} completed; {len(steps)-i-1} NOT_RUN; no automatic rollback", file=sys.stderr, flush=True)
-                return 1
-            print(f"APPLIED [{step.name}]", flush=True)
-        print(f"SYNC_COMPLETE: {len(steps)} steps succeeded; skipped targets listed above", flush=True)
-        return 0
-    except (OSError, SyncStopped, ValueError) as exc:
+        from profile_legacy_guard import require_legacy_allowed
+
+        with apply_lock(home):
+            require_legacy_allowed(REPO, home)
+            for i, step in enumerate(steps):
+                print(f"RUN [{i+1}/{len(steps)}] {step.name}", flush=True)
+                proc = subprocess.run(
+                    step.command, cwd=REPO, check=False,
+                    pass_fds=_lock_pass_fds(),
+                )
+                if proc.returncode != 0:
+                    print(f"FAILED [{step.name}]: exit={proc.returncode}", file=sys.stderr, flush=True)
+                    print(f"PARTIAL: {i} completed; {len(steps)-i-1} NOT_RUN; no automatic rollback", file=sys.stderr, flush=True)
+                    return 1
+                print(f"APPLIED [{step.name}]", flush=True)
+            print(f"SYNC_COMPLETE: {len(steps)} steps succeeded; skipped targets listed above", flush=True)
+            return 0
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"SYNC_APM_ALL_STOP: {exc}", file=sys.stderr, flush=True)
         return 1
 

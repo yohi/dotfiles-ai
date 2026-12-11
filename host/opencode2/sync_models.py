@@ -359,6 +359,13 @@ def main(argv: list[str] | None = None) -> int:
         print("CHECK_ONLY: Host V2 settings are compatible; no changes made")
         return 0
     with apply_lock(home):
+        sys.path.insert(0, str(REPO / "_scripts"))
+        from profile_legacy_guard import require_legacy_allowed
+
+        try:
+            require_legacy_allowed(REPO, home)
+        except (RuntimeError, OSError, ValueError):
+            stop("legacy model-only apply is unavailable for a runtime profile")
         validate_host_paths(home)
         expected = expected_config()
         current, config_path, state_path = preflight(home, expected)

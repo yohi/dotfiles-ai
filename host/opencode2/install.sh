@@ -315,8 +315,16 @@ classify_destination() {
       "$previous_blob" == 90c0f1bad7969a963f97dfaa3666c7e6287296a8 ||
       "$previous_blob" == f2e5d06e38ae863070d0ae044740f799f477aad7 ||
       "$previous_blob" == e16f6b6c268a95003338ffd42171599b911bd351 ||
-      "$previous_blob" == 9e1caa9483b0de4fab026f7d62d2286a9ab376ef ) ]] ||
-     [[ "$kind" == launcher && "$previous_blob" == 8382c2967b0be1821b7d7e64999267fbb73bc98f ]]; then
+      "$previous_blob" == 9e1caa9483b0de4fab026f7d62d2286a9ab376ef ||
+      "$previous_blob" == 536e26f8fac180304109303fc34c743c072ce888 ||
+      "$previous_blob" == fe0af1f67971fa997ff400648b9174e3ee168f7f ||
+      "$previous_blob" == 73a18712ca6c424035b50b1b5a906411e33fa860 ||
+      "$previous_blob" == cc0419f0e6e1ea6b53dfe0d8579907c2235f20c8 ||
+      "$previous_blob" == f8118de438a5a936cc6969e0bf8582854b095cd6 ||
+      "$previous_blob" == ca16280ccd8fe2a2105bd5bd2a0f9e6038afba2e ) ]] ||
+     [[ "$kind" == launcher && (
+      "$previous_blob" == 8382c2967b0be1821b7d7e64999267fbb73bc98f ||
+      "$previous_blob" == d2358dacd2a602182bd35fb7975c10cf6388b55f ) ]]; then
     printf 'managed:2.4.2\n'
     return
   fi
