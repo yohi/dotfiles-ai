@@ -19,9 +19,93 @@ import path_safety  # noqa: E402
 from path_safety import (  # noqa: E402
     RUNTIME_PROFILE_RECEIPT, read_runtime_profile, require_runtime_profile, runtime_config_hashes,
 )
+import profile_deploy  # noqa: E402
 from profile_deploy import prepare_host_projection, require_writer_profile  # noqa: E402
 from profile_resolver import ProfileError  # noqa: E402
 from profile_stage import lock_inventory  # noqa: E402
+
+
+def test_progress_forwarding_emits_only_allowlisted_events(capsys):
+    raw = "\n".join([
+        "PROFILE_PROGRESS: opencode,codex: install START",
+        'mcp_servers.codegraph = {"command": "declaration-leak"}',
+        "API_TOKEN=cred-like-value",
+        "PROFILE_PROGRESS: codex: publish FAIL (3.2s)",
+        "APM_HOST_V2_STOP: managed Host V2 writer failed",
+        "Traceback (most recent call last):",
+    ])
+
+    profile_deploy._forward_progress(raw)
+
+    err = capsys.readouterr().err
+    assert "PROFILE_PROGRESS: opencode,codex: install START" in err
+    assert "PROFILE_PROGRESS: codex: publish FAIL (3.2s)" in err
+    assert "declaration-leak" not in err
+    assert "cred-like-value" not in err
+    assert "APM_HOST_V2_STOP" not in err
+    assert "Traceback" not in err
+
+
+def test_progress_forwarder_rejects_malformed_labels(capsys):
+    for line in (
+        "PROFILE_PROGRESS: opencode: UNEXPECTED extra (1.0s)",
+        "xPROFILE_PROGRESS: opencode: START",
+        "PROFILE_PROGRESS: opencode\ninjected: START",
+        "PROFILE_PROGRESS: bad status IN PROGRESS",
+    ):
+        profile_deploy._forward_line(line)
+
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("raw,code,expected", [
+    ("", 1, "UNCLASSIFIED_HOST_FAILURE"),
+    ("", -15, "APM_SIGNAL"),
+    ("APM_HOST_V2_STOP: APM version 0.39.0 does not match the manifest pin 0.40.0", 1,
+     "APM_VERSION_MISMATCH"),
+    ("ProfileError: codex: isolated frozen MCP replay failed (exit=1; "
+     "reason=NETWORK_RESOLUTION_FAILED)", 1, "NETWORK_RESOLUTION_FAILED"),
+    ("profile or lock changed: opencode: isolated replay modified the common lock", 1,
+     "COMMON_LOCK_DRIFT"),
+    ("generate-config: lock drift; private-detail-token", 1, "UNCLASSIFIED_HOST_FAILURE"),
+])
+def test_sync_failure_reason_is_allowlisted(raw, code, expected):
+    assert profile_deploy._sync_failure_reason(raw, code, False) == expected
+    assert profile_deploy._sync_failure_reason(raw, code, True) == "APM_TIMEOUT"
+
+
+def test_sync_child_failure_carries_safe_summary(tmp_path, monkeypatch, capsys):
+    from profile_process import ProcessResult
+
+    monkeypatch.setenv("DOTFILES_V3_LOCK_FD", "99")
+    raw = ("PROFILE_PROGRESS: opencode,codex: install FAIL (5.0s)\n"
+           "ProfileError: opencode,codex: isolated frozen MCP replay failed "
+           "(exit=1; reason=AUTHENTICATION_FAILED)\n"
+           "private-child-token")
+
+    def bounded(command, **kwargs):
+        assert kwargs.get("pass_fds") == (99,)
+        assert kwargs.get("timeout", 0) >= 300
+        return ProcessResult(command, 1, "", raw, False)
+
+    monkeypatch.setattr(profile_deploy, "run_bounded_streaming", bounded)
+
+    with pytest.raises(ProfileError, match="exit=1, reason=AUTHENTICATION_FAILED") as exc:
+        profile_deploy._run_sync_child("personal")
+
+    message = str(exc.value)
+    assert "remains pending" in message
+    assert "rerun make sync" in message
+    err = capsys.readouterr().err
+    assert "SYNC_STOP" not in err
+    assert "private-child-token" not in err
+    assert "PROFILE_PROGRESS: profile sync: shared project and configured clients FAIL" in err
+
+    monkeypatch.setattr(profile_deploy, "run_bounded_streaming",
+                        lambda command, **kwargs: ProcessResult(command, 0, "", "", False))
+    profile_deploy._run_sync_child("personal")
+    err = capsys.readouterr().err
+    assert "PROFILE_PROGRESS: profile sync: shared project and configured clients PASS" in err
 
 
 def write_receipt(home, value):

@@ -139,9 +139,10 @@ def test_project_replay_hydrates_complete_frozen_stage(tmp_path, monkeypatch, ta
         else:
             (cwd / ".agents/mcp_config.json").write_text('{"mcpServers":{"codegraph":{"command":"fixture"}}}')
         calls.append(cwd)
-        return subprocess.CompletedProcess(command, 0, b"", b"")
+        return profile_clients.ProcessResult(command, 0, b"", b"")
 
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    monkeypatch.setattr(profile_clients, "run_bounded", run)
     rows = profile_clients._replay_target(source, target, "fixture-apm", frozenset({"codegraph"}), lock)
     assert rows == {"codegraph": {"command": "fixture"}}
     assert len(calls) == 1
@@ -155,12 +156,13 @@ def test_replay_failure_does_not_disclose_native_output(tmp_path, monkeypatch):
     def run(command, **kwargs):
         if command[0] == "git":
             return subprocess.CompletedProcess(command, 0)
-        return subprocess.CompletedProcess(
+        return profile_clients.ProcessResult(
             command, 1, b"private-stdout-token",
             b"ownership is not recorded in apm.lock.yaml; private-stderr-token",
         )
 
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    monkeypatch.setattr(profile_clients, "run_bounded", run)
     lock_bytes = (source / "apm.lock.yaml").read_bytes()
     expected = frozenset({"codegraph"})
     with pytest.raises(ProfileError, match="UNRECORDED_TARGET_OWNERSHIP") as err:
@@ -198,6 +200,110 @@ def test_unclassified_failure_is_safe():
     assert replay_failure_reason(result) == "UNCLASSIFIED_APM_FAILURE"
 
 
+def test_publish_client_reports_stage_progress(tmp_path, capsys):
+    path = tmp_path / "native.json"
+    receipt = tmp_path / "receipt.json"
+    full = {"personal": {"command": "p"}}
+    path.write_text(json.dumps({"mcpServers": full}), encoding="utf-8")
+    plan = plan_client("claude", path, None, receipt, full, full)
+
+    publish_client(plan)
+
+    err = capsys.readouterr().err
+    assert "PROFILE_PROGRESS: claude: publish START" in err
+    assert "PROFILE_PROGRESS: claude: publish PASS" in err
+
+    path.write_text(json.dumps({"user_edit": True}), encoding="utf-8")
+    with pytest.raises(ProfileError, match="changed"):
+        publish_client(plan)
+
+    err = capsys.readouterr().err
+    assert "PROFILE_PROGRESS: claude: publish FAIL" in err
+    assert "user_edit" not in err
+
+
+def test_verify_clients_reports_stage_progress(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(profile_clients, "configured_targets", lambda home: [])
+
+    assert profile_clients.verify_clients(tmp_path, "work") == {}
+
+    err = capsys.readouterr().err
+    assert "PROFILE_PROGRESS: clients: verify START" in err
+    assert "PROFILE_PROGRESS: clients: verify PASS" in err
+
+
+def test_verify_clients_reports_fail_progress(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(profile_clients, "configured_targets", lambda home: ["codex"])
+
+    def boom(home, target):
+        raise ProfileError(f"{target}: verification failed")
+
+    monkeypatch.setattr(profile_clients, "_destinations", boom)
+    with pytest.raises(ProfileError):
+        profile_clients.verify_clients(tmp_path, "work")
+
+    err = capsys.readouterr().err
+    assert "PROFILE_PROGRESS: clients: verify FAIL" in err
+
+
+def test_prepare_clients_reports_candidate_progress(tmp_path, monkeypatch, capsys):
+    import runpy
+
+    (tmp_path / "apm.lock.yaml").write_bytes((ROOT / "apm.lock.yaml").read_bytes())
+    manifest = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))[
+        "load_manifest"](ROOT / "apm.yml")
+    inventory = profile_clients.lock_inventory(
+        profile_clients.yaml.safe_load((ROOT / "apm.lock.yaml").read_bytes()), manifest)
+    monkeypatch.setattr(profile_clients, "configured_targets", lambda home: ["codex"])
+    monkeypatch.setattr(
+        profile_clients, "_shared_codex_candidate",
+        lambda source, expected: {name: {"command": "fixture"} for name in expected},
+    )
+    monkeypatch.setattr(
+        profile_clients, "_destinations",
+        lambda home, target: (tmp_path / "native.toml", None),
+    )
+
+    plans = profile_clients.prepare_clients(
+        tmp_path, tmp_path, "work", "fixture-apm")
+
+    err = capsys.readouterr().err
+    assert "PROFILE_PROGRESS: codex: candidate START" in err
+    assert "PROFILE_PROGRESS: codex: candidate PASS" in err
+    assert plans[0].target == "codex"
+
+
+def test_replay_step_uses_bounded_noninteractive_runner(monkeypatch, tmp_path):
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return profile_clients.ProcessResult(command, 0, b"", b"")
+
+    monkeypatch.setattr(profile_clients, "run_bounded", run, raising=False)
+    profile_clients.run_replay_step("fixture-apm", ["install", "--frozen"], tmp_path, "fixture")
+
+    assert len(calls) == 1
+    command, kwargs = calls[0]
+    assert command == ["fixture-apm", "install", "--frozen"]
+    assert kwargs["stdin"] == subprocess.DEVNULL
+    assert kwargs["timeout"] >= 60
+
+
+def test_replay_timeout_is_classified_without_child_output(monkeypatch, tmp_path):
+    def timed_out(command, **_kwargs):
+        return profile_clients.ProcessResult(
+            command, 124, b"private-output-token", b"private-error-token", timed_out=True,
+        )
+
+    monkeypatch.setattr(profile_clients, "run_bounded", timed_out)
+    with pytest.raises(ProfileError, match=r"exit=124; reason=APM_TIMEOUT") as error:
+        profile_clients.run_replay_step("fixture-apm", ["install"], tmp_path, "fixture")
+
+    assert "private-output-token" not in str(error.value)
+    assert "private-error-token" not in str(error.value)
+
+
 @pytest.mark.parametrize("compile_host", [False, True])
 def test_shared_project_replay_one_install(tmp_path, monkeypatch, capsys, compile_host):
     source = _fixture_source(tmp_path)
@@ -212,9 +318,10 @@ def test_shared_project_replay_one_install(tmp_path, monkeypatch, capsys, compil
             assert command[-1] == "opencode,codex"
             assert (source / ".codex/config.toml").read_text() == "[mcp_servers]\n"
             (source / ".codex/config.toml").write_text('[mcp_servers.codegraph]\ncommand = "fixture"\n')
-        return subprocess.CompletedProcess(command, 0, b"private-token", b"")
+        return profile_clients.ProcessResult(command, 0, b"private-token", b"")
 
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    monkeypatch.setattr(profile_clients, "run_bounded", run)
     profile_clients.replay_project_stage(source, "fixture-apm", with_codex=True, compile_host=compile_host)
     assert [command[1] for command in calls] == (["install", "compile"] if compile_host else ["install"])
     assert profile_clients._shared_codex_candidate(source, frozenset({"codegraph"})) == {
@@ -231,9 +338,10 @@ def test_shared_project_replay_rejects_lock_drift(tmp_path, monkeypatch):
 
     def run(command, **kwargs):
         (source / "apm.lock.yaml").write_bytes(b"changed")
-        return subprocess.CompletedProcess(command, 0, b"", b"")
+        return profile_clients.ProcessResult(command, 0, b"", b"")
 
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    monkeypatch.setattr(profile_clients, "run_bounded", run)
     with pytest.raises(ProfileError, match="modified the common lock"):
         profile_clients.replay_project_stage(source, "fixture-apm", with_codex=True, compile_host=False)
 
@@ -345,9 +453,10 @@ def test_claude_scoped_bootstrap_then_frozen_replay(tmp_path, monkeypatch):
             assert mode == "--frozen"
             assert (metadata / "apm.lock.yaml").is_file()
         native.write_text('{"mcpServers":{"fixture":{"type":"stdio","command":"fixture"}}}')
-        return subprocess.CompletedProcess(command, 0, b"", b"")
+        return profile_clients.ProcessResult(command, 0, b"", b"")
 
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
+    monkeypatch.setattr(profile_clients, "run_bounded", run)
     rows = profile_clients._replay_target(source, "claude", "fixture-apm", expected, common)
     assert rows == {"fixture": {"type": "stdio", "command": "fixture"}}
     assert [mode for mode, _cwd in calls] == ["--no-frozen", "--frozen"]

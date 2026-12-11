@@ -19,9 +19,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import NoReturn, cast
+import time
+from typing import Any, Callable, NoReturn, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
+from profile_process import run_bounded  # noqa: E402
 from v3_apply_lock import apply_lock
 
 import yaml
@@ -51,6 +53,7 @@ PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
 APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
 APM_STATE_FILE = "apm-host-sync-state.json"
 APM_SNAPSHOT_ERROR = "APM snapshot is missing or outside the Host V2 private area"
+HOST_WRITER_TIMEOUT = 5 * 60
 SKILLS_ADAPTER_PATH = ".agents/skills"
 SKILLS_OWNERSHIP_FILE = ".agents/.apm-runtime-skills.json"
 COMMANDS_ADAPTER_PATH = ".opencode/commands"
@@ -60,6 +63,33 @@ AGENTS_FILE = "AGENTS.md"
 
 def stop(message: str) -> NoReturn:
     raise RuntimeError(message)
+
+
+def _progress_stage(label: str, action: Callable[[], None]) -> None:
+    """Emit fixed progress events around one write stage; never raw output."""
+    from profile_clients import progress
+
+    progress(label, "START")
+    try:
+        action()
+    except BaseException:
+        progress(label, "FAIL")
+        raise
+    progress(label, "PASS")
+
+
+def _writer_failure_reason(result: Any) -> str:
+    """Map a managed writer failure to a fixed category, not raw stderr."""
+    if getattr(result, "timed_out", False):
+        return "WRITER_TIMEOUT"
+    code = result.returncode
+    if code < 0:
+        return "WRITER_SIGNAL"
+    if code == 1:
+        return "WRITER_CONTRACT_FAILURE"
+    if code == 2:
+        return "WRITER_USAGE_FAILURE"
+    return "UNCLASSIFIED_WRITER_FAILURE"
 
 
 def _valid_justice_presets(value: object) -> bool:
@@ -714,14 +744,19 @@ def _run_managed_writer(
         pass_fds = (int(lock_fd),) if lock_fd is not None else ()
     except ValueError:
         stop("invalid shared apply lock descriptor; refusing to write")
-    result = subprocess.run(
-        command, cwd=REPO, text=True, capture_output=True, check=False,
-        pass_fds=pass_fds,
+    started = time.monotonic()
+    result = run_bounded(
+        command, cwd=REPO, text=True, timeout=HOST_WRITER_TIMEOUT,
+        pass_fds=pass_fds, stdin=subprocess.DEVNULL,
     )
     if result.stdout:
         sys.stdout.write(result.stdout)
     if result.returncode != 0:
-        stop(f"managed Host V2 writer failed: {result.stderr.strip()}")
+        elapsed = time.monotonic() - started
+        stop(f"managed Host V2 writer failed (exit={result.returncode}, "
+             f"reason={_writer_failure_reason(result)}, elapsed={elapsed:.1f}s); "
+             "the runtime profile remains pending; inspect the receipt and "
+             "rerun make sync after resolving the cause")
 
 
 def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None) -> None:
@@ -766,14 +801,14 @@ def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None
         shutil.rmtree(stage / ".git", ignore_errors=True)
         # Ownership merge, snapshot promotion, adapter swap and both receipts
         # belong to the single managed writer, not to this stage builder.
-        if runtime_profile is None:
-            _run_managed_writer(stage, home, version)
-        else:
-            _run_managed_writer(stage, home, version, runtime_profile)
+        _progress_stage("opencode: host-writer", lambda: _run_managed_writer(
+            stage, home, version, runtime_profile))
         # Refresh only after the managed writer has validated and published
         # the stage. The prior snapshot/receipt identify stale owned skills;
         # unrelated runtime entries remain untouched.
-        refresh_runtime_skills(stage, previously_managed=previously_managed)
+        _progress_stage("opencode: runtime-skills",
+                        lambda: refresh_runtime_skills(stage,
+                                                       previously_managed=previously_managed))
         print(sync_native_tui(home, write=True))
         if runtime_profile is not None:
             from profile_clients import publish_client

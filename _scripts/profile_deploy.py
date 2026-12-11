@@ -7,16 +7,19 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from profile_process import run_bounded_streaming
 from profile_resolver import ProfileError, project_mcp, resolve_profile, select_profile
 from profile_stage import MAX_LOCK, lock_inventory, read_profile_value, read_regular, run
 from v3_apply_lock import apply_lock
@@ -25,6 +28,23 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "host/opencode2"
 PATH_HELPER = "path_safety.py"
 SYNC_PROGRESS_LABEL = "profile sync: shared project and configured clients"
+HOST_SYNC_TIMEOUT = 60 * 60
+# Forwarding rule: only fixed progress events cross the subprocess boundary.
+# Raw stdout/stderr, MCP declarations and secret-like values are never emitted.
+_PROGRESS_EVENT = re.compile(
+    r"PROFILE_PROGRESS: [A-Za-z0-9,_: -]+ (?:START|PASS|FAIL)(?: \(\d+\.\d+s\))?\Z")
+# Allowlisted host failure phrases mapped to stable categories; anything else
+# stays an unclassified category so raw child text can never surface.
+_SYNC_FAILURE_REASONS = (
+    ("does not match the manifest pin", "APM_VERSION_MISMATCH"),
+    ("isolated replay modified the common lock", "COMMON_LOCK_DRIFT"),
+    ("replay modified the common lock", "COMMON_LOCK_DRIFT"),
+    ("sync recovery step failed", "SYNC_RECOVERY_FAILURE"),
+)
+_SYNC_FAILURE_RECOVERY = (
+    "the runtime profile remains pending; fix the cause, verify the receipt is still "
+    "pending, and rerun make sync"
+)
 if str(HOST) not in sys.path:
     sys.path.insert(0, str(HOST))
 from path_safety import (  # noqa: E402
@@ -132,9 +152,66 @@ def _make(home: Path, *targets: str) -> None:
         raise ProfileError("non-MCP setup/link step failed: " + targets[0])
 
 
+def _forward_line(line: str) -> None:
+    """Forward only well-formed fixed progress events to the parent stream."""
+    if _PROGRESS_EVENT.fullmatch(line):
+        print(line, file=sys.stderr, flush=True)
+
+
+def _forward_progress(raw: str) -> None:
+    for line in raw.splitlines():
+        _forward_line(line)
+
+
+def _sync_failure_reason(raw: str, returncode: int, timed_out: bool) -> str:
+    """Map a host sync failure to a fixed category; never raw child text."""
+    if timed_out:
+        return "APM_TIMEOUT"
+    if returncode < 0:
+        return "APM_SIGNAL"
+    for phrase, reason in _SYNC_FAILURE_REASONS:
+        if phrase in raw:
+            return reason
+    match = re.search(r"\breason=([A-Z][A-Z0-9_]+)\b", raw)
+    if match:
+        return match.group(1)
+    return "UNCLASSIFIED_HOST_FAILURE"
+
+
+def _run_sync_child(name: str) -> None:
+    """Run the Host sync child with filtered progress and a bounded lifetime."""
+    from profile_clients import progress
+
+    started = time.monotonic()
+    progress(SYNC_PROGRESS_LABEL, "START")
+    descriptor = int(os.environ["DOTFILES_V3_LOCK_FD"])
+    child_env = {**os.environ, "DOTFILES_AI_PROFILE": name}
+    result = run_bounded_streaming(
+        [sys.executable, "-B", str(HOST / "sync_apm.py"), "--apply",
+         "--runtime-profile", name],
+        cwd=ROOT, env=child_env, pass_fds=(descriptor,),
+        timeout=HOST_SYNC_TIMEOUT, on_line=_forward_line,
+    )
+    elapsed = time.monotonic() - started
+    if result.returncode != 0:
+        progress(SYNC_PROGRESS_LABEL, "FAIL", elapsed)
+        reason = _sync_failure_reason(
+            _as_text(result.stderr), result.returncode, result.timed_out)
+        raise ProfileError(
+            f"{SYNC_PROGRESS_LABEL}: host sync failed (exit={result.returncode}, "
+            f"reason={reason}); {_SYNC_FAILURE_RECOVERY}")
+    progress(SYNC_PROGRESS_LABEL, "PASS", elapsed)
+
+
+def _as_text(stream: str | bytes) -> str:
+    if isinstance(stream, bytes):
+        return stream.decode("utf-8", errors="replace")
+    return stream
+
+
 def apply_profile(home: Path) -> dict[str, Any]:
     """Explicit guarded multi-client transaction. Failure leaves pending."""
-    from profile_clients import configured_targets, progress, verify_clients
+    from profile_clients import configured_targets, verify_clients
 
     planned = run(ROOT, None, None)
     name = planned["profile"]
@@ -148,19 +225,7 @@ def apply_profile(home: Path) -> dict[str, Any]:
         _write_receipt(home, {"profile": name, "status": "pending"})
         _make(home, "setup-opencode")
         _require_user_overlay(home)
-        descriptor = int(os.environ["DOTFILES_V3_LOCK_FD"])
-        child_env = {**os.environ, "DOTFILES_AI_PROFILE": name}
-        progress(SYNC_PROGRESS_LABEL, "START")
-        result = subprocess.run(
-            [sys.executable, "-B", str(HOST / "sync_apm.py"), "--apply",
-             "--runtime-profile", name],
-            cwd=ROOT, env=child_env, pass_fds=(descriptor,),
-            capture_output=True, check=False,
-        )
-        if result.returncode != 0:
-            progress(SYNC_PROGRESS_LABEL, "FAIL")
-            raise ProfileError("Host writer failed; runtime profile remains pending")
-        progress(SYNC_PROGRESS_LABEL, "PASS")
+        _run_sync_child(name)
         if run(ROOT, None, None) != planned:
             raise ProfileError("profile or lock changed; runtime profile remains pending")
         _make(home, "setup-skillport")

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -110,6 +111,76 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse(
             (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
+
+    def test_managed_writer_uses_bounded_runner(self):
+        contract = runpy.run_path(str(SCRIPT))
+        calls = []
+        lock = Path(self.tmp.name) / 'apply.lock'
+        descriptor = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+        self.addCleanup(os.close, descriptor)
+
+        def bounded(command, **kwargs):
+            calls.append((command, kwargs))
+            return subprocess.CompletedProcess(command, 0, '', '')
+
+        stage = Path(self.tmp.name) / 'stage'
+        stage.mkdir()
+        with mock.patch.object(
+            contract['subprocess'],
+            'run',
+            lambda command, **kwargs: subprocess.CompletedProcess(command, 0, '', ''),
+        ), mock.patch.dict(os.environ, {'DOTFILES_V3_LOCK_FD': str(descriptor)}), \
+                mock.patch.dict(contract['_run_managed_writer'].__globals__, {'run_bounded': bounded}):
+            contract['_run_managed_writer'](stage, self.home, '0.40.0', 'personal')
+
+        self.assertEqual(len(calls), 1)
+        command, kwargs = calls[0]
+        self.assertEqual(command[1:4], ['-B', str(SCRIPT.parents[2] / '_scripts/generate-config.py'),
+                                        '--target'])
+        self.assertEqual(kwargs['stdin'], subprocess.DEVNULL)
+        self.assertEqual(kwargs['timeout'], 5 * 60)
+        self.assertEqual(kwargs['pass_fds'], (descriptor,))
+
+    def test_managed_writer_failure_is_classified_without_raw_output(self):
+        contract = runpy.run_path(str(SCRIPT))
+        raw = "generate-config: apm.lock.yaml drift; private-writer-token"
+
+        def bounded(command, **kwargs):
+            return subprocess.CompletedProcess(command, 1, '', raw)
+
+        stage = Path(self.tmp.name) / 'stage'
+        stage.mkdir()
+        with mock.patch.dict(contract['_run_managed_writer'].__globals__,
+                             {'run_bounded': bounded}):
+            with self.assertRaises(RuntimeError) as captured:
+                contract['_run_managed_writer'](stage, self.home, '0.40.0', 'personal')
+
+        message = str(captured.exception)
+        self.assertIn('exit=1', message)
+        self.assertIn('WRITER_CONTRACT_FAILURE', message)
+        self.assertNotIn('private-writer-token', message)
+
+    def test_stage_progress_reports_pass_and_fail(self):
+        import profile_clients
+
+        contract = runpy.run_path(str(SCRIPT))
+        events = []
+        observed = lambda label, status: events.append((label, status))
+        with mock.patch.object(profile_clients, 'progress', observed):
+            contract['_progress_stage']('opencode: host-writer', lambda: None)
+
+            def boom():
+                raise RuntimeError('raw-child-output-token')
+
+            with self.assertRaises(RuntimeError):
+                contract['_progress_stage']('opencode: runtime-skills', boom)
+
+        self.assertEqual(events, [
+            ('opencode: host-writer', 'START'),
+            ('opencode: host-writer', 'PASS'),
+            ('opencode: runtime-skills', 'START'),
+            ('opencode: runtime-skills', 'FAIL'),
+        ])
 
     def test_initial_apply_uses_apm_mcp_and_preserves_v1(self):
         result = self.run_cli('--apply')

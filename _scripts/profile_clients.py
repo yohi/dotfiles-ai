@@ -26,9 +26,11 @@ import toml
 import yaml
 
 from profile_resolver import ProfileError, RuntimeProfile, native_mcp_identity, project_mcp, resolve_profile
+from profile_process import ProcessResult, run_bounded
 from profile_stage import MAX_LOCK, lock_inventory, read_regular
 
 ROOT = Path(__file__).resolve().parents[1]
+APM_PROCESS_TIMEOUT = 20 * 60
 MAX_CLIENT = 16 * 1024 * 1024
 APM_MANIFEST = "apm.yml"
 APM_LOCK = "apm.lock.yaml"
@@ -192,6 +194,16 @@ def plan_client(
 
 def publish_client(plan: ClientPlan) -> None:
     """Compare-before-write, durable pending journal, and atomic replacement."""
+    progress(f"{plan.target}: publish", "START")
+    try:
+        _publish_verified(plan)
+    except ProfileError:
+        progress(f"{plan.target}: publish", "FAIL")
+        raise
+    progress(f"{plan.target}: publish", "PASS")
+
+
+def _publish_verified(plan: ClientPlan) -> None:
     if _read(plan.path) != plan.before:
         raise ProfileError(f"{plan.target}: configuration changed after preparation")
     if plan.link is not None and (plan.link.exists() or plan.link.is_symlink()):
@@ -269,7 +281,7 @@ _REPLAY_FAILURE_REASONS = (
 )
 
 
-def replay_failure_reason(result: subprocess.CompletedProcess) -> str:
+def replay_failure_reason(result: ProcessResult | subprocess.CompletedProcess) -> str:
     """Return a stable category, never a raw subprocess message."""
     output = (result.stdout + b"\n" + result.stderr).decode("utf-8", errors="replace").lower()
     return next((reason for phrase, reason in _REPLAY_FAILURE_REASONS if phrase in output),
@@ -289,16 +301,17 @@ def run_replay_step(
     started = time.monotonic()
     progress(label, "START")
     try:
-        result = subprocess.run([command, *args], cwd=cwd, env=env,
-                                capture_output=True, check=False)
+        result = run_bounded([command, *args], cwd=cwd, env=env,
+                             stdin=subprocess.DEVNULL, timeout=APM_PROCESS_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as exc:
         progress(label, "FAIL", time.monotonic() - started)
         raise ProfileError(f"{label}: APM execution failed") from exc
     progress(label, "PASS" if result.returncode == 0 else "FAIL", time.monotonic() - started)
     if result.returncode != 0:
+        reason = "APM_TIMEOUT" if result.timed_out else replay_failure_reason(result)
         raise ProfileError(
             f"{label}: isolated frozen MCP replay failed "
-            f"(exit={result.returncode}; reason={replay_failure_reason(result)})"
+            f"(exit={result.returncode}; reason={reason})"
         )
 
 
@@ -577,12 +590,18 @@ def prepare_clients(source: Path, home: Path, name: str, command: str) -> list[C
     inventories["claude"] = inventories["opencode"]
     plans = []
     for target in configured_targets(home):
-        full = (_shared_codex_candidate(source, inventories[target]) if target == "codex"
-                else _replay_target(source, target, command, inventories[target], common))
-        selected = project_mcp(full, profile, inventories[target], native_disabled=False, target=target)
-        path, link = _destinations(home, target)
-        receipt = _safe_path(home, f".config/opencode-v2/.runtime-profile-{target}.json")
-        plans.append(plan_client(target, path, link, receipt, full, selected))
+        progress(f"{target}: candidate", "START")
+        try:
+            full = (_shared_codex_candidate(source, inventories[target]) if target == "codex"
+                    else _replay_target(source, target, command, inventories[target], common))
+            selected = project_mcp(full, profile, inventories[target], native_disabled=False, target=target)
+            path, link = _destinations(home, target)
+            receipt = _safe_path(home, f".config/opencode-v2/.runtime-profile-{target}.json")
+            plans.append(plan_client(target, path, link, receipt, full, selected))
+        except ProfileError:
+            progress(f"{target}: candidate", "FAIL")
+            raise
+        progress(f"{target}: candidate", "PASS")
     return plans
 
 
@@ -626,6 +645,18 @@ def verify_clients(home: Path, name: str) -> dict[str, int]:
     profile = resolve_profile(manifest, name)
     inventories = lock_inventory(yaml.safe_load((ROOT / APM_LOCK).read_bytes()), manifest)
     inventories["claude"] = inventories["opencode"]
+    counts = {}
+    progress("clients: verify", "START")
+    try:
+        counts = _verify_client_rows(home, profile, inventories)
+    except ProfileError:
+        progress("clients: verify", "FAIL")
+        raise
+    progress("clients: verify", "PASS")
+    return counts
+
+
+def _verify_client_rows(home: Path, profile: RuntimeProfile, inventories: dict) -> dict[str, int]:
     counts = {}
     for target in configured_targets(home):
         path, link = _destinations(home, target)
