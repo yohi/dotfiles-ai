@@ -236,7 +236,7 @@ def _render_apm_manifest(manifest: dict) -> str:
     )
 
 
-def prepare_apm_manifest() -> tuple[dict, str, list[HostPlugin]]:
+def prepare_apm_manifest(*, complete_locked_sources: bool = False) -> tuple[dict, str, list[HostPlugin]]:
     """Project only APM-owned fields out of the anchor-bearing source SSOT."""
     parsed = _load_apm_source()
     host_plugins = project_host_plugins(parsed)
@@ -258,10 +258,14 @@ def prepare_apm_manifest() -> tuple[dict, str, list[HostPlugin]]:
         stop("APM SSOT dependencies contain an unsupported entry")
     if not isinstance(parsed.get("name"), str) or not parsed["name"]:
         stop("APM SSOT name is missing")
-    # Exclude only the confirmed non-existent Claude Code-only plugin
-    # reference. Preserve every other dependency identity exactly so the
-    # committed lock matches the projected frozen manifest.
-    projected_packages = _project_apm_packages(packages)
+    # Legacy Host-only staging retains its existing exclusion. Profile
+    # staging also feeds APM's strict MCP-only preflight, which inspects
+    # every locked package source, including those without MCPs. The
+    # code-review package is present at its locked commit even though its
+    # path was absent at a newer upstream revision (CI 48743801068).
+    # Keep the complete declaration set; the pinned frozen install must
+    # restore and verify it, never resolve the moving upstream ref.
+    projected_packages = list(packages) if complete_locked_sources else _project_apm_packages(packages)
     if not projected_packages and not servers:
         stop("Host V2 manifest would have no dependencies")
     manifest = {
@@ -721,6 +725,8 @@ def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None
     require_writer_profile(home, runtime_profile)
     print(sync_native_tui(home))
     _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
+    if runtime_profile is not None:
+        _, rendered, _ = prepare_apm_manifest(complete_locked_sources=True)
     previously_managed = _runtime_skill_ownership()
     previously_managed.update(_previous_snapshot_skill_names(home))
 

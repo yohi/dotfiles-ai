@@ -205,7 +205,7 @@ def replay_host(*, all_clients: bool = False) -> dict[str, Any]:
         raise ProfileError(f"APM {expected_version} executable not found; run make install-apm")
     if apm.apm_version(command) != expected_version:
         raise ProfileError(f"APM version differs from pin {expected_version}; run make update-apm")
-    _, manifest_text, _ = apm.prepare_apm_manifest()
+    _, manifest_text, _ = apm.prepare_apm_manifest(complete_locked_sources=True)
     with tempfile.TemporaryDirectory(prefix="dotfiles-ai-profile-stage-") as directory:
         stage = Path(directory)
         apm.stage_apm_source(stage, manifest_text)

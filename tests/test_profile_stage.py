@@ -193,3 +193,20 @@ def test_all_client_smoke_uses_shared_project_and_skips_compile(tmp_path, monkey
     assert report["status"] == "FROZEN_ALL_CLIENT_CANDIDATES_CHECKED"
     assert report["client_mcp_counts"] == {"codex": 8, "claude": 8, "antigravity": 6}
     assert report["deployed"] is False
+
+
+def test_profile_source_retains_all_locked_package_declarations(manifest, lock):
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    apm = contract["_load_sync_apm"]()
+    complete, rendered, _ = apm.prepare_apm_manifest(complete_locked_sources=True)
+    assert complete["dependencies"]["apm"] == manifest["dependencies"]["apm"]
+    assert yaml.safe_load(rendered)["dependencies"]["apm"] == manifest["dependencies"]["apm"]
+    excluded = "anthropics/claude-code//plugins/code-review"
+    assert excluded in complete["dependencies"]["apm"]
+    row = next(item for item in lock["dependencies"]
+               if item["repo_url"] == "anthropics/claude-code"
+               and item.get("virtual_path") == "plugins/code-review")
+    assert row["resolved_commit"]
+    assert complete["dependencies"]["mcp"] == manifest["dependencies"]["mcp"]
+    legacy, _, _ = apm.prepare_apm_manifest()
+    assert excluded not in legacy["dependencies"]["apm"]

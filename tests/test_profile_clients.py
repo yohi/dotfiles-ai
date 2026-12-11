@@ -236,3 +236,19 @@ def test_shared_project_replay_rejects_lock_drift(tmp_path, monkeypatch):
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
     with pytest.raises(ProfileError, match="modified the common lock"):
         profile_clients.replay_project_stage(source, "fixture-apm", with_codex=True, compile_host=False)
+
+
+@pytest.mark.parametrize("detail,expected", [
+    ("package manifest not found at /private/path", "LOCKED_PACKAGE_MANIFEST_MISSING"),
+    ("cannot parse package manifest", "LOCKED_PACKAGE_MANIFEST_INVALID"),
+    ("MCP server 'fixture' config differs from apm.lock.yaml", "LOCKED_MCP_CONFIG_MISMATCH"),
+    ("MCP server 'fixture' is no longer declared in apm.yml", "LOCKED_MCP_DECLARATION_MISSING"),
+    ("MCP server 'fixture' target 'claude' ownership is not recorded in apm.lock.yaml",
+     "UNRECORDED_TARGET_OWNERSHIP"),
+])
+def test_specific_frozen_reason_precedes_generic_headline(detail, expected):
+    result = subprocess.CompletedProcess(
+        ["fixture"], 1, b"--frozen: apm.lock.yaml is out of sync with apm.yml.",
+        (detail + " fixture-secret").encode(),
+    )
+    assert replay_failure_reason(result) == expected

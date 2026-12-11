@@ -57,6 +57,13 @@ text from .env.
 
 The existing Host stage builder runs one complete frozen project replay
 with `--target opencode,codex` for profile sync and the all-client smoke.
+Profile staging retains all SSOT dependency declarations, including the
+locked code-review plugin (the normal CI frozen install restored its fixed
+commit at 506ce03). The legacy Host-only exclusion is not applied to the
+profile stage because subsequent strict MCP-only preflight inspects every
+locked package source. This does not change the committed lock or permit
+floating-ref resolution. The profile stage may now include the already
+locked code-review command; the legacy path is unchanged.
 Codex reads the validated native TOML from that shared stage; there is no
 second Codex install or dependency-tree copy. The all-client MCP smoke omits
 the separate Host compile; actual deployment still compiles and checks the
@@ -69,7 +76,8 @@ Antigravity MCP inventory; success has not yet been established.
 Fixed progress messages identify stage start/end and elapsed seconds without
 exposing raw APM logs. Claude user-scope replay additionally isolates HOME,
 APM_HOME and the native Claude target. No user-scope target ownership is
-fabricated in the project lock. The all-client smoke runs independent
+fabricated in the project lock. Its absence can still block Claude even
+after the full dependency-source mismatch is corrected. The all-client smoke runs independent
 candidates and reports passed counts and safe failure categories (never
 raw APM logs); any failure or inventory mismatch stops publication. APM 0.40.0 uses the short native key `atlassian-mcp-server`
 for the locked registry declaration `com.atlassian/atlassian-mcp-server`.
