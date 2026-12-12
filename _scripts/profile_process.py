@@ -131,7 +131,11 @@ def run_bounded_streaming(
                 break
             collected.append(line or "")
             on_line(line or "")
-    except queue.Empty:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise queue.Empty
+        process.wait(timeout=remaining)
+    except (queue.Empty, subprocess.TimeoutExpired):
         _signal_group(process.pid, signal.SIGTERM)
         time.sleep(0.2)
         _signal_group(process.pid, signal.SIGKILL)
@@ -144,5 +148,4 @@ def run_bounded_streaming(
         _signal_group(process.pid, signal.SIGKILL)
         process.wait()
         raise
-    process.wait()
     return ProcessResult(command, process.returncode, "", "\n".join(collected))

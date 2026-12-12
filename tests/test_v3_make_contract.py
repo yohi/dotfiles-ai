@@ -319,6 +319,14 @@ class Fixture:
 
         real_git = shutil.which("git")
         assert real_git is not None
+        fake_apm_guard = fakebin / "apm"
+        fake_apm_guard.write_text(
+            "#!/usr/bin/env bash\n"
+            "echo 'fixture APM was not installed through fake uv' >&2\n"
+            "exit 97\n",
+            encoding="utf-8",
+        )
+        fake_apm_guard.chmod(0o755)
         fakes = {
             "uv": FAKE_UV,
             "npm": FAKE_NPM,
@@ -359,8 +367,12 @@ class Fixture:
             if key.startswith("OPENCODE_") or key in (
                 "AGENT_MODE", "OPCODE_LATEST_TAG", "HOST_V2_APM_BIN",
                 "ANTIGRAVITY_MCP_REPO", "ANTIGRAVITY_APM_ROOT",
+                "DOTFILES_AI_PROFILE", "DOTFILES_V3_LOCK_FD",
+                "DOTFILES_V3_SHARED_LOCK_FD",
             ):
                 env.pop(key)
+        assert shutil.which("uv", path=env["PATH"]) == str(fakebin / "uv")
+        assert shutil.which("apm", path=env["PATH"]) == str(fake_apm_guard)
         return cls(root=root, repo=repo, home=home, fakebin=fakebin,
                    runtime=runtime, trace=trace, env=env)
 
@@ -466,6 +478,32 @@ def test_fixture_create_ignores_tracked_files_deleted_in_worktree(
 
     assert not (fixture.repo / "deleted.txt").exists()
     assert (fixture.repo / "kept.txt").read_text(encoding="utf-8") == "kept\n"
+
+
+def test_fixture_isolates_profile_locks_and_apm_resolution(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "DOTFILES_AI_PROFILE",
+        "DOTFILES_V3_LOCK_FD",
+        "DOTFILES_V3_SHARED_LOCK_FD",
+    ):
+        monkeypatch.setenv(name, "host-value")
+
+    fixture = Fixture.create(tmp_path)
+
+    assert all(name not in fixture.env for name in (
+        "DOTFILES_AI_PROFILE",
+        "DOTFILES_V3_LOCK_FD",
+        "DOTFILES_V3_SHARED_LOCK_FD",
+    ))
+    assert shutil.which("uv", path=fixture.env["PATH"]) == str(fixture.fakebin / "uv")
+    assert shutil.which("apm", path=fixture.env["PATH"]) == str(fixture.fakebin / "apm")
+    assert not (fixture.repo / ".env").exists()
+
+    installed = fixture.make("install-apm")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    assert shutil.which("apm", path=fixture.env["PATH"]) == str(fixture.fakebin / "apm")
+    assert _has(fixture.trace_lines(), "uv", "tool", "install", f"apm-cli=={APM_PIN}")
 
 
 # -- trace assertion helpers ---------------------------------------------
@@ -668,6 +706,8 @@ def _sync_fixture(tmp_path: Path, *home_dirs: str) -> Fixture:
     "sync-codex-apm-mcp-impl",
     "sync-claude-apm-mcp-impl",
     "setup-antigravity-mcp-impl",
+    "apm-frozen-replay-impl",
+    "seed-runtime-skills-impl",
 ])
 def test_internal_make_writer_targets_refuse_direct_execution(
     tmp_path: Path, target: str,
@@ -817,8 +857,11 @@ def test_canonical_profile_make_links_keep_matching_pending_lock(
     ).is_symlink()
 
 
+@pytest.mark.parametrize("target", [
+    "sync-codex-apm-seed", "apm-frozen-replay", "seed-runtime-skills",
+])
 def test_public_legacy_make_target_rejects_concurrent_apply_lock(
-    tmp_path: Path,
+    tmp_path: Path, target: str,
 ) -> None:
     """The public entry's entire nested write remains excluded by an apply."""
     fixture = Fixture.create(tmp_path)
@@ -845,7 +888,7 @@ with apply_lock(Path(sys.argv[2])):
     try:
         assert process.stdout is not None
         assert process.stdout.readline().strip() == "LOCKED"
-        result = fixture.make("sync-codex-apm-seed")
+        result = fixture.make(target)
     finally:
         if process.stdin is not None:
             process.stdin.write("\n")
@@ -1039,6 +1082,59 @@ def test_sync_fixture_does_not_use_inherited_antigravity_apm_roots(
     assert result.returncode == 0, result.stdout + result.stderr
     assert sentinel.read_text(encoding="utf-8") == "must remain untouched\n"
     assert not (outside / ".agents").exists()
+
+
+@pytest.mark.parametrize("target", ["apm-frozen-replay", "seed-runtime-skills"])
+@pytest.mark.parametrize("condition", [
+    "none", "personal-active", "work-active", "personal-pending", "work-pending",
+    "environment", "env-file", "invalid-env-file", "invalid-lock", "inherited-profile",
+])
+def test_root_apm_writer_profile_contract(
+    tmp_path: Path, target: str, condition: str,
+) -> None:
+    fixture = Fixture.create(tmp_path)
+    fixture.env.pop("DOTFILES_AI_PROFILE", None)
+    fixture.env.pop("DOTFILES_V3_LOCK_FD", None)
+    installed = fixture.make("install-apm")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    fixture.trace.unlink(missing_ok=True)
+    config = fixture.home / ".codex/config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("sentinel\n", encoding="utf-8")
+    overrides: dict[str, str] = {}
+    if condition.endswith(("-active", "-pending")):
+        profile, status = condition.split("-")
+        receipt = fixture.home / ".config/opencode-v2/.runtime-profile.json"
+        receipt.parent.mkdir(parents=True, exist_ok=True)
+        receipt.write_text(json.dumps({"profile": profile, "status": status}))
+        receipt.chmod(0o600)
+    elif condition in {"environment", "inherited-profile"}:
+        overrides["DOTFILES_AI_PROFILE"] = "work"
+    elif condition in {"env-file", "invalid-env-file"}:
+        value = "work" if condition == "env-file" else "invalid"
+        (fixture.repo / ".env").write_text(f"DOTFILES_AI_PROFILE={value}\n")
+    elif condition == "invalid-lock":
+        overrides["DOTFILES_V3_LOCK_FD"] = "987654"
+    lockfile = fixture.repo / "apm.lock.yaml"
+    before_lock = lockfile.read_bytes()
+    before_home = fixture.home_file_hashes()
+    if condition == "inherited-profile":
+        result = _make_with_apply_lock(fixture, target + "-impl", env_overrides=overrides)
+    else:
+        result = fixture.make(target, env_overrides=overrides)
+    trace = fixture.trace_lines()
+    if condition == "none":
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "apm install --frozen" in trace
+        if target == "apm-frozen-replay":
+            assert "apm compile" in trace
+    else:
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "PROFILE_STOP:" in result.stdout + result.stderr
+        assert not any(line.startswith("apm install") for line in trace)
+        assert fixture.home_file_hashes() == before_home
+        assert not (fixture.repo / ".agents/skills").exists()
+    assert lockfile.read_bytes() == before_lock
 
 
 def test_runtime_skill_seed_refuses_an_unpinned_apm_version(

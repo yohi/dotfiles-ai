@@ -99,7 +99,13 @@ def test_invalid_receipt_fails_closed(tmp_path, monkeypatch):
         require_legacy_allowed(tmp_path, home)
 
 
-def test_legacy_writer_lock_conflicts_with_apply_writer(tmp_path):
+def test_legacy_writer_lock_conflicts_with_apply_writer(tmp_path, monkeypatch):
+    for name in (
+        "DOTFILES_AI_PROFILE",
+        "DOTFILES_V3_LOCK_FD",
+        "DOTFILES_V3_SHARED_LOCK_FD",
+    ):
+        monkeypatch.delenv(name, raising=False)
     script = """
 import sys
 from pathlib import Path
@@ -109,8 +115,7 @@ with apply_lock(Path(sys.argv[2])):
     print("LOCKED", flush=True)
     sys.stdin.readline()
 """
-    env = {**os.environ, "DOTFILES_V3_LOCK_FD": ""}
-    env.pop("DOTFILES_V3_LOCK_FD")
+    env = os.environ.copy()
     process = subprocess.Popen(
         [sys.executable, "-c", script, str(ROOT / "_scripts"), str(tmp_path)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -153,7 +158,12 @@ def test_managed_mcp_link_refuses_profile_without_canonical_lock(tmp_path, monke
 
 
 def test_managed_mcp_link_runs_under_matching_canonical_lock(tmp_path, monkeypatch):
-    monkeypatch.delenv("DOTFILES_V3_LOCK_FD", raising=False)
+    for name in (
+        "DOTFILES_AI_PROFILE",
+        "DOTFILES_V3_LOCK_FD",
+        "DOTFILES_V3_SHARED_LOCK_FD",
+    ):
+        monkeypatch.delenv(name, raising=False)
     root = tmp_path / "repo"
     home = tmp_path / "home"
     root.mkdir()

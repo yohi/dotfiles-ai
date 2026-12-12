@@ -143,3 +143,26 @@ def test_streaming_runner_preserves_nonzero_exit_code(tmp_path):
 
     assert result.returncode == 7
     assert result.timed_out is False
+
+
+def test_streaming_runner_times_out_after_stderr_eof(tmp_path):
+    started = tmp_path / "started"
+    completed = tmp_path / "completed"
+    script = (
+        "import os,pathlib,signal,time;"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN);"
+        f"pathlib.Path({str(started)!r}).touch();"
+        "os.close(2);time.sleep(3);"
+        f"pathlib.Path({str(completed)!r}).touch()"
+    )
+    before = time.monotonic()
+    result = run_bounded_streaming(
+        [sys.executable, "-S", "-c", script], cwd=tmp_path, timeout=0.5,
+        on_line=lambda line: None,
+    )
+    elapsed = time.monotonic() - before
+    assert started.exists()
+    assert result.returncode == 124
+    assert result.timed_out is True
+    assert elapsed < 2.5
+    assert not completed.exists()
