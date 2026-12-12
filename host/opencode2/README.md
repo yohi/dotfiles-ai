@@ -227,8 +227,14 @@ Justice Profile; verify the active Justice profile before using S4 guidance.
 The native Work provider policy remains the security boundary; do not use
 Justice profile selection as an authorization mechanism. Project Justice
 configuration can override the active profile, so verify effective guidance.
-All Work role chains use only existing Bedrock whitelist IDs. Availability
-starts at UNKNOWN; confirm actual routes and costs before changing it.
+All Work role chains use the curated Bedrock whitelist in `apm.yml`:
+Sonnet 5.5, Opus 5.5, Haiku 5.5, GPT-6 Luna, GPT-6.1 Terra and GPT-6.2 Sol.
+The catalog uses global inference profile IDs; actual region, IAM, account
+access, data residency and inference compatibility must be verified by the
+owner. The whitelist is not an independent model-level authorization gate.
+Availability starts at UNKNOWN; confirm actual routes and costs before changing it.
+Fable, Mythos, Astra, old GPT generations, OSS and safeguard models are not
+selected for this Work catalog. No Personal model configuration is changed.
 The controller has no fallback. Existing general/explore requests remain
 unchanged; Freedom roles are not automatically bound to Justice requests.
 

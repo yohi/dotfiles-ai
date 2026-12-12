@@ -36,9 +36,18 @@ def test_work_justice_requests_are_bedrock_only():
         "amazon-bedrock/" + model
         for model in manifest["provider"]["amazon-bedrock"]["whitelist"]
     }
+    assert whitelist == {
+        "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        "amazon-bedrock/global.anthropic.claude-opus-5-5",
+        "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+        "amazon-bedrock/global.openai.gpt-6-luna",
+        "amazon-bedrock/global.openai.gpt-6.1-terra",
+        "amazon-bedrock/global.openai.gpt-6.2-sol",
+    }
     assert config["activeProfile"] == "standard"
     assert manifest["x-runtime-profiles"]["work"]["providers"]["enabled"] == ["amazon-bedrock"]
     assert set(work) == {"modelAliases"}
+    used = set()
     for request in config["requests"].values():
         agent = config["agents"][request["agent"]]
         category = config["categories"][request["category"]]
@@ -49,9 +58,11 @@ def test_work_justice_requests_are_bedrock_only():
             candidates = _expand(ref, aliases)
             assert candidates and len(candidates) == len(set(candidates))
             assert set(candidates) <= whitelist
+            used.update(candidates)
             assert set(candidates) <= set(policy["models"])
             for model in candidates:
                 assert config["policy"]["models"][model]["billingRef"] == "work-bedrock"
+    assert used == whitelist
     controller = config["requests"]["controller"]
     assert not controller["allowFallback"]
     assert _expand(config["categories"][controller["category"]]["model"], aliases) == [

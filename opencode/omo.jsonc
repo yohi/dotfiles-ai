@@ -916,7 +916,7 @@
     // 【モデルルーティング方針】
     // - Claude Opus 5.5 : 司令塔・最上位推論・高度レビュー
     // - Claude Sonnet 5.5 : 主力実装・プランニング・汎用オーケストレーション
-    // - Claude Haiku 4.5: 高速検索・スクリーニング・軽量作業
+    // - Claude Haiku 5.5: 高速検索・スクリーニング・軽量作業
     // =========================================================================
     "work": {
       // -----------------------------------------------------------------------
@@ -926,11 +926,6 @@
       //   agents / categories 側には provider/model 完全修飾名を直接記述しています。
       // -----------------------------------------------------------------------
       "models": {
-        // Claude Fable 5.1 (最上位推論)
-        "fable": {
-          "model": "amazon-bedrock/global.anthropic.claude-fable-5-1"
-        },
-
         // Claude Opus 5.5 (高性能推論)
         "opus": {
           "model": "amazon-bedrock/global.anthropic.claude-opus-5-5"
@@ -941,9 +936,18 @@
           "model": "amazon-bedrock/global.anthropic.claude-sonnet-5-5"
         },
 
-        // Claude Haiku 4.5 (超高速・軽量)
+        // Claude Haiku 5.5 (超高速・軽量)
         "haiku": {
-          "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+          "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
+        },
+        "luna": {
+          "model": "amazon-bedrock/global.openai.gpt-6-luna"
+        },
+        "terra": {
+          "model": "amazon-bedrock/global.openai.gpt-6.1-terra"
+        },
+        "sol": {
+          "model": "amazon-bedrock/global.openai.gpt-6.2-sol"
         }
       },
 
@@ -977,13 +981,13 @@
           // Librarian (外部調査)
           "librarian": {
             // "model": "haiku",
-            "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+            "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
           },
 
           // Explore (コード探索)
           "explore": {
             // "model": "haiku",
-            "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+            "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
           },
 
           // Multimodal Looker (視覚解析)
@@ -1049,10 +1053,10 @@
         "categories": {
           // Justice / Superpowers semantic worker categories (Bedrock-only)
           "sp-mechanical": {
-            "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5",
             "models": [
               {
-                "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+                "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
               },
               {
                 "model": "amazon-bedrock/global.anthropic.claude-sonnet-5-5"
@@ -1219,11 +1223,11 @@
           // クイック作業 (Haiku -> Sonnet)
           "quick": {
             // "model": "haiku",
-            "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5",
             "models": [
               {
                 // "model": "haiku",
-                "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+                "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
               },
               {
                 // "model": "sonnet",
@@ -1249,13 +1253,13 @@
               },
               {
                 // "model": "haiku",
-                "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+                "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
               }
             ],
             // Explicit Bedrock-only runtime fallback (OmO v4.19.4).
             "fallback_models": [
               {
-                "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+                "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
               }
             ]
           },
@@ -1271,13 +1275,13 @@
               },
               {
                 // "model": "haiku",
-                "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+                "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
               }
             ],
             // Explicit Bedrock-only runtime fallback (OmO v4.19.4).
             "fallback_models": [
               {
-                "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+                "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
               }
             ]
           },
@@ -1339,13 +1343,13 @@
               },
               {
                 // "model": "haiku",
-                "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+                "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
               }
             ],
             // Explicit Bedrock-only runtime fallback (OmO v4.19.4).
             "fallback_models": [
               {
-                "model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
+                "model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"
               }
             ]
           }

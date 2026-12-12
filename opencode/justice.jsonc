@@ -78,16 +78,17 @@
       "modelAliases": {
         "bedrock-sonnet": {"model": "amazon-bedrock/global.anthropic.claude-sonnet-5-5"},
         "bedrock-opus": {"model": "amazon-bedrock/global.anthropic.claude-opus-5-5"},
-        "bedrock-haiku": {"model": "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"},
-        "bedrock-luna": {"model": "amazon-bedrock/openai.gpt-5.6-luna"},
-        "bedrock-sol": {"model": "amazon-bedrock/openai.gpt-5.6-sol"},
+        "bedrock-haiku": {"model": "amazon-bedrock/global.anthropic.claude-haiku-5-5"},
+        "bedrock-luna": {"model": "amazon-bedrock/global.openai.gpt-6-luna"},
+        "bedrock-sol": {"model": "amazon-bedrock/global.openai.gpt-6.2-sol"},
+        "bedrock-terra": {"model": "amazon-bedrock/global.openai.gpt-6.1-terra"},
         "controller-model": {"model": "@bedrock-sonnet"},
         "architecture": {"models": ["@bedrock-opus", "@bedrock-sonnet"]},
         "planning": {"models": ["@bedrock-sonnet", "@bedrock-luna"]},
         "plan-review": {"models": ["@bedrock-sol", "@bedrock-sonnet"]},
-        "coding": {"models": ["@bedrock-luna", "@bedrock-sonnet"]},
-        "complex-coding": {"models": ["@bedrock-opus", "@bedrock-luna"]},
-        "debugging": {"models": ["@bedrock-luna", "@bedrock-sonnet"]},
+        "coding": {"models": ["@bedrock-terra", "@bedrock-sonnet"]},
+        "complex-coding": {"models": ["@bedrock-opus", "@bedrock-sol"]},
+        "debugging": {"models": ["@bedrock-terra", "@bedrock-sonnet"]},
         "review": {"models": ["@bedrock-sol", "@bedrock-sonnet"]},
         "spec-review": {"models": ["@bedrock-sonnet", "@bedrock-sol"]},
         "exploration": {"models": ["@bedrock-haiku", "@bedrock-sonnet"]},
@@ -174,9 +175,10 @@
     "models": {
       "amazon-bedrock/global.anthropic.claude-sonnet-5-5": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
       "amazon-bedrock/global.anthropic.claude-opus-5-5": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
-      "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
-      "amazon-bedrock/openai.gpt-5.6-luna": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
-      "amazon-bedrock/openai.gpt-5.6-sol": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
+      "amazon-bedrock/global.anthropic.claude-haiku-5-5": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
+      "amazon-bedrock/global.openai.gpt-6-luna": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
+      "amazon-bedrock/global.openai.gpt-6.2-sol": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
+      "amazon-bedrock/global.openai.gpt-6.1-terra": { "billingRef": "work-bedrock", "availability": "UNKNOWN" },
       "openai/gpt-6-luna": { "billingRef": "chatgpt-plus", "availability": "UNKNOWN" },
       "openai/gpt-6.2-sol": { "billingRef": "chatgpt-plus", "availability": "UNKNOWN" },
       "claude-agent/sonnet": { "billingRef": "claude-pro", "availability": "UNKNOWN" },
@@ -185,8 +187,8 @@
       "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash": { "billingRef": "ollama-cloud-pro-legacy", "availability": "UNKNOWN" }
     },
     "agents": {
-      "general": { "models": ["amazon-bedrock/global.anthropic.claude-sonnet-5-5","amazon-bedrock/global.anthropic.claude-opus-5-5","amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0","amazon-bedrock/openai.gpt-5.6-luna","amazon-bedrock/openai.gpt-5.6-sol","openai/gpt-6-luna","openai/gpt-6.2-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["controller","architecture","planning","plan-review","implementation","complex-implementation","debugging","review","spec-review","mechanical","writing"] },
-      "explore": { "models": ["amazon-bedrock/global.anthropic.claude-sonnet-5-5","amazon-bedrock/global.anthropic.claude-opus-5-5","amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0","amazon-bedrock/openai.gpt-5.6-luna","amazon-bedrock/openai.gpt-5.6-sol","openai/gpt-6-luna","openai/gpt-6.2-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["exploration","research"] }
+      "general": { "models": ["amazon-bedrock/global.anthropic.claude-sonnet-5-5","amazon-bedrock/global.anthropic.claude-opus-5-5","amazon-bedrock/global.anthropic.claude-haiku-5-5","amazon-bedrock/global.openai.gpt-6-luna","amazon-bedrock/global.openai.gpt-6.2-sol","amazon-bedrock/global.openai.gpt-6.1-terra","openai/gpt-6-luna","openai/gpt-6.2-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["controller","architecture","planning","plan-review","implementation","complex-implementation","debugging","review","spec-review","mechanical","writing"] },
+      "explore": { "models": ["amazon-bedrock/global.anthropic.claude-sonnet-5-5","amazon-bedrock/global.anthropic.claude-opus-5-5","amazon-bedrock/global.anthropic.claude-haiku-5-5","amazon-bedrock/global.openai.gpt-6-luna","amazon-bedrock/global.openai.gpt-6.2-sol","amazon-bedrock/global.openai.gpt-6.1-terra","openai/gpt-6-luna","openai/gpt-6.2-sol","claude-agent/sonnet","cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code","cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash","cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"], "categories": ["exploration","research"] }
     }
   }
 }
