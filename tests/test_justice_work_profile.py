@@ -109,3 +109,17 @@ def test_projected_justice_profiles_and_freedom_bindings():
             assert category in result["policy"]["agents"][agent]["categories"]
         assert result["requests"]["controller"]["allowFallback"] is False
         assert result["requests"]["librarian"]["agent"] == "explore"
+
+
+def test_disabled_personal_subscription_routes_absent():
+    config = _config()
+    excluded = ("custom-opencode-go/", "custom-command-code/")
+    assert not {"goto-kimi", "goto-glm", "command-kimi", "command-deepseek"} & config["modelAliases"].keys()
+    assert all(not any(part in model for part in excluded) for model in config["policy"]["models"])
+    for agent in config["policy"]["agents"].values():
+        assert all(not any(part in model for part in excluded) for model in agent["models"])
+    for name in ("standard", *config["profiles"]):
+        aliases = {**config["modelAliases"], **config["profiles"].get(name, {}).get("modelAliases", {})}
+        for category in config["categories"].values():
+            assert all(not any(part in model for part in excluded)
+                       for model in _expand(category["model"], aliases))

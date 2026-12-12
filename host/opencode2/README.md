@@ -238,8 +238,10 @@ not be reported as successful S4 guidance. Controller has no fallback.
 Actual native agent IDs, co-load/hook order, project override behavior,
 S4 activation and model routes are not yet proven on OpenCode 2.5.1.
 Do not enable Session Preparation or handoff (upstream G3 failed).
-Personal model priorities use the existing ChatGPT Plus, Claude, Ollama
-Cloud, OpenCode Go and Command Code routes; all availability remains UNKNOWN.
+Personal Justice model priorities use ChatGPT Plus, Claude and Ollama Cloud.
+OpenCode Go and Command Code GOAT role candidates, aliases and policy entries
+are commented out in the source; existing APM provider definitions are unchanged.
+All availability remains UNKNOWN.
 Work uses the six curated Global Bedrock IDs; actual account/IAM/region
 availability, cost and data residency remain owner checks.
 

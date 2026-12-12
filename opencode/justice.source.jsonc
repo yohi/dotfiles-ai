@@ -1,6 +1,8 @@
 // vim: ft=jsonc
 // Managed Justice source. Runtime profile sync renders opencode/justice.jsonc.
 // Edit this source only; all availability remains UNKNOWN until verified.
+// OpenCode Go / Command Code GOAT routes are disabled by owner request.
+// To restore, reconcile aliases, role chains and policy together, including JSON commas.
 // The generated Global configuration is profile-specific; do not edit it in Model Manager.
 {
   "schemaVersion": 1,
@@ -36,9 +38,9 @@
     "planning": {
       "models": [
         "@kimi-code",
-        "@sonnet",
-        "@goto-kimi",
-        "@command-kimi"
+        "@sonnet"
+        // "@goto-kimi",
+        // "@command-kimi"
       ]
     },
     "plan-review": {
@@ -51,32 +53,32 @@
     "coding": {
       "models": [
         "@kimi-code",
-        "@luna",
-        "@goto-kimi",
-        "@command-kimi"
+        "@luna"
+        // "@goto-kimi",
+        // "@command-kimi"
       ]
     },
     "complex-coding": {
       "models": [
         "@luna",
         "@sol",
-        "@kimi-code",
-        "@goto-kimi"
+        "@kimi-code"
+        // "@goto-kimi"
       ]
     },
     "debugging": {
       "models": [
         "@luna",
-        "@deepseek-flash",
-        "@command-deepseek"
+        "@deepseek-flash"
+        // "@command-deepseek"
       ]
     },
     "review": {
       "models": [
         "@sol",
         "@sonnet",
-        "@deepseek-flash",
-        "@command-deepseek"
+        "@deepseek-flash"
+        // "@command-deepseek"
       ]
     },
     "spec-review": {
@@ -89,43 +91,43 @@
     "exploration": {
       "models": [
         "@glm-flash",
-        "@goto-glm",
+        // "@goto-glm",
         "@deepseek-flash"
       ]
     },
     "library-research": {
       "models": [
         "@deepseek-flash",
-        "@command-deepseek",
+        // "@command-deepseek",
         "@glm-flash"
       ]
     },
     "mechanical": {
       "models": [
         "@glm-flash",
-        "@goto-glm",
+        // "@goto-glm",
         "@deepseek-flash"
       ]
     },
     "writing": {
       "models": [
         "@kimi-code",
-        "@command-kimi",
+        // "@command-kimi",
         "@sonnet"
       ]
-    },
-    "goto-kimi": {
-      "model": "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code"
-    },
-    "command-kimi": {
-      "model": "cloudflare-ai-gateway-custom/custom-command-code/moonshotai/kimi-k2.7-code"
-    },
-    "goto-glm": {
-      "model": "cloudflare-ai-gateway-custom/custom-opencode-go/glm-5.3-flash"
-    },
-    "command-deepseek": {
-      "model": "cloudflare-ai-gateway-custom/custom-command-code/deepseek/deepseek-v4.1-flash"
     }
+    // "goto-kimi": {
+      // "model": "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code"
+    // },
+    // "command-kimi": {
+      // "model": "cloudflare-ai-gateway-custom/custom-command-code/moonshotai/kimi-k2.7-code"
+    // },
+    // "goto-glm": {
+      // "model": "cloudflare-ai-gateway-custom/custom-opencode-go/glm-5.3-flash"
+    // },
+    // "command-deepseek": {
+      // "model": "cloudflare-ai-gateway-custom/custom-command-code/deepseek/deepseek-v4.1-flash"
+    // }
   },
   "agents": {
     "general": {
@@ -692,23 +694,23 @@
       "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash": {
         "billingRef": "ollama-cloud-pro-legacy",
         "availability": "UNKNOWN"
-      },
-      "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code": {
-        "billingRef": "opencode-go",
-        "availability": "UNKNOWN"
-      },
-      "cloudflare-ai-gateway-custom/custom-command-code/moonshotai/kimi-k2.7-code": {
-        "billingRef": "command-code-goat",
-        "availability": "UNKNOWN"
-      },
-      "cloudflare-ai-gateway-custom/custom-opencode-go/glm-5.3-flash": {
-        "billingRef": "opencode-go",
-        "availability": "UNKNOWN"
-      },
-      "cloudflare-ai-gateway-custom/custom-command-code/deepseek/deepseek-v4.1-flash": {
-        "billingRef": "command-code-goat",
-        "availability": "UNKNOWN"
       }
+      // "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code": {
+        // "billingRef": "opencode-go",
+        // "availability": "UNKNOWN"
+      // },
+      // "cloudflare-ai-gateway-custom/custom-command-code/moonshotai/kimi-k2.7-code": {
+        // "billingRef": "command-code-goat",
+        // "availability": "UNKNOWN"
+      // },
+      // "cloudflare-ai-gateway-custom/custom-opencode-go/glm-5.3-flash": {
+        // "billingRef": "opencode-go",
+        // "availability": "UNKNOWN"
+      // },
+      // "cloudflare-ai-gateway-custom/custom-command-code/deepseek/deepseek-v4.1-flash": {
+        // "billingRef": "command-code-goat",
+        // "availability": "UNKNOWN"
+      // }
     },
     "agents": {
       "general": {
@@ -724,11 +726,11 @@
           "claude-agent/sonnet",
           "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code",
           "cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash",
-          "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash",
-          "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code",
-          "cloudflare-ai-gateway-custom/custom-command-code/moonshotai/kimi-k2.7-code",
-          "cloudflare-ai-gateway-custom/custom-opencode-go/glm-5.3-flash",
-          "cloudflare-ai-gateway-custom/custom-command-code/deepseek/deepseek-v4.1-flash"
+          "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"
+          // "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code",
+          // "cloudflare-ai-gateway-custom/custom-command-code/moonshotai/kimi-k2.7-code",
+          // "cloudflare-ai-gateway-custom/custom-opencode-go/glm-5.3-flash",
+          // "cloudflare-ai-gateway-custom/custom-command-code/deepseek/deepseek-v4.1-flash"
         ],
         "categories": [
           "controller",
@@ -757,11 +759,11 @@
           "claude-agent/sonnet",
           "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code",
           "cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash",
-          "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash",
-          "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code",
-          "cloudflare-ai-gateway-custom/custom-command-code/moonshotai/kimi-k2.7-code",
-          "cloudflare-ai-gateway-custom/custom-opencode-go/glm-5.3-flash",
-          "cloudflare-ai-gateway-custom/custom-command-code/deepseek/deepseek-v4.1-flash"
+          "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"
+          // "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code",
+          // "cloudflare-ai-gateway-custom/custom-command-code/moonshotai/kimi-k2.7-code",
+          // "cloudflare-ai-gateway-custom/custom-opencode-go/glm-5.3-flash",
+          // "cloudflare-ai-gateway-custom/custom-command-code/deepseek/deepseek-v4.1-flash"
         ],
         "categories": [
           "exploration",
