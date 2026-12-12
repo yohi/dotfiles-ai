@@ -216,6 +216,22 @@ Verify Model Manager's last observed preset decision during ordinary use.
 Preset enablement does not enable S4 or Daily, change the Native model,
 or establish quality/token savings.
 
+
+### Work Justice profile (Bedrock only)
+
+The tracked `justice.jsonc` contains a manual `work` Profile. On a Work host,
+select `work` in Justice Model Manager (or set `activeProfile` to `work` in
+an explicitly authorized local edit). The committed default remains
+`standard`. `DOTFILES_AI_PROFILE=work` does not automatically select a
+Justice Profile; verify the active Justice profile before using S4 guidance.
+The native Work provider policy remains the security boundary; do not use
+Justice profile selection as an authorization mechanism. Project Justice
+configuration can override the active profile, so verify effective guidance.
+All Work role chains use only existing Bedrock whitelist IDs. Availability
+starts at UNKNOWN; confirm actual routes and costs before changing it.
+The controller has no fallback. Existing general/explore requests remain
+unchanged; Freedom roles are not automatically bound to Justice requests.
+
 ## Host V2 Freedom Agent Library
 
 Freedom `@yohi/freedom@0.1.0` is selected only for Host V2, after the
