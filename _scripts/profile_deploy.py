@@ -5,10 +5,12 @@ the Host receipt becomes active. Legacy writers cannot overwrite the profile.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import runpy
+import stat
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,7 @@ from typing import Any
 
 import yaml
 
+from justice_profile import ACTIVE as JUSTICE_ACTIVE, MAX_JUSTICE, SOURCE as JUSTICE_SOURCE, render_justice
 from profile_process import run_bounded_streaming
 from profile_resolver import ProfileError, project_mcp, resolve_profile, select_profile
 from profile_stage import MAX_LOCK, lock_inventory, read_profile_value, read_regular, run
@@ -70,7 +73,7 @@ def require_writer_profile(home: Path, requested: str | None) -> None:
         if read_profile_value(ROOT) is not None:
             raise ProfileError("legacy Host apply refused; use explicit profile sync")
         return
-    if receipt != {"profile": requested, "status": "pending"}:
+    if receipt is None or receipt.get("profile") != requested or receipt.get("status") != "pending":
         raise ProfileError("profile writer requires a matching pending receipt")
     if select_profile(os.environ, read_profile_value(ROOT)) != requested:
         raise ProfileError("profile selection changed before writer")
@@ -209,6 +212,61 @@ def _as_text(stream: str | bytes) -> str:
     return stream
 
 
+# Exact Git blobs of the previously tracked Global source; no arbitrary local
+# configuration is adopted. Local edits require explicit owner reconciliation.
+_LEGACY_JUSTICE_BLOBS = frozenset({
+    "3455f28bc0b1616126fb6aa9c12b1c5e92062ce0",
+    "0fe9363144fc18716c666b051035a394b4c6ffd2",
+})
+
+
+def _justice_bytes(directory: Path) -> bytes | None:
+    if not directory.exists():
+        return None
+    path = check_chain(directory, JUSTICE_ACTIVE)
+    if not path.exists():
+        return None
+    info = path.stat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_nlink != 1):
+        raise ProfileError("unsafe existing Justice configuration")
+    return read_regular(directory, Path(JUSTICE_ACTIVE), MAX_JUSTICE)
+
+
+def _justice_preflight(home: Path, candidate: bytes) -> bytes | None:
+    before = _justice_bytes(config_directory(home))
+    if before is None or before == candidate:
+        return before
+    receipt = read_runtime_profile(home) or {}
+    if hashlib.sha256(before).hexdigest() == receipt.get("justice_sha256"):
+        return before
+    header = f"blob {len(before)}\\0".encode("ascii")
+    if hashlib.sha1(header + before, usedforsecurity=False).hexdigest() in _LEGACY_JUSTICE_BLOBS:
+        return before
+    raise ProfileError("existing Justice configuration differs; back up and reconcile before sync")
+
+
+def _publish_justice(home: Path, before: bytes | None, candidate: bytes) -> None:
+    directory = config_directory(home)
+    if directory != ROOT / "opencode" or _justice_bytes(directory) != before:
+        raise ProfileError("Justice configuration changed during profile deployment")
+    path = check_chain(directory, JUSTICE_ACTIVE)
+    fd, tmp = tempfile.mkstemp(prefix=".justice-profile-", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(candidate)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if _justice_bytes(directory) != before:
+            raise ProfileError("Justice configuration changed before publication")
+        os.replace(tmp, path)
+        if _justice_bytes(directory) != candidate:
+            raise ProfileError("Justice publication verification failed")
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+
+
 def apply_profile(home: Path) -> dict[str, Any]:
     """Explicit guarded multi-client transaction. Failure leaves pending."""
     from profile_clients import configured_targets, verify_clients
@@ -220,9 +278,20 @@ def apply_profile(home: Path) -> dict[str, Any]:
         _require_guarded_install(home)
         require_profile_quiescence(home)
         runpy.run_path(str(ROOT / "_scripts/sync_apm_all.py"))["protect_tracked_generated"]()
+        contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+        manifest = contract["load_manifest"](ROOT / "apm.yml")
+        candidate = render_justice(read_regular(ROOT, Path(JUSTICE_SOURCE), MAX_JUSTICE),
+                                   resolve_profile(manifest, name),
+                                   contract["render_profile_host_config"](manifest, name))
+        if hashlib.sha256(candidate).hexdigest() != planned["justice_sha256"]:
+            raise ProfileError("Justice candidate changed during preflight")
+        before = _justice_preflight(home, candidate)
         # All local profile preflight is complete; no native launch may now
         # pass until the existing writer and all of its post-apply steps finish.
-        _write_receipt(home, {"profile": name, "status": "pending"})
+        pending = {"profile": name, "status": "pending"}
+        if before is not None:
+            pending["justice_sha256"] = hashlib.sha256(before).hexdigest()
+        _write_receipt(home, pending)
         _make(home, "setup-opencode")
         _require_user_overlay(home)
         _run_sync_child(name)
@@ -242,7 +311,10 @@ def apply_profile(home: Path) -> dict[str, Any]:
             raise ProfileError("profile or lock changed during final publication")
         _require_user_overlay(home)
         require_profile_quiescence(home)
+        _publish_justice(home, before, candidate)
         value = {"profile": name, "status": "active", **runtime_config_hashes(home)}
+        if value["justice_sha256"] != planned["justice_sha256"]:
+            raise ProfileError("Justice configuration differs from plan")
         _write_receipt(home, value)
         require_runtime_profile(home)
     return {**planned, "status": "PROFILE_APPLIED", "deployed": True,

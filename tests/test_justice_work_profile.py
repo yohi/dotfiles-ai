@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _config():
-    text = (ROOT / "opencode/justice.jsonc").read_text(encoding="utf-8")
+    text = (ROOT / "opencode/justice.source.jsonc").read_text(encoding="utf-8")
     return json.loads("\n".join(
         line for line in text.splitlines() if not line.lstrip().startswith("//")
     ))
@@ -79,3 +79,33 @@ def test_work_does_not_replace_personal_role_chains():
         for category in config["categories"].values():
             assert all(not model.startswith("amazon-bedrock/")
                        for model in _expand(category["model"], aliases))
+
+
+def test_projected_justice_profiles_and_freedom_bindings():
+    import runpy
+    import sys
+    sys.path.insert(0, str(ROOT / "_scripts"))
+    from justice_profile import render_justice, ROLE_AGENTS
+    from profile_resolver import resolve_profile
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    source = (ROOT / "opencode/justice.source.jsonc").read_bytes()
+    for name in ("personal", "work"):
+        profile = resolve_profile(manifest, name)
+        host = contract["render_profile_host_config"](manifest, name)
+        data = render_justice(source, profile, host)
+        assert data == render_justice(source, profile, host)
+        result = json.loads(data)
+        assert result["activeProfile"] == ("work" if name == "work" else "standard")
+        assert set(result["profiles"]) == {result["activeProfile"]}
+        assert set(result["policy"]["models"])
+        assert all(model.split("/", 1)[0] in profile.providers for model in result["policy"]["models"])
+        assert set(result["requests"]) == set(ROLE_AGENTS)
+        for role, agent in ROLE_AGENTS.items():
+            req = result["requests"][role]
+            assert req["agent"] == agent
+            category = req["category"]
+            assert result["categories"][category]["agent"] == agent
+            assert category in result["policy"]["agents"][agent]["categories"]
+        assert result["requests"]["controller"]["allowFallback"] is False
+        assert result["requests"]["librarian"]["agent"] == "explore"

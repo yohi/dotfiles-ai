@@ -1,0 +1,153 @@
+"""Pure Justice 6.7 configuration projection for the selected runtime profile."""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from profile_resolver import ProfileError, RuntimeProfile
+
+SOURCE = "opencode/justice.source.jsonc"
+ACTIVE = "justice.jsonc"
+MAX_JUSTICE = 256 * 1024
+
+# Request IDs are shared across environments; Freedom only supplies execution roles.
+ROLE_AGENTS = {
+    "controller": "general",
+    "architect": "freedom/andrew",
+    "planner": "general",
+    "plan-reviewer": "freedom/andrew",
+    "implementer": "freedom/kira",
+    "complex-implementer": "freedom/kira",
+    "debugger": "freedom/kira",
+    "reviewer": "freedom/andrew",
+    "spec-reviewer": "freedom/andrew",
+    "explorer": "freedom/meyrin",
+    "librarian": "explore",
+    "mechanical": "freedom/kira",
+    "writer": "general",
+}
+AGENT_DEFAULTS = {
+    "general": "controller",
+    "freedom/kira": "implementer",
+    "freedom/andrew": "reviewer",
+    "freedom/meyrin": "explorer",
+    "explore": "librarian",
+}
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result or key in {"__proto__", "constructor", "prototype"}:
+            raise ProfileError("invalid Justice source key")
+        result[key] = value
+    return result
+
+
+def _chain(spec, aliases, trail=()):
+    if not isinstance(spec, dict):
+        raise ProfileError("invalid Justice model specification")
+    if set(spec) == {"model"}:
+        refs = [spec["model"]]
+    elif set(spec) == {"models"} and isinstance(spec["models"], list):
+        refs = spec["models"]
+    else:
+        raise ProfileError("invalid Justice model specification")
+    result = []
+    for ref in refs:
+        if not isinstance(ref, str) or not ref:
+            raise ProfileError("invalid Justice model reference")
+        if ref.startswith("@"):
+            name = ref[1:]
+            if name in trail or name not in aliases or len(trail) >= 16:
+                raise ProfileError("invalid Justice alias")
+            result.extend(_chain(aliases[name], aliases, (*trail, name)))
+        else:
+            result.append(ref)
+    if not result or len(result) > 16 or len(result) != len(set(result)):
+        raise ProfileError("invalid Justice candidate chain")
+    return result
+
+
+def _model_spec(models):
+    return {"model": models[0]} if len(models) == 1 else {"models": models}
+
+
+def render_justice(source: bytes, profile: RuntimeProfile, host: dict[str, Any]) -> bytes:
+    """Render a flat, environment-specific Global policy, without inactive profiles."""
+    try:
+        if len(source) > MAX_JUSTICE:
+            raise ProfileError("Justice source exceeds size limit")
+        cfg = json.loads("\n".join(line for line in source.decode("utf-8").splitlines()
+                                   if not line.lstrip().startswith("//")),
+                         object_pairs_hook=_unique)
+        if cfg["schemaVersion"] != 1 or set(cfg["requests"]) != set(ROLE_AGENTS):
+            raise ProfileError("Justice request contract changed")
+        selected = "work" if profile.name == "work" else "standard"
+        aliases = dict(cfg["modelAliases"])
+        if selected == "work":
+            overlay = cfg["profiles"]["work"]
+            if set(overlay) != {"modelAliases"}:
+                raise ProfileError("unsupported Work Justice overlay")
+            aliases.update(overlay["modelAliases"])
+        candidates = {}
+        categories = {}
+        requests = {}
+        agent_categories = {agent: [] for agent in AGENT_DEFAULTS}
+        agent_models = {agent: set() for agent in AGENT_DEFAULTS}
+        for role, agent in ROLE_AGENTS.items():
+            old = cfg["requests"][role]
+            category = old["category"]
+            definition = cfg["categories"][category]
+            models = _chain({"model": definition["model"]}, aliases)
+            for model in models:
+                provider, sep, model_id = model.partition("/")
+                if (not sep or provider not in profile.providers
+                        or model in profile.disabled_models):
+                    raise ProfileError("Justice candidate outside runtime profile")
+                # claude-agent is native and not in the rendered static catalog;
+                # retain only the existing known identity (availability unverified).
+                if provider == "claude-agent":
+                    if model != "claude-agent/sonnet":
+                        raise ProfileError("unknown native Justice model")
+                elif model_id not in host["providers"].get(provider, {}).get("models", {}):
+                    raise ProfileError("Justice candidate absent from host catalog")
+                policy = cfg["policy"]["models"][model]
+                if (set(policy) != {"billingRef", "availability"}
+                        or policy["availability"] not in {"UNKNOWN", "AVAILABLE", "UNAVAILABLE"}):
+                    raise ProfileError("invalid Justice model policy")
+                candidates[model] = policy
+            categories[category] = {**_model_spec(models), "agent": agent}
+            requests[role] = {"agent": agent, "category": category,
+                              "allowFallback": role != "controller"}
+            agent_categories[agent].append(category)
+            agent_models[agent].update(models)
+        agents = {}
+        policy_agents = {}
+        for agent, default in AGENT_DEFAULTS.items():
+            category = requests[default]["category"]
+            models = _chain({k: v for k, v in categories[category].items()
+                             if k != "agent"}, {})
+            agents[agent] = {**_model_spec(models), "categories": agent_categories[agent]}
+            policy_agents[agent] = {"models": sorted(agent_models[agent]),
+                                    "categories": agent_categories[agent]}
+        result = {
+            "schemaVersion": 1,
+            "activeProfile": selected,
+            "profiles": {selected: {}},
+            "agents": agents,
+            "categories": categories,
+            "requests": requests,
+            "policy": {"models": candidates, "agents": policy_agents},
+        }
+        if not any(
+            (item.get("package") if isinstance(item, dict) else item) == "@yohi/freedom@0.1.0"
+            for item in host["plugins"]
+        ):
+            raise ProfileError("Freedom is required by the managed Justice agent bindings")
+        output = (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        if len(output) > MAX_JUSTICE:
+            raise ProfileError("Justice projection exceeds size limit")
+        return output
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        raise ProfileError("invalid Justice source or host catalog") from exc

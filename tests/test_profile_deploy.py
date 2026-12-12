@@ -123,6 +123,9 @@ def test_runtime_receipt_blocks_incomplete_or_drift(tmp_path, monkeypatch):
     config = tmp_path / ".config/opencode-v2/opencode/opencode.json"
     config.parent.mkdir(parents=True)
     config.write_text("{}", encoding="utf-8")
+    justice = config.parent / "justice.jsonc"
+    justice.write_text("{}", encoding="utf-8")
+    justice.chmod(0o600)
     write_receipt(tmp_path, {"profile": "work", "status": "pending"})
     with pytest.raises(RuntimeError, match="incomplete"):
         require_runtime_profile(tmp_path)
@@ -140,6 +143,10 @@ def test_runtime_receipt_blocks_incomplete_or_drift(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="overrides"):
         require_runtime_profile(tmp_path)
     monkeypatch.delenv("OPENCODE2_ALLOW_PROJECT_CONFIG")
+    justice.write_text('{"changed": true}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="changed"):
+        require_runtime_profile(tmp_path)
+    justice.write_text("{}", encoding="utf-8")
     config.write_text('{"changed": true}', encoding="utf-8")
     with pytest.raises(RuntimeError, match="changed"):
         require_runtime_profile(tmp_path)
