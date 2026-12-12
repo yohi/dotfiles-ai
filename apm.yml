@@ -149,9 +149,13 @@ dependencies:
     - yohi/agent-skills//skills/github-release-packages
     - yohi/agent-skills//skills/temporary-credential-agent
     - yohi/agent-skills//skills/agent-driven-setup
-    - yohi/chronos-graph//agent-assets/skills/chronos-memory-recall
-    - yohi/chronos-graph//agent-assets/skills/chronos-memory-save
-    - yohi/nexus//skills/code-search
+    - yohi/chronos-graph//agent-assets/skills/chronos-memory-recall#v3.3.1
+    - yohi/chronos-graph//agent-assets/skills/chronos-memory-save#v3.3.1
+    - yohi/nexus//skills/code-search#v3.0.0
+    - yohi/agent-compass//skills/agent-compass#4db47aff7430c9145f937afaea4c7883a26e14e3
+    - yohi/agent-compass//skills/agent-compass-agents-md#4db47aff7430c9145f937afaea4c7883a26e14e3
+    - yohi/agent-compass//skills/agent-compass-model-selection#4db47aff7430c9145f937afaea4c7883a26e14e3
+    - yohi/.github//skills/shared-ci-cd#78636db892a33ef3fb832828618701b0d5172fad
 
     # Official Cloudflare Agent Skills. Pin a verified upstream commit and
     # install only skill subfolders, never the root plugin (which bundles MCP).
@@ -250,7 +254,7 @@ dependencies:
       command: "npx"
       args:
         - "-y"
-        - "@yohi/nexus@2.11.1"
+        - "@yohi/nexus@3.0.0"
         - "http-bridge"
       env:
         LOG_LEVEL: "ERROR"
@@ -269,7 +273,7 @@ dependencies:
       command: "uvx"
       args:
         - "--from"
-        - "context-store-mcp[all] @ https://github.com/yohi/chronos-graph/archive/refs/tags/v3.2.1.tar.gz"
+        - "context-store-mcp[all] @ https://github.com/yohi/chronos-graph/archive/refs/tags/v3.3.1.tar.gz"
         - "context-store"
       env:
         STORAGE_BACKEND: "${env:STORAGE_BACKEND}"
