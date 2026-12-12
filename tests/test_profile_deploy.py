@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import runpy
@@ -493,3 +494,40 @@ def test_loopback_probe_ipv6_uses_literal_address(monkeypatch):
 
     monkeypatch.setattr(path_safety.socket, "socket", create)
     assert path_safety._probe_loopback("::1", 49376) == errno.ECONNREFUSED
+
+
+def test_justice_preflight_preserves_unknown_content(tmp_path, monkeypatch):
+    config = tmp_path / ".config/opencode-v2/opencode"
+    config.mkdir(parents=True)
+    path = config / "justice.jsonc"
+    path.write_bytes(b"owner local edits")
+    with pytest.raises(ProfileError, match="back up and reconcile"):
+        profile_deploy._justice_preflight(tmp_path, b"candidate")
+    assert path.read_bytes() == b"owner local edits"
+    old = b"previous tracked configuration"
+    path.write_bytes(old)
+    blob = hashlib.sha1(f"blob {len(old)}".encode("ascii") + bytes(1) + old,
+                       usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(profile_deploy, "_LEGACY_JUSTICE_BLOBS", frozenset({blob}))
+    assert profile_deploy._justice_preflight(tmp_path, b"candidate") == old
+    path.write_bytes(b"previous managed projection")
+    write_receipt(tmp_path, {
+        "profile": "work", "status": "pending",
+        "justice_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    })
+    assert profile_deploy._justice_preflight(tmp_path, b"candidate") == path.read_bytes()
+
+
+def test_justice_publication_rechecks_bytes(tmp_path, monkeypatch):
+    directory = tmp_path / "opencode"
+    directory.mkdir()
+    monkeypatch.setattr(profile_deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(profile_deploy, "config_directory", lambda _home: directory)
+    path = directory / "justice.jsonc"
+    path.write_bytes(b"previous")
+    with pytest.raises(ProfileError, match="changed"):
+        profile_deploy._publish_justice(tmp_path, b"stale", b"candidate")
+    assert path.read_bytes() == b"previous"
+    profile_deploy._publish_justice(tmp_path, b"previous", b"candidate")
+    assert path.read_bytes() == b"candidate"
+    assert path.stat().st_mode & 0o777 == 0o600

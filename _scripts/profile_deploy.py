@@ -240,7 +240,7 @@ def _justice_preflight(home: Path, candidate: bytes) -> bytes | None:
     receipt = read_runtime_profile(home) or {}
     if hashlib.sha256(before).hexdigest() == receipt.get("justice_sha256"):
         return before
-    header = f"blob {len(before)}\\0".encode("ascii")
+    header = f"blob {len(before)}".encode("ascii") + bytes(1)
     if hashlib.sha1(header + before, usedforsecurity=False).hexdigest() in _LEGACY_JUSTICE_BLOBS:
         return before
     raise ProfileError("existing Justice configuration differs; back up and reconcile before sync")

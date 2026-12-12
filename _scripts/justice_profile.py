@@ -100,6 +100,15 @@ def render_justice(source: bytes, profile: RuntimeProfile, host: dict[str, Any])
             category = old["category"]
             definition = cfg["categories"][category]
             models = _chain({"model": definition["model"]}, aliases)
+            original_agent = old["agent"]
+            original_policy = cfg["policy"]["agents"][original_agent]
+            if (category in categories or definition["agent"] != original_agent
+                    or category not in cfg["agents"][original_agent]["categories"]
+                    or category not in original_policy["categories"]
+                    or not set(models) <= set(original_policy["models"])):
+                raise ProfileError("Justice candidate outside source role policy")
+            if type(old["allowFallback"]) is not bool or (role == "controller" and old["allowFallback"]):
+                raise ProfileError("invalid Justice fallback policy")
             for model in models:
                 provider, sep, model_id = model.partition("/")
                 if (not sep or provider not in profile.providers
@@ -119,7 +128,7 @@ def render_justice(source: bytes, profile: RuntimeProfile, host: dict[str, Any])
                 candidates[model] = policy
             categories[category] = {**_model_spec(models), "agent": agent}
             requests[role] = {"agent": agent, "category": category,
-                              "allowFallback": role != "controller"}
+                              "allowFallback": old["allowFallback"]}
             agent_categories[agent].append(category)
             agent_models[agent].update(models)
         agents = {}
