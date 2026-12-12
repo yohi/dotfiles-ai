@@ -648,6 +648,52 @@ x-versions:
 # authoritative for their current consumers until Task 3/4 replace them and
 # Task 5 deletes them. MCP enablement is declared in dependencies.mcp.
 # --------------------------------------------------------------------------
+# Runtime profile selection (deployment integration pending; not active yet).
+# The APM dependency catalog and lock stay common to both profiles.
+x-runtime-profiles:
+  personal:
+    mcp:
+      enabled:
+        - cf-mcp-portal
+        - cf-mcp-portal-personal
+        - codegraph
+        - skillport
+        - nexus
+        - chronos-graph
+    providers:
+      enabled:
+        - openai
+        - claude-agent
+        - ollama-cloud
+        - opencode-go
+        - opencode
+        - google
+        - cloudflare-ai-gateway
+        - cloudflare-ai-gateway-custom
+        - cloudflare-ai-gateway-octg
+    models:
+      individual_control: true
+      default: openai/gpt-6-luna
+      disabled: []
+  work:
+    mcp:
+      enabled:
+        - cf-mcp-portal
+        - cf-mcp-portal-work
+        - com.atlassian/atlassian-mcp-server
+        - aws-mcp
+        - codegraph
+        - skillport
+        - nexus
+        - chronos-graph
+    providers:
+      enabled:
+        - amazon-bedrock
+    models:
+      individual_control: false
+      default: amazon-bedrock/global.anthropic.claude-sonnet-5-5
+      disabled: []
+
 x-opencode:
   host:
     enabled_providers:

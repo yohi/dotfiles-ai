@@ -203,7 +203,8 @@ run-claude: ## Claude Code を起動
 # エイリアス
 # ========================================
 
-.PHONY: install-claude-code install-opcode setup-claude uninstall-claude sync-claude sync-claude-apm-mcp
+.PHONY: install-claude-code install-opcode setup-claude uninstall-claude sync-claude \
+        sync-claude-apm-mcp sync-claude-apm-mcp-impl
 
 install-claude-code: install-packages-claude-code  ## Claude Codeをインストール(エイリアス)
 
@@ -224,6 +225,11 @@ sync-claude: ## apm.yml (SSOT) から Claude 用設定ファイルを生成す�
 	$(Q_ECHO) "✅ Claude 設定ファイルの生成が完了しました"
 
 sync-claude-apm-mcp: ## apm.ymlをClaudeのユーザースコープMCP設定に適用
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --run -- \
+		$(MAKE) --no-print-directory sync-claude-apm-mcp-impl
+
+sync-claude-apm-mcp-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-legacy-lock
 	@if [ -L "$(CLAUDE_APM_CONFIG_PATH)" ]; then \
 		echo "❌ Claude user config is a symlink; refusing APM atomic write: $(CLAUDE_APM_CONFIG_PATH)" >&2; \
 		exit 1; \
@@ -245,7 +251,10 @@ sync-claude-apm-mcp: ## apm.ymlをClaudeのユーザースコープMCP設定に�
 		HOME="$(HOME_DIR)" CLAUDE_CONFIG_DIR="$(CLAUDE_CONFIG_DIR)" $(APM_COMMAND) install --global --only mcp --target claude; \
 	fi
 
-setup-claude: sync-claude sync-claude-apm-mcp ## Claude Codeの設定を適用
+setup-claude: sync-claude sync-claude-apm-mcp setup-claude-links ## Claude Codeの設定を適用
+
+.PHONY: setup-claude-links
+setup-claude-links: ## Claude Code設定のリンクのみ (MCP生成なし)
 	@echo "📝 Claude Codeの設定を適用中..."
 	@# グローバル設定ディレクトリ (~/.claude) を作成
 	@mkdir -p "$(HOME_DIR)/.claude"

@@ -223,6 +223,16 @@ class HostV2ModelTests(unittest.TestCase):
 
         self.assertEqual(self.target.stat().st_mode & 0o777, 0o600)
 
+    def test_apply_refuses_profile_declared_only_in_env(self):
+        (self.repo / ".env").write_text(
+            "DOTFILES_AI_PROFILE=work\n", encoding="utf-8",
+        )
+        before = self.target.read_bytes()
+        with self.assertRaisesRegex(RuntimeError, "runtime profile"):
+            models.main(["--apply"])
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assertFalse((self.dir / "model-host-sync-state.json").exists())
+
     def test_upgrade_existing_nine_provider_policy_to_claude_agent(self):
         # Mirrors the already-applied 9-provider Host V2 configuration and
         # its recorded digest. A policy-only extension must not trip the

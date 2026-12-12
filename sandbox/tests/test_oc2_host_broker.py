@@ -1424,13 +1424,16 @@ def oc2_host_broker_probe():
 class CliTests(unittest.TestCase):
     def run_main(self, *argv):
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                patch.object(oc2, 'Runner') as runner_cls, \
-                patch.object(hb, 'load_broker_ca',
-                             return_value=hb.BrokerCaCertificate(CA_DATA, CA_SHA256)), \
-                patch.dict(os.environ, {}, clear=False):
-            os.environ.pop(hb.CAPABILITY_ENV, None)
-            code = oc2.main(list(argv))
+        with tempfile.TemporaryDirectory() as temporary:
+            home = pathlib.Path(temporary)
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    patch.object(oc2.pathlib.Path, 'home', return_value=home), \
+                    patch.object(oc2, 'Runner') as runner_cls, \
+                    patch.object(hb, 'load_broker_ca',
+                                 return_value=hb.BrokerCaCertificate(CA_DATA, CA_SHA256)), \
+                    patch.dict(os.environ, {}, clear=False):
+                os.environ.pop(hb.CAPABILITY_ENV, None)
+                code = oc2.main(list(argv))
         runner_cls.assert_not_called()
         return code, out.getvalue(), err.getvalue()
 

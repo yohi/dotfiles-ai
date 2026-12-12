@@ -93,19 +93,22 @@ class VerificationRuntimePreparationTest(unittest.TestCase):
 
     def test_phase4_cli_rejects_non_dedicated_sandbox_name_before_runner(self) -> None:
         """Reject a non-dedicated Sandbox name before constructing the Runner."""
-        with patch.object(oc2, 'Runner', side_effect=AssertionError('no Sandbox CLI')):
-            result = oc2.main([
-                '--phase4-plugins',
-                '--prepare-only',
-                '--sandbox',
-                'oc2-v2',
-                '--plugin-dir',
-                '/fixture/superpowers',
-                '--akane-artifact',
-                '/fixture/akane.tgz',
-                '--sibyl-artifact',
-                '/fixture/sibyl.tgz',
-            ])
+        with tempfile.TemporaryDirectory() as temporary:
+            home = pathlib.Path(temporary)
+            with patch.object(oc2.pathlib.Path, 'home', return_value=home), \
+                    patch.object(oc2, 'Runner', side_effect=AssertionError('no Sandbox CLI')):
+                result = oc2.main([
+                    '--phase4-plugins',
+                    '--prepare-only',
+                    '--sandbox',
+                    'oc2-v2',
+                    '--plugin-dir',
+                    '/fixture/superpowers',
+                    '--akane-artifact',
+                    '/fixture/akane.tgz',
+                    '--sibyl-artifact',
+                    '/fixture/sibyl.tgz',
+                ])
 
         self.assertEqual(result, 1)
 

@@ -19,9 +19,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import NoReturn, cast
+import time
+from typing import Any, Callable, NoReturn, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
+from profile_process import run_bounded  # noqa: E402
 from v3_apply_lock import apply_lock
 
 import yaml
@@ -51,6 +53,7 @@ PRIVATE_CONFIG_DIR = ".config/opencode-v2/opencode"
 APM_SNAPSHOT_DIR = ".local/share/opencode-v2/apm-host-snapshots"
 APM_STATE_FILE = "apm-host-sync-state.json"
 APM_SNAPSHOT_ERROR = "APM snapshot is missing or outside the Host V2 private area"
+HOST_WRITER_TIMEOUT = 5 * 60
 SKILLS_ADAPTER_PATH = ".agents/skills"
 SKILLS_OWNERSHIP_FILE = ".agents/.apm-runtime-skills.json"
 COMMANDS_ADAPTER_PATH = ".opencode/commands"
@@ -60,6 +63,33 @@ AGENTS_FILE = "AGENTS.md"
 
 def stop(message: str) -> NoReturn:
     raise RuntimeError(message)
+
+
+def _progress_stage(label: str, action: Callable[[], None]) -> None:
+    """Emit fixed progress events around one write stage; never raw output."""
+    from profile_clients import progress
+
+    progress(label, "START")
+    try:
+        action()
+    except BaseException:
+        progress(label, "FAIL")
+        raise
+    progress(label, "PASS")
+
+
+def _writer_failure_reason(result: Any) -> str:
+    """Map a managed writer failure to a fixed category, not raw stderr."""
+    if getattr(result, "timed_out", False):
+        return "WRITER_TIMEOUT"
+    code = result.returncode
+    if code < 0:
+        return "WRITER_SIGNAL"
+    if code == 1:
+        return "WRITER_CONTRACT_FAILURE"
+    if code == 2:
+        return "WRITER_USAGE_FAILURE"
+    return "UNCLASSIFIED_WRITER_FAILURE"
 
 
 def _valid_justice_presets(value: object) -> bool:
@@ -236,14 +266,7 @@ def _render_apm_manifest(manifest: dict) -> str:
     )
 
 
-def prepare_apm_manifest() -> tuple[dict, str, list[HostPlugin]]:
-    """Project only APM-owned fields out of the anchor-bearing source SSOT."""
-    parsed = _load_apm_source()
-    host_plugins = project_host_plugins(parsed)
-    dependencies = parsed["dependencies"]
-    packages, servers = dependencies.get("apm"), dependencies.get("mcp")
-    if not isinstance(packages, list) or not isinstance(servers, list):
-        stop("APM SSOT must contain dependencies.apm and dependencies.mcp lists")
+def _validate_apm_manifest_metadata(parsed: dict) -> tuple[list, dict | None]:
     targets = parsed.get("targets")
     if (not isinstance(targets, list)
             or not all(isinstance(target, str) and target for target in targets)
@@ -252,16 +275,32 @@ def prepare_apm_manifest() -> tuple[dict, str, list[HostPlugin]]:
     executables = parsed.get("executables")
     if executables is not None and not isinstance(executables, dict):
         stop("APM SSOT executables policy must be a mapping")
+    if not isinstance(parsed.get("name"), str) or not parsed["name"]:
+        stop("APM SSOT name is missing")
+    return targets, executables
+
+
+def prepare_apm_manifest(*, complete_locked_sources: bool = False) -> tuple[dict, str, list[HostPlugin]]:
+    """Project only APM-owned fields out of the anchor-bearing source SSOT."""
+    parsed = _load_apm_source()
+    host_plugins = project_host_plugins(parsed)
+    dependencies = parsed["dependencies"]
+    packages, servers = dependencies.get("apm"), dependencies.get("mcp")
+    if not isinstance(packages, list) or not isinstance(servers, list):
+        stop("APM SSOT must contain dependencies.apm and dependencies.mcp lists")
+    targets, executables = _validate_apm_manifest_metadata(parsed)
     if not packages and not servers:
         stop("APM SSOT has no dependencies to synchronize")
     if any(not isinstance(item, (str, dict)) for item in [*packages, *servers]):
         stop("APM SSOT dependencies contain an unsupported entry")
-    if not isinstance(parsed.get("name"), str) or not parsed["name"]:
-        stop("APM SSOT name is missing")
-    # Exclude only the confirmed non-existent Claude Code-only plugin
-    # reference. Preserve every other dependency identity exactly so the
-    # committed lock matches the projected frozen manifest.
-    projected_packages = _project_apm_packages(packages)
+    # Legacy Host-only staging retains its existing exclusion. Profile
+    # staging also feeds APM's strict MCP-only preflight, which inspects
+    # every locked package source, including those without MCPs. The
+    # code-review package is present at its locked commit even though its
+    # path was absent at a newer upstream revision (CI 48743801068).
+    # Keep the complete declaration set; the pinned frozen install must
+    # restore and verify it, never resolve the moving upstream ref.
+    projected_packages = list(packages) if complete_locked_sources else _project_apm_packages(packages)
     if not projected_packages and not servers:
         stop("Host V2 manifest would have no dependencies")
     manifest = {
@@ -582,6 +621,7 @@ def _validate_receipt_fields(prior: dict) -> None:
     """Validate provenance; accept legacy hash fields without consulting them."""
     allowed_fields = {
         "snapshot", "mcp_sha256", "plugins_sha256", "apm_version", "source",
+        "projected_mcp",
     }
     if set(prior) - allowed_fields:
         stop("APM ownership receipt contains unsupported fields")
@@ -591,6 +631,12 @@ def _validate_receipt_fields(prior: dict) -> None:
     if (not isinstance(version, list) or len(version) != 3
             or any(type(part) is not int or part < 0 for part in version)):
         stop("APM ownership receipt version is invalid")
+    if "projected_mcp" in prior:
+        names = prior["projected_mcp"]
+        if (not isinstance(names, list)
+                or any(not isinstance(name, str) or not name for name in names)
+                or len(names) != len(set(names))):
+            stop("APM projected MCP ownership receipt is invalid")
 
 
 def _validate_receipt_snapshot(home: Path, prior: dict, servers: dict) -> None:
@@ -609,8 +655,13 @@ def _validate_receipt_snapshot(home: Path, prior: dict, servers: dict) -> None:
     staged = read_object(snapshot / OPENCODE_JSON_FILE, root=snapshot_root)
     staged_mcp = staged.get("mcp")
     if (not isinstance(staged_mcp, dict)
-            or not isinstance(staged_mcp.get("servers"), dict)
-            or set(staged_mcp["servers"]) != set(servers)):
+            or not isinstance(staged_mcp.get("servers"), dict)):
+        stop("APM snapshot MCP ownership mismatch")
+    raw_names = set(staged_mcp["servers"])
+    # Legacy receipts own the entire raw inventory. Profile receipts instead
+    # record the exact published native keys, without changing the raw snapshot.
+    owned_names = set(prior["projected_mcp"]) if "projected_mcp" in prior else raw_names
+    if not owned_names <= raw_names or set(servers) != owned_names:
         stop("APM snapshot MCP ownership mismatch")
     staged_plugins = staged.get("plugins", [])
     if not isinstance(staged_plugins, list):
@@ -680,7 +731,7 @@ def preflight(
 
 
 def _run_managed_writer(
-    stage: Path, home: Path, version: str,
+    stage: Path, home: Path, version: str, runtime_profile: str | None = None,
 ) -> None:
     """Delegate the live V2 config write to the single managed writer CLI.
 
@@ -698,24 +749,36 @@ def _run_managed_writer(
         "--stage", str(stage), "--home", str(home),
         "--apm-version", version,
     ]
+    if runtime_profile is not None:
+        command.extend(("--runtime-profile", runtime_profile))
     lock_fd = os.environ.get("DOTFILES_V3_LOCK_FD")
     try:
         pass_fds = (int(lock_fd),) if lock_fd is not None else ()
     except ValueError:
         stop("invalid shared apply lock descriptor; refusing to write")
-    result = subprocess.run(
-        command, cwd=REPO, text=True, capture_output=True, check=False,
-        pass_fds=pass_fds,
+    started = time.monotonic()
+    result = run_bounded(
+        command, cwd=REPO, text=True, timeout=HOST_WRITER_TIMEOUT,
+        pass_fds=pass_fds, stdin=subprocess.DEVNULL,
     )
     if result.stdout:
         sys.stdout.write(result.stdout)
     if result.returncode != 0:
-        stop(f"managed Host V2 writer failed: {result.stderr.strip()}")
+        elapsed = time.monotonic() - started
+        stop(f"managed Host V2 writer failed (exit={result.returncode}, "
+             f"reason={_writer_failure_reason(result)}, elapsed={elapsed:.1f}s); "
+             "the runtime profile remains pending; inspect the receipt and "
+             "rerun make sync after resolving the cause")
 
 
-def apply(apm: str, home: Path, version: str) -> None:
+def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None) -> None:
+    from profile_deploy import require_writer_profile
+
+    require_writer_profile(home, runtime_profile)
     print(sync_native_tui(home))
     _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
+    if runtime_profile is not None:
+        _, rendered, _ = prepare_apm_manifest(complete_locked_sources=True)
     previously_managed = _runtime_skill_ownership()
     previously_managed.update(_previous_snapshot_skill_names(home))
 
@@ -729,23 +792,41 @@ def apply(apm: str, home: Path, version: str) -> None:
         stage_apm_source(stage, rendered)
         (stage / ".opencode").mkdir()
         (stage / OPENCODE_JSON_FILE).write_text('{"mcp":{"servers":{}}}\n', encoding="utf-8")
-        for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
-                     ["compile", "--root", str(stage), "--target", "opencode"]):
-            # --root redirects writes only; it cannot redirect manifest input.
-            subprocess.run([apm, *args], cwd=stage, check=True)
+        if runtime_profile is not None:
+            from profile_clients import replay_project_stage
+
+            replay_project_stage(stage, apm, with_codex=True, compile_host=True)
+        else:
+            for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
+                         ["compile", "--root", str(stage), "--target", "opencode"]):
+                # Preserve the legacy writer's exact invocation contract.
+                subprocess.run([apm, *args], cwd=stage, check=True)
         normalize_host_v2_stage(stage)
         stage_shared_commands(stage)
+        client_plans = []
+        if runtime_profile is not None:
+            from profile_clients import prepare_clients
+
+            client_plans = prepare_clients(stage, home, runtime_profile, apm)
         # The staged git worktree exists only to back APM's deployed-file
         # gitignore check while APM runs; it is not part of the snapshot.
         shutil.rmtree(stage / ".git", ignore_errors=True)
         # Ownership merge, snapshot promotion, adapter swap and both receipts
         # belong to the single managed writer, not to this stage builder.
-        _run_managed_writer(stage, home, version)
+        _progress_stage("opencode: host-writer", lambda: _run_managed_writer(
+            stage, home, version, runtime_profile))
         # Refresh only after the managed writer has validated and published
         # the stage. The prior snapshot/receipt identify stale owned skills;
         # unrelated runtime entries remain untouched.
-        refresh_runtime_skills(stage, previously_managed=previously_managed)
+        _progress_stage("opencode: runtime-skills",
+                        lambda: refresh_runtime_skills(stage,
+                                                       previously_managed=previously_managed))
         print(sync_native_tui(home, write=True))
+        if runtime_profile is not None:
+            from profile_clients import publish_client
+
+            for plan in client_plans:
+                publish_client(plan)
     finally:
         # The stage was either consumed into the snapshot by the writer or is
         # abandoned after a failure; it is unpublished process scaffolding.
@@ -757,7 +838,10 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--check", action="store_true", help="read-only compatibility check")
     group.add_argument("--apply", action="store_true", help="explicit APM staging and V2-only sync")
+    parser.add_argument("--runtime-profile", choices=("personal", "work"))
     args = parser.parse_args()
+    if args.runtime_profile is not None and not args.apply:
+        parser.error("--runtime-profile requires --apply")
     home = Path(os.environ.get("HOME", ""))
     if not home.is_absolute() or not home.is_dir():
         stop("HOME must be an existing absolute directory")
@@ -789,7 +873,7 @@ def main() -> int:
             stop(f"APM version {version} does not match the manifest pin "
                  f"{expected_version}")
         print(f"APM {version}; source={REPO / 'apm.yml'}; target=opencode")
-        apply(apm, home, version)
+        apply(apm, home, version, args.runtime_profile)
     return 0
 
 

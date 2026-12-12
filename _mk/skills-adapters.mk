@@ -4,7 +4,7 @@
 
 SKILL_ADAPTERS ?= opencode claude skillport
 
-.PHONY: seed-runtime-skills setup-skill-adapters check-skill-adapters sync-skills-to-agents
+.PHONY: seed-runtime-skills seed-runtime-skills-impl setup-skill-adapters check-skill-adapters sync-skills-to-agents
 
 define link_skill_adapter
 	@if [ -e "$(1)" ] && [ ! -L "$(1)" ]; then \
@@ -22,6 +22,15 @@ endef
 # preserving custom/unmatched runtime entries; this target remains a
 # seed-only path for fresh checkouts. The root install is pin-guarded/frozen.
 seed-runtime-skills: ## Seed the shared skill runtime only when it is absent
+	@if [ -d "$(RUNTIME_SKILLS_DIR)" ]; then \
+		echo "[SKIP] Shared runtime skills already exist"; \
+	else \
+		python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --run -- \
+			$(MAKE) --no-print-directory seed-runtime-skills-impl; \
+	fi
+
+seed-runtime-skills-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-legacy-lock
 	@if [ -d "$(RUNTIME_SKILLS_DIR)" ]; then \
 		echo "[SKIP] Shared runtime skills already exist"; \
 	else \

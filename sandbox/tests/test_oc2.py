@@ -39,6 +39,146 @@ def load(name: str):
     return mod
 
 
+def test_managed_sandbox_session_requires_personal_active_profile(tmp_path, monkeypatch):
+    home = tmp_path / 'home'
+    home.mkdir()
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.delenv('DOTFILES_AI_PROFILE', raising=False)
+    monkeypatch.delenv('DOTFILES_V3_LOCK_FD', raising=False)
+    monkeypatch.delenv('DOTFILES_V3_SHARED_LOCK_FD', raising=False)
+
+    with oc2.managed_sandbox_session(home):
+        pass
+
+    config = home / '.config/opencode-v2/opencode/opencode.json'
+    config.parent.mkdir(parents=True)
+    config.write_text('{}\n')
+    receipt = home / '.config/opencode-v2/.runtime-profile.json'
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    from path_safety import runtime_config_hashes
+
+    receipt.write_text(json.dumps({
+        'profile': 'personal', 'status': 'active', **runtime_config_hashes(home),
+    }) + '\n')
+    receipt.chmod(0o600)
+    with oc2.managed_sandbox_session(home):
+        pass
+
+    monkeypatch.delenv('DOTFILES_AI_PROFILE', raising=False)
+    receipt.write_text(json.dumps({
+        'profile': 'work', 'status': 'active', **runtime_config_hashes(home),
+    }) + '\n')
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, 'Personal'):
+        with oc2.managed_sandbox_session(home):
+            pass
+
+    receipt.write_text(json.dumps({
+        'profile': 'personal', 'status': 'active', **runtime_config_hashes(home),
+    }) + '\n')
+    monkeypatch.setenv('DOTFILES_AI_PROFILE', 'work')
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, 'differs'):
+        with oc2.managed_sandbox_session(home):
+            pass
+
+
+def test_managed_sandbox_session_rejects_pending_and_invalid_receipts(tmp_path, monkeypatch):
+    home = tmp_path / 'home'
+    home.mkdir()
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.delenv('DOTFILES_AI_PROFILE', raising=False)
+    monkeypatch.delenv('DOTFILES_V3_LOCK_FD', raising=False)
+    monkeypatch.delenv('DOTFILES_V3_SHARED_LOCK_FD', raising=False)
+    receipt = home / '.config/opencode-v2/.runtime-profile.json'
+    receipt.parent.mkdir(parents=True)
+    receipt.write_text('{"profile":"personal","status":"pending"}\n')
+    receipt.chmod(0o600)
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, 'incomplete'):
+        with oc2.managed_sandbox_session(home):
+            pass
+    receipt.write_text('not-json\n')
+    with unittest.TestCase().assertRaises((ValueError, RuntimeError)):
+        with oc2.managed_sandbox_session(home):
+            pass
+
+
+def test_managed_sandbox_shared_lock_blocks_profile_apply_in_another_process(tmp_path, monkeypatch):
+    home = tmp_path / 'home'
+    home.mkdir()
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.delenv('DOTFILES_AI_PROFILE', raising=False)
+    monkeypatch.delenv('DOTFILES_V3_LOCK_FD', raising=False)
+    monkeypatch.delenv('DOTFILES_V3_SHARED_LOCK_FD', raising=False)
+    script = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from v3_apply_lock import shared_apply_lock
+with shared_apply_lock(Path(sys.argv[2])):
+    print("LOCKED", flush=True)
+    sys.stdin.readline()
+"""
+    process = subprocess.Popen(
+        [sys.executable, '-c', script, str(oc2.REPO_ROOT / '_scripts'), str(home)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, env={**os.environ, 'HOME': str(home)},
+    )
+    try:
+        assert process.stdout is not None
+        assert process.stdout.readline().strip() == 'LOCKED'
+        lock_dir = home / '.local/state/dotfiles-ai-v3'
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        lock_file = lock_dir / f'apply.{os.getuid()}.lock'
+        descriptor = os.open(lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            with unittest.TestCase().assertRaises(BlockingIOError):
+                import fcntl
+
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(descriptor)
+    finally:
+        if process.stdin is not None:
+            process.stdin.write('\n')
+            process.stdin.flush()
+        process.wait(timeout=10)
+
+
+def test_profile_apply_lock_blocks_managed_sandbox_start_in_another_process(
+    tmp_path, monkeypatch,
+):
+    home = tmp_path / 'home'
+    home.mkdir()
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.delenv('DOTFILES_AI_PROFILE', raising=False)
+    monkeypatch.delenv('DOTFILES_V3_LOCK_FD', raising=False)
+    monkeypatch.delenv('DOTFILES_V3_SHARED_LOCK_FD', raising=False)
+    script = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from v3_apply_lock import apply_lock
+with apply_lock(Path(sys.argv[2])):
+    print("LOCKED", flush=True)
+    sys.stdin.readline()
+"""
+    process = subprocess.Popen(
+        [sys.executable, '-c', script, str(oc2.REPO_ROOT / '_scripts'), str(home)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, env={**os.environ, 'HOME': str(home)},
+    )
+    try:
+        assert process.stdout is not None
+        assert process.stdout.readline().strip() == 'LOCKED'
+        with unittest.TestCase().assertRaisesRegex(RuntimeError, 'configuration apply'):
+            with oc2.managed_sandbox_session(home):
+                pass
+    finally:
+        if process.stdin is not None:
+            process.stdin.write('\n')
+            process.stdin.flush()
+        process.wait(timeout=10)
+
+
 oc2 = load('oc2')
 oauth_bundle = load('oc2_oauth_bundle')
 guest = load('oc2_guest')
