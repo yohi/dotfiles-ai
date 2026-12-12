@@ -29,7 +29,7 @@ LEGACY_HELPER_SHA256 = "4d0f07a5f88b596ff574627828e1ca50e6505347927d62793eabf437
 FAKE_CLI = '''#!/usr/bin/env python3
 import json, os, sys
 if sys.argv[1:] == ["--version"]:
-    print("opencode v2.4.2")
+    print("opencode v2.5.1")
 else:
     keys = ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
         "OPENCODE_DB", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT",
@@ -62,12 +62,12 @@ class HostOpenCode2Tests(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.home = Path(self.dir.name) / "home"
         self.home.mkdir()
-        self.bin = self.home / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode"
+        self.bin = self.home / ".local/opt/opencode-v2-2.5.1/node_modules/.bin/opencode"
         self.fake = Path(self.dir.name) / "fake-opencode"
         self.fake.write_text(FAKE_CLI)
         self.fake.chmod(0o755)
         self.env = {**os.environ, "HOME": str(self.home), "FAKE_CLI_SOURCE": str(self.fake),
-                    "OPENCODE_V2_VERSION": "2.4.2"}
+                    "OPENCODE_V2_VERSION": "2.5.1"}
 
     def _cli(self) -> None:
         self.bin.parent.mkdir(parents=True, exist_ok=True)
@@ -85,7 +85,7 @@ class HostOpenCode2Tests(unittest.TestCase):
     def test_check_does_not_write(self) -> None:
         result = self._run(INSTALLER, "--check")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("@opencode/cli@2.4.2", result.stdout)
+        self.assertIn("@opencode/cli@2.5.1", result.stdout)
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_check_rejects_non_executable_managed_launcher(self) -> None:
@@ -132,7 +132,7 @@ class HostOpenCode2Tests(unittest.TestCase):
         outside.write_text(
             "#!/usr/bin/env sh\n"
             f"touch '{marker}'\n"
-            "printf '%s\\n' 'opencode v2.4.2'\n",
+            "printf '%s\\n' 'opencode v2.5.1'\n",
             encoding="utf-8",
         )
         outside.chmod(0o755)
@@ -316,16 +316,16 @@ class HostOpenCode2Tests(unittest.TestCase):
 
     def test_wrong_version_stops_before_installing_launcher(self) -> None:
         self._mock_npm()
-        self.fake.write_text(FAKE_CLI.replace("opencode v2.4.2", "opencode v2.4.3"))
+        self.fake.write_text(FAKE_CLI.replace("opencode v2.5.1", "opencode v2.5.2"))
         result = self._run(INSTALLER, "--install")
         self.assertEqual(result.returncode, 69, result.stderr)
-        self.assertIn("opencode\\ v2.4.3", result.stderr)
+        self.assertIn("opencode\\ v2.5.2", result.stderr)
         self.assertFalse(self.bin.exists())
         self.assertFalse((self.home / ".local/bin/opencode2").exists())
 
     def test_existing_bare_version_is_accepted(self) -> None:
         self._cli()
-        self.bin.write_text(FAKE_CLI.replace("opencode v2.4.2", "2.4.2"))
+        self.bin.write_text(FAKE_CLI.replace("opencode v2.5.1", "2.5.1"))
         self._mock_npm()
         result = self._run(INSTALLER, "--install")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -456,13 +456,13 @@ class HostLegacyMigrationTests(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.home = Path(self.dir.name) / "home"
         self.home.mkdir()
-        self.bin = self.home / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode"
+        self.bin = self.home / ".local/opt/opencode-v2-2.5.1/node_modules/.bin/opencode"
         self.legacy_bin = self.home / ".local/opt/opencode-v2-2.3.2/node_modules/.bin/opencode"
         self.fake = Path(self.dir.name) / "fake-opencode"
         self.fake.write_text(FAKE_CLI)
         self.fake.chmod(0o755)
         self.env = {**os.environ, "HOME": str(self.home), "FAKE_CLI_SOURCE": str(self.fake),
-                    "OPENCODE_V2_VERSION": "2.4.2"}
+                    "OPENCODE_V2_VERSION": "2.5.1"}
 
     def _run(self, script: Path, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -540,10 +540,10 @@ class HostLegacyMigrationTests(unittest.TestCase):
         self.assertEqual(
             json.loads(result.stdout),
             {"args": ["--standalone", "--version"], "cli": "2.3.2"})
-        # The standard launcher serves the freshly installed 2.4.2 prefix.
+        # The standard launcher serves the freshly installed 2.5.1 prefix.
         result = self._run(standard_launcher, "--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "opencode v2.4.2")
+        self.assertEqual(result.stdout.strip(), "opencode v2.5.1")
         self.legacy_bin.unlink()
         result = self._run(standard_launcher, "--version")
         self.assertEqual(result.returncode, 0, result.stderr)

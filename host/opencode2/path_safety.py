@@ -15,7 +15,7 @@ import sys
 from urllib.parse import urlsplit
 
 
-VERSION = "2.4.2"
+VERSION = "2.5.1"
 PRIVATE_ROOTS = (
     ".config/opencode-v2",
     ".local/share/opencode-v2",

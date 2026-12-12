@@ -209,6 +209,7 @@ class APMHostV2Tests(unittest.TestCase):
             {'package': '@yohi/justice@6.7.0',
              'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
+            '@yohi/freedom@0.1.0',
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -297,6 +298,21 @@ class APMHostV2Tests(unittest.TestCase):
         declarations.remove('@slkiser/opencode-quota@6.3.0')
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
             project_plugins(manifest)
+
+    def test_freedom_requires_explicit_host_selection(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        selection = {'enabled': True, 'allowlist': ['justice', 'freedom']}
+        manifest = {
+            'x-host-v2-plugins': selection,
+            'plugin': ['@yohi/freedom@0.1.0', '@yohi/justice@6.7.0'],
+        }
+        self.assertEqual(project(manifest), ['@yohi/justice@6.7.0', '@yohi/freedom@0.1.0'])
+        selection['allowlist'] = ['justice']
+        self.assertEqual(project(manifest), ['@yohi/justice@6.7.0'])
+        selection['allowlist'] = ['freedom']
+        manifest['plugin'].remove('@yohi/freedom@0.1.0')
+        with self.assertRaisesRegex(RuntimeError, 'exactly one'):
+            project(manifest)
 
     def test_missing_host_v2_plugin_selection_projects_none(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
@@ -448,6 +464,7 @@ class APMHostV2Tests(unittest.TestCase):
             {'package': '@yohi/justice@6.7.0',
              'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
+            '@yohi/freedom@0.1.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 

@@ -53,7 +53,7 @@ x-host-v2-service-port: 49376
 ## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true
-  allowlist: [superpowers, justice, opencode-quota]
+  allowlist: [superpowers, justice, opencode-quota, freedom]
   # Explicit Host-only opt-in; package pin remains in plugin below.
   justice_presets:
     enabled: true
@@ -324,6 +324,8 @@ plugin:
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
   - "@yohi/justice@6.7.0"
+  # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
+  - "@yohi/freedom@0.1.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.3.0"
   - "@yohi/akane@3.0.1"
@@ -642,7 +644,7 @@ opencode_v2:
 # --------------------------------------------------------------------------
 x-versions:
   apm: "0.40.0"
-  opencode: "2.4.2"
+  opencode: "2.5.1"
   uv: "0.11.19"
 
 # --------------------------------------------------------------------------

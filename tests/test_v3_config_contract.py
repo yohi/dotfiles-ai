@@ -30,7 +30,7 @@ MANIFEST = REPO_ROOT / "apm.yml"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 # The pinned tool versions this SSOT must declare (design §6).
-EXPECTED_VERSIONS = {"apm": "0.40.0", "opencode": "2.4.2", "uv": "0.11.19"}
+EXPECTED_VERSIONS = {"apm": "0.40.0", "opencode": "2.5.1", "uv": "0.11.19"}
 
 # Flags that bypass APM's frozen replay, security scan, or approval gates
 # (install.md: --force deploys despite critical findings; --trust-* and
@@ -54,7 +54,7 @@ def _minimal_manifest(versions_block: str | None = None, extra: str = "") -> str
     versions = versions_block if versions_block is not None else (
         "x-versions:\n"
         '  apm: "0.40.0"\n'
-        '  opencode: "2.4.2"\n'
+        '  opencode: "2.5.1"\n'
         '  uv: "0.11.19"\n'
     )
     return (
@@ -87,7 +87,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
             "version: 1.0.0\n"
             "x-versions:\n"
             '  apm: "0.40.0"\n'
-            '  opencode: "2.4.2"\n'
+            '  opencode: "2.5.1"\n'
             '  uv: "0.11.19"\n'
         ),
         "yaml anchor and alias": (
@@ -95,7 +95,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
             "version: 1.0.0\n"
             "x-versions: &versions\n"
             '  apm: "0.40.0"\n'
-            '  opencode: "2.4.2"\n'
+            '  opencode: "2.5.1"\n'
             '  uv: "0.11.19"\n'
             "targets: *versions\n"
         ),
@@ -103,7 +103,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
         "invalid version value": _minimal_manifest(versions_block=(
             "x-versions:\n"
             "  apm: latest\n"
-            '  opencode: "2.4.2"\n'
+            '  opencode: "2.5.1"\n'
             '  uv: "0.11.19"\n'
         )),
         "non-mapping x-versions": _minimal_manifest(versions_block="x-versions: 4\n"),
@@ -141,7 +141,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
     # read_versions must be strict on its own input shape too (defence in
     # depth when the manifest came from another reader).
     anchored = {
-        "x-versions": {"apm": "0.40.0", "opencode": "2.4.2", "uv": "0.11.19"},
+        "x-versions": {"apm": "0.40.0", "opencode": "2.5.1", "uv": "0.11.19"},
         "name": "fixture",
     }
     assert mod.read_versions(anchored) == EXPECTED_VERSIONS
@@ -189,7 +189,7 @@ def test_bootstrap_rejects_single_quoted_duplicate_x_versions_header(
         _minimal_manifest()
         + "'x-versions':\n"
         '  apm: "0.40.0"\n'
-        '  opencode: "2.4.2"\n'
+        '  opencode: "2.5.1"\n'
         '  uv: "0.11.19"\n',
         encoding="utf-8",
     )
@@ -254,18 +254,18 @@ def test_bootstrap_uv_no_pyyaml(tmp_path: Path) -> None:
         "duplicate": _minimal_manifest() + _minimal_manifest().split("name: fixture\n", 1)[1],
         "anchored": "x-versions: &versions\n"
                     '  apm: "0.40.0"\n'
-                    '  opencode: "2.4.2"\n'
+                    '  opencode: "2.5.1"\n'
                     '  uv: "0.11.19"\n',
-        "flow-style": 'x-versions: {apm: "0.40.0", opencode: "2.4.2", uv: "0.11.19"}\n',
+        "flow-style": 'x-versions: {apm: "0.40.0", opencode: "2.5.1", uv: "0.11.19"}\n',
         "bad-value": _minimal_manifest(versions_block=(
             "x-versions:\n"
             "  apm: latest\n"
-            '  opencode: "2.4.2"\n'
+            '  opencode: "2.5.1"\n'
             '  uv: "0.11.19"\n'
         )),
         "wrong-indent": "x-versions:\n"
                         'apm: "0.40.0"\n'
-                        '  opencode: "2.4.2"\n'
+                        '  opencode: "2.5.1"\n'
                         '  uv: "0.11.19"\n',
     }
     for label, text in invalid.items():
@@ -833,7 +833,17 @@ class TestHostNativeRender:
             {"package": "@yohi/justice@6.7.0",
              "options": {"presets": {"enabled": True, "disabled": []}}},
             "@slkiser/opencode-quota@6.3.0",
+            "@yohi/freedom@0.1.0",
         ]
+
+    def test_freedom_host_selection_does_not_change_sandbox_render(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        baseline = mod.render_opencode_config(manifest, "sandbox")
+        assert mod.render_opencode_config(manifest, "host")["plugins"][-1] == "@yohi/freedom@0.1.0"
+        manifest["x-host-v2-plugins"]["allowlist"].remove("freedom")
+        assert "@yohi/freedom@0.1.0" not in mod.render_opencode_config(manifest, "host")["plugins"]
+        assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
     def test_justice_preset_options_do_not_change_sandbox_render(self) -> None:
         mod = _module()

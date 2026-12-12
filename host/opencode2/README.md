@@ -15,7 +15,7 @@ are not removed by this repository. The `sandbox/` OC2 runtime is unchanged.
 
 | Item | v3 Host V2 |
 | --- | --- |
-| CLI | `~/.local/bin/opencode` (standard), `opencode2` (compatibility), pinned `@opencode/cli@2.4.2` (`make install-opencode`) |
+| CLI | `~/.local/bin/opencode` (standard), `opencode2` (compatibility), pinned `@opencode/cli@2.5.1` (`make install-opencode`) |
 | Config | ~/.config/opencode-v2/opencode → current dotfiles-ai/opencode (one managed root link) |
 | Data and auth DB | ~/.local/share/opencode-v2/opencode |
 | Cache and state | ~/.cache/opencode-v2 and ~/.local/state/opencode-v2 |
@@ -197,7 +197,7 @@ The Host explicitly enables Justice's built-in model presets through
 ```yaml
 x-host-v2-plugins:
   enabled: true
-  allowlist: [superpowers, justice, opencode-quota]
+  allowlist: [superpowers, justice, opencode-quota, freedom]
   justice_presets:
     enabled: true
     disabled: []
@@ -215,6 +215,22 @@ Run `make sync` and restart the shared service after active work ends.
 Verify Model Manager's last observed preset decision during ordinary use.
 Preset enablement does not enable S4 or Daily, change the Native model,
 or establish quality/token savings.
+
+## Host V2 Freedom Agent Library
+
+Freedom `@yohi/freedom@0.1.0` is selected only for Host V2, after the
+existing server plugins, with OpenCode `2.5.1` (the upstream supported host).
+Use the canonical managed plugin list, not `opencode plugin add`.
+It registers `freedom/kira`, `freedom/andrew`, and `freedom/meyrin`.
+Session Preparation and handoff are not enabled (upstream G3 failed).
+No fixed model is configured; the active profile's provider policy remains
+in force. Read-only roles are not an OS sandbox. Later hooks can override
+the guard, so actual co-load and permission behavior must be tested.
+The GitHub Packages artifact and actual Host V2 / TUI compatibility have
+not been validated by these configuration tests. Do not add Freedom to
+the isolated OC2 Sandbox or relax plugin/permission gates to load it.
+
+Upstream: https://github.com/yohi/freedom/releases/tag/v0.1.0
 
 ## Host V2 Native TUI plugins
 
@@ -266,7 +282,7 @@ management profile. Actual pane management still requires the separately
 authorized registered local-service Root TUI environment and its existing authentication
 opt-in. The two plugins are registered assuming OpenCode 2.4.2 compatibility
 for this integration; their current source version gates/profile contracts
-still target 2.3.2. No 2.4.2 runtime acceptance is claimed and this sync does
+still target 2.3.2. No 2.4.2 or 2.5.1 runtime acceptance is claimed and this sync does
 not bypass those checks. The older V1/legacy assets are not modified.
 
 ## Host V2 model settings (SSOT-driven)
