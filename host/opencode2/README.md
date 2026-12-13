@@ -205,7 +205,7 @@ x-host-v2-plugins:
 ```
 
 Only the allowlisted Justice entry is rendered as a native
-`{"package": "@yohi/justice@6.7.0", "options": {"presets": ...}}` object.
+`{"package": "@yohi/justice@6.7.2", "options": {"presets": ...}}` object.
 Other entries remain strings, and the APM dependency projection, Sandbox
 and TUI plugin selection are unchanged. Set `enabled: false` under
 `justice_presets` to opt out without removing Justice; omitting the section

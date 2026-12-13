@@ -206,7 +206,7 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.7.1',
+            {'package': '@yohi/justice@6.7.2',
              'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
             '@yohi/freedom@0.2.0',
@@ -459,7 +459,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.7.1',
+            {'package': '@yohi/justice@6.7.2',
              'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
             '@yohi/freedom@0.2.0',
