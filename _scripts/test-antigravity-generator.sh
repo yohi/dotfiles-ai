@@ -9,7 +9,7 @@ fail() {
 }
 
 # 1. The legacy apm.yml-based generator must be removed.
-if [ -e "$REPO_ROOT/_scripts/render-antigravity-config.py" ]; then
+if [[ -e "$REPO_ROOT/_scripts/render-antigravity-config.py" ]]; then
     fail "legacy generator still present: _scripts/render-antigravity-config.py"
 fi
 

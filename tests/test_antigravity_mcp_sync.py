@@ -208,6 +208,9 @@ def test_frozen_replay_deploys_only_the_verified_staged_artifact(
     """The runner stages the SSOT and the committed lock verbatim, runs the
     frozen MCP replay there, and deploys the verified artifact byte-exact."""
     fixture = ReplayFixture(tmp_path)
+    unrelated = fixture.repo / ".agents" / "elsewhere.json"
+    unrelated.parent.mkdir()
+    unrelated.write_text("foreign", encoding="utf-8")
     lock_before = fixture.lock.read_bytes()
     result = fixture.run()
     assert result.returncode == 0, result.stdout + result.stderr
@@ -232,6 +235,10 @@ def test_frozen_replay_deploys_only_the_verified_staged_artifact(
         "the isolated stage must be cleaned up")
     assert fixture.deploy_path().read_bytes() == FAKE_PROJECT_CONFIG, (
         "only the frozen-verified staged artifact may be deployed")
+    assert fixture.deploy_path().stat().st_mode & 0o777 == 0o600, (
+        "the deployed MCP config must be readable only by its owner")
+    assert unrelated.read_text(encoding="utf-8") == "foreign", (
+        "deployment must not alter unrelated files")
 
 
 def test_successful_replay_preserves_upstream_skip_warning(tmp_path: Path) -> None:
@@ -318,6 +325,57 @@ def test_replay_refuses_to_deploy_over_a_dangling_symlink(
     assert os.readlink(deploy) == str(target)
 
 
+def test_replay_refuses_a_symlinked_deploy_directory(tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    sentinel = outside / "sentinel"
+    sentinel.write_text("foreign", encoding="utf-8")
+    (fixture.repo / ".agents").symlink_to(outside, target_is_directory=True)
+
+    result = fixture.run()
+
+    assert result.returncode != 0
+    assert sentinel.read_text(encoding="utf-8") == "foreign"
+    assert not (outside / "mcp_config.json").exists()
+    assert (fixture.repo / ".agents").is_symlink()
+
+
+def test_replay_refuses_a_non_file_deploy_target(tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    deploy = fixture.deploy_path()
+    deploy.mkdir(parents=True)
+
+    result = fixture.run()
+
+    assert result.returncode != 0
+    assert "regular file" in result.stderr.lower()
+    assert deploy.is_dir()
+    assert not list(deploy.parent.glob(".mcp_config.json.tmp-*"))
+    assert not list((fixture.repo / ".tmp").glob(".antigravity-mcp-stage-*"))
+
+
+def test_deploy_failure_cleans_private_temporary_file(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = ReplayFixture(tmp_path)
+    parent = fixture.repo / ".agents"
+    parent.mkdir()
+    source = tmp_path / "verified.json"
+    source.write_bytes(FAKE_PROJECT_CONFIG)
+    runner = _load_runner()
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("injected replace failure")
+
+    monkeypatch.setattr(runner.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="injected replace failure"):
+        runner._deploy(fixture.repo, source)
+
+    assert not list(parent.glob(".mcp_config.json.tmp-*"))
+    assert not fixture.deploy_path().exists()
+
+
 def test_replay_replaces_an_existing_regular_config(tmp_path: Path) -> None:
     """The sync owns the deploy path for regular files: stale content is
     replaced atomically with the frozen-verified artifact."""
@@ -326,10 +384,13 @@ def test_replay_replaces_an_existing_regular_config(tmp_path: Path) -> None:
     deploy_parent.mkdir()
     deploy = fixture.deploy_path()
     deploy.write_text('{"mcpServers": {"stale": {}}}', encoding="utf-8")
+    (deploy_parent / "owner-file").write_text("foreign", encoding="utf-8")
     result = fixture.run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert deploy.read_bytes() == FAKE_PROJECT_CONFIG, (
         "the stale config must be replaced by the frozen-verified artifact")
+    assert (deploy_parent / "owner-file").read_text(encoding="utf-8") == "foreign"
+    assert deploy.stat().st_mode & 0o777 == 0o600
 
 
 def test_apm_command_wins_over_the_host_bin_and_splits_arguments(

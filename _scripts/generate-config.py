@@ -266,7 +266,7 @@ def read_versions(manifest: dict[str, Any]) -> dict[str, str]:
 # full-line comments between entries are tolerated only outside the block.
 _XVERSIONS_HEADER_RE = re.compile(r"""^(?:x-versions|"x-versions"|'x-versions'):$""")
 _XVERSIONS_ENTRY_RE = re.compile(r'^(  [a-z][a-z0-9]+): "([^"]*)"$')
-_BLOCK_COMMENT_RE = re.compile(r"^(#|\s*$)")
+_BLOCK_COMMENT_RE = re.compile(r"^(?:#|\s*$)")
 
 
 def _bootstrap_service_port(path: Path) -> int:

@@ -27,6 +27,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -187,20 +188,33 @@ def _stage(repo: Path) -> Path:
 
 def _deploy(repo: Path, source: Path) -> None:
     parent = repo / ".agents"
+    if parent.is_symlink():
+        stop(f"the deploy directory must not be a symlink: {parent}")
     parent.mkdir(parents=True, exist_ok=True)
+    if parent.is_symlink() or not parent.is_dir():
+        stop(f"the deploy directory must be a regular directory: {parent}")
+
     destination = parent / "mcp_config.json"
-    if destination.is_symlink():
+    try:
+        destination_mode = destination.lstat().st_mode
+    except FileNotFoundError:
+        destination_mode = None
+    if destination_mode is not None and not stat.S_ISREG(destination_mode):
         stop(f"the deploy path must be a regular file, not a symlink: "
              f"{destination}")
+
+    if source.is_symlink() or not source.is_file():
+        stop(f"the verified artifact must be a regular file: {source}")
     data = source.read_bytes()
-    temporary = destination.parent / f".mcp_config.json.tmp-{os.getpid()}"
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=".mcp_config.json.tmp-", dir=parent)
+    temporary = Path(temporary_name)
     try:
-        with open(temporary, "wb") as handle:
+        with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-        os.chmod(temporary, 0o644)
         os.replace(temporary, destination)
     finally:
-        if temporary.exists():
+        if os.path.lexists(temporary):
             temporary.unlink()
 
 

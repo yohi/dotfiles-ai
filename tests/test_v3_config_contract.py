@@ -198,6 +198,40 @@ def test_bootstrap_rejects_single_quoted_duplicate_x_versions_header(
         mod._bootstrap_versions(manifest)
 
 
+def test_bootstrap_comment_and_blank_lines_keep_the_fixed_block_contract(
+        tmp_path: Path,
+) -> None:
+    mod = _module()
+    manifest = tmp_path / "apm.yml"
+    manifest.write_text(
+        "x-versions:\n"
+        '  apm: "0.40.0"\n'
+        "   \t\n"
+        "# full-line comment\n"
+        '  opencode: "2.5.1"\n'
+        '  uv: "0.11.19"\n'
+        "name: fixture\n",
+        encoding="utf-8",
+    )
+
+    assert mod._bootstrap_versions(manifest) == EXPECTED_VERSIONS
+
+    for invalid_block in (
+        "x-versions:\n"
+        '  apm: "0.40.0"\n'
+        '  opencode: "2.5.1"\n'
+        '  uv: "latest"\n',
+        "x-versions:\n"
+        '  apm: "0.40.0"\n'
+        "    unexpected: value\n"
+        '  opencode: "2.5.1"\n'
+        '  uv: "0.11.19"\n',
+    ):
+        manifest.write_text(invalid_block, encoding="utf-8")
+        with pytest.raises(mod.ManifestContractError):
+            mod._bootstrap_versions(manifest)
+
+
 # ---------------------------------------------------------------------------
 # Pinned versions contract
 # ---------------------------------------------------------------------------
@@ -624,6 +658,26 @@ def test_frozen_stage_never_falls_back() -> None:
     for invocation in syncs:
         assert "--locked" in invocation, (
             f"uv sync must be locked: {invocation}")
+        assert "--no-build" in invocation, (
+            f"uv sync must not build source distributions: {invocation}")
+    assert re.search(
+        r"(?m)^        APM_VERSION=\$\(python3 _scripts/generate-config.py "
+        r"--bootstrap-version apm\)$",
+        _ci_text(),
+    ), "CI must resolve APM directly with the stdlib bootstrap reader"
+    assert "uv run python _scripts/generate-config.py" not in _ci_text(), (
+        "resolving the APM pin must not depend on an installed project environment")
+
+
+def test_mcp_connectivity_reads_ssot_with_locked_no_build_project_environment() -> None:
+    script = (REPO_ROOT / "_scripts" / "test-mcp-connectivity.sh").read_text(
+        encoding="utf-8")
+    assert re.search(
+        r'(?m)^EXPECTED_SERVERS_RAW=\$\(uv run --locked --no-build python3 -c "',
+        script,
+    ), "MCP list parsing must use only the locked project dependencies"
+    assert "--with" not in script, (
+        "the connectivity check must not resolve dynamic dependencies")
 
 
 def _assert_ci_failure_propagation(text: str) -> None:

@@ -22,19 +22,19 @@ TMP_SKILLS_DIR=""
 TMP_GENERATED=""
 
 cleanup() {
-    [ -z "$TMP_SKILLS_DIR" ] || rm -rf "$TMP_SKILLS_DIR"
-    [ -z "$TMP_GENERATED" ] || rm -f "$TMP_GENERATED"
+    [[ -z "$TMP_SKILLS_DIR" ]] || rm -rf "$TMP_SKILLS_DIR"
+    [[ -z "$TMP_GENERATED" ]] || rm -f "$TMP_GENERATED"
 }
 trap cleanup EXIT
 
 build_combined_skills_dir() {
     TMP_SKILLS_DIR=$(mktemp -d)
 
-    if [ -d ".agents/skills" ]; then
+    if [[ -d ".agents/skills" ]]; then
         cp -a .agents/skills/. "$TMP_SKILLS_DIR/"
     fi
 
-    if [ -d "agent-skills/custom" ] && [ -n "$(ls -A agent-skills/custom 2>/dev/null)" ]; then
+    if [[ -d "agent-skills/custom" ]] && [[ -n "$(ls -A agent-skills/custom 2>/dev/null)" ]]; then
         mkdir -p "$TMP_SKILLS_DIR/custom"
         cp -a agent-skills/custom/. "$TMP_SKILLS_DIR/custom/"
     fi
@@ -42,10 +42,10 @@ build_combined_skills_dir() {
     if command -v git >/dev/null 2>&1; then
         local tracked_local_skills
         tracked_local_skills=$(git ls-files .claude/skills/ 2>/dev/null | awk -F'/' '{print $3}' | sort -u)
-        if [ -n "$tracked_local_skills" ]; then
+        if [[ -n "$tracked_local_skills" ]]; then
             mkdir -p "$TMP_SKILLS_DIR/local"
             while IFS= read -r skill_dir; do
-                if [ -d ".claude/skills/$skill_dir" ]; then
+                if [[ -d ".claude/skills/$skill_dir" ]]; then
                     cp -a ".claude/skills/$skill_dir" "$TMP_SKILLS_DIR/local/"
                 fi
             done <<< "$tracked_local_skills"
@@ -127,7 +127,7 @@ PY
 merge_skillport_section() {
     mkdir -p "$(dirname "$OUTPUT_FILE")"
 
-    if [ -f "$OUTPUT_FILE" ] && \
+    if [[ -f "$OUTPUT_FILE" ]] && \
        grep -qF "$START_MARKER" "$OUTPUT_FILE" && \
        grep -qF "$END_MARKER" "$OUTPUT_FILE"; then
         python3 - "$TMP_GENERATED" "$OUTPUT_FILE" <<'PY'

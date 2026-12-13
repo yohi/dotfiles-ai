@@ -233,6 +233,25 @@ class SyncAPMAllTests(unittest.TestCase):
         with self.assertRaisesRegex(mod.SyncStopped,'unsafe'):
             mod.source_targets()
 
+    def test_lock_pass_fds_preserves_empty_or_single_descriptor_contract(self):
+        with mock.patch.dict(mod.os.environ, {}, clear=True):
+            self.assertEqual(mod._lock_pass_fds(), ())
+
+        descriptor = mod.os.open(self.repo / 'Makefile', mod.os.O_RDONLY)
+        self.addCleanup(mod.os.close, descriptor)
+        with mock.patch.dict(
+                mod.os.environ, {'DOTFILES_V3_LOCK_FD': str(descriptor)},
+                clear=True):
+            self.assertEqual(mod._lock_pass_fds(), (descriptor,))
+
+    def test_lock_pass_fds_rejects_invalid_descriptor(self):
+        with mock.patch.dict(
+                mod.os.environ, {'DOTFILES_V3_LOCK_FD': '999999'},
+                clear=True):
+            with self.assertRaisesRegex(
+                    mod.SyncStopped, 'invalid inherited apply-lock descriptor'):
+                mod._lock_pass_fds()
+
     def test_check_no_commands_execute(self):
         env={'HOME':str(self.home)}
         with mock.patch.object(mod,'protect_tracked_generated') as guard, \

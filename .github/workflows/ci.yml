@@ -49,14 +49,14 @@ jobs:
 
     - name: Install dependencies (locked)
       run: |
-        uv sync --locked
+        uv sync --locked --no-build
 
     - name: Install APM (SSOT-pinned) and replay the frozen stage
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GITHUB_APM_PAT: ${{ secrets.GITHUB_APM_PAT }}
       run: |
-        APM_VERSION=$(uv run python _scripts/generate-config.py --versions | uv run python -c 'import json, sys; print(json.load(sys.stdin)["apm"])')
+        APM_VERSION=$(python3 _scripts/generate-config.py --bootstrap-version apm)
         echo "Installing apm-cli==${APM_VERSION} (SSOT-pinned)"
         uv tool install "apm-cli==${APM_VERSION}"
         apm install --frozen

@@ -246,7 +246,7 @@ reset_bootstrap_state
 PATH="$WORKDIR/noflock/bin" bash "$WORKDIR/project/_scripts/codegraph-bootstrap.sh" serve --mcp \
     >"$WORKDIR/stdout" 2>"$WORKDIR/stderr"
 grep -q 'flock not found' "$WORKDIR/stderr" || fail "macOS fallback warning was not emitted"
-[ -d "$WORKDIR/project/.codegraph" ] || fail ".codegraph was not created under macOS fallback"
+[[ -d "$WORKDIR/project/.codegraph" ]] || fail ".codegraph was not created under macOS fallback"
 grep -q 'codegraph serve fallback serve --mcp' "$WORKDIR/stderr" || fail "server was not started under macOS fallback"
 
 # ---- Stdin isolation: init must not consume MCP bytes ----
