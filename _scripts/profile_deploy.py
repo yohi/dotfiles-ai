@@ -230,7 +230,8 @@ def _justice_bytes(directory: Path) -> bytes | None:
     if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
             or info.st_nlink != 1):
         raise ProfileError("unsafe existing Justice configuration")
-    return read_regular(directory, Path(JUSTICE_ACTIVE), MAX_JUSTICE)
+    data: bytes = read_regular(directory, Path(JUSTICE_ACTIVE), MAX_JUSTICE)
+    return data
 
 
 def _justice_preflight(home: Path, candidate: bytes) -> bytes | None:

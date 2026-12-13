@@ -302,15 +302,13 @@ class APMHostV2Tests(unittest.TestCase):
     def test_freedom_requires_explicit_host_selection(self):
         project = runpy.run_path(str(SCRIPT))['project_host_plugins']
         selection = {'enabled': True, 'allowlist': ['justice', 'freedom']}
-        manifest = {
-            'x-host-v2-plugins': selection,
-            'plugin': ['@yohi/freedom@0.1.0', '@yohi/justice@6.7.0'],
-        }
+        declarations = ['@yohi/freedom@0.1.0', '@yohi/justice@6.7.0']
+        manifest = {'x-host-v2-plugins': selection, 'plugin': declarations}
         self.assertEqual(project(manifest), ['@yohi/justice@6.7.0', '@yohi/freedom@0.1.0'])
         selection['allowlist'] = ['justice']
         self.assertEqual(project(manifest), ['@yohi/justice@6.7.0'])
         selection['allowlist'] = ['freedom']
-        manifest['plugin'].remove('@yohi/freedom@0.1.0')
+        declarations.remove('@yohi/freedom@0.1.0')
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
             project(manifest)
 

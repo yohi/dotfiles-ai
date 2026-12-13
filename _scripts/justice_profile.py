@@ -93,8 +93,8 @@ def render_justice(source: bytes, profile: RuntimeProfile, host: dict[str, Any])
         candidates = {}
         categories = {}
         requests = {}
-        agent_categories = {agent: [] for agent in AGENT_DEFAULTS}
-        agent_models = {agent: set() for agent in AGENT_DEFAULTS}
+        agent_categories: dict[str, list[str]] = {agent: [] for agent in AGENT_DEFAULTS}
+        agent_models: dict[str, set[str]] = {agent: set() for agent in AGENT_DEFAULTS}
         for role, agent in ROLE_AGENTS.items():
             old = cfg["requests"][role]
             category = old["category"]
