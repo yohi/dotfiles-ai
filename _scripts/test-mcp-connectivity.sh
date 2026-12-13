@@ -25,7 +25,7 @@ has_cmd() {
 }
 
 # Ensure environment variables are loaded
-if [ -f ".env" ]; then
+if [[ -f ".env" ]]; then
     set -a
     # shellcheck disable=SC1091
     source .env
@@ -60,7 +60,7 @@ if ! has_cmd "uv"; then
     exit 1
 fi
 
-EXPECTED_SERVERS_RAW=$(uv run --with pyyaml python3 -c "
+EXPECTED_SERVERS_RAW=$(uv run --locked --no-build python3 -c "
 import yaml
 with open('apm.yml') as f:
     data = yaml.safe_load(f)
@@ -72,12 +72,15 @@ for s in mcp:
         print(s['name'])
 ")
 
-if [ -z "${EXPECTED_SERVERS_RAW}" ]; then
+if [[ -z "${EXPECTED_SERVERS_RAW}" ]]; then
     echo -e "${RED}[x] Failed to load expected servers from apm.yml or list is empty.${NC}"
     exit 1
 fi
 
-EXPECTED_SERVERS=(${EXPECTED_SERVERS_RAW})
+EXPECTED_SERVERS=()
+while IFS= read -r server; do
+    [[ -n "$server" ]] && EXPECTED_SERVERS+=("$server")
+done <<< "$EXPECTED_SERVERS_RAW"
 
 
 # 1. Claude Code
@@ -108,7 +111,7 @@ else
         gemini mcp list > "$TMP_DIR/gemini_raw.txt" 2>&1 || true
     fi
 
-    if [ -f "$TMP_DIR/gemini_raw.txt" ]; then
+    if [[ -f "$TMP_DIR/gemini_raw.txt" ]]; then
         GEMINI_OUT=$(strip_ansi < "$TMP_DIR/gemini_raw.txt")
         for server in "${EXPECTED_SERVERS[@]}"; do
             if ! check_client_server "$server" "$GEMINI_OUT"; then
@@ -135,7 +138,7 @@ else
     done
 fi
 
-if [ $FAILED -eq 0 ]; then
+if [[ $FAILED -eq 0 ]]; then
     echo -e "\n${GREEN}[+] All MCP configurations verified!${NC}"
     exit 0
 else

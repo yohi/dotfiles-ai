@@ -13,7 +13,7 @@ echo "------------------------"
 echo "Installed (GHCR): $INSTALLED_VERSION"
 echo "Latest (PyPI):    $LATEST_VERSION"
 
-if [ "$INSTALLED_VERSION" != "$LATEST_VERSION" ]; then
+if [[ "$INSTALLED_VERSION" != "$LATEST_VERSION" ]]; then
     echo "Update available! Please rebuild the container."
     exit 1
 fi

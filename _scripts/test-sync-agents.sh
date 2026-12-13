@@ -68,22 +68,22 @@ if ! grep -qF "$SKILL_CATALOG_REFERENCE" "$GLOBAL_RULES"; then
     echo "FAIL: global-rules/AGENTS.global.md no longer references the skill catalog"
     exit 1
 fi
-if [ ! -f "$GLOBAL_RULES_DIR/$SKILL_CATALOG_REFERENCE" ]; then
+if [[ ! -f "$GLOBAL_RULES_DIR/$SKILL_CATALOG_REFERENCE" ]]; then
     echo "FAIL: skill catalog reference resolves to a missing file"
     exit 1
 fi
-if [ ! -f "$OPENCODE_GLOBAL_RULES" ] || \
+if [[ ! -f "$OPENCODE_GLOBAL_RULES" ]] || \
    ! grep -qF "$SKILL_CATALOG_REFERENCE" "$OPENCODE_GLOBAL_RULES"; then
     echo "FAIL: OpenCode global-rules mirror does not reference the skill catalog"
     exit 1
 fi
 if ! grep -qF "$SKILL_DIRECTORY_REFERENCE" "$META_PROMPT" || \
-   [ ! -f "$OPENCODE_META_PROMPT" ] || \
+   [[ ! -f "$OPENCODE_META_PROMPT" ]] || \
    ! grep -qF "$SKILL_DIRECTORY_REFERENCE" "$OPENCODE_META_PROMPT"; then
     echo "FAIL: global-rules META_PROMPT references are not synchronized"
     exit 1
 fi
-if [ ! -f "$OPENCODE_SKILL_CATALOG" ]; then
+if [[ ! -f "$OPENCODE_SKILL_CATALOG" ]]; then
     echo "FAIL: OpenCode mirror skill catalog reference resolves to a missing file"
     exit 1
 fi
