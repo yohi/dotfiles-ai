@@ -504,7 +504,16 @@ class APMHostV2Tests(unittest.TestCase):
     def test_check_logs_only_explicit_host_dependency_changes(self):
         result = self.run_cli('--check')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('22 packages, 9 MCP entries', result.stdout)
+        # Derive the expected inventory from the SSOT, independently of the
+        # production Host projection. Only the explicit code-review exclusion
+        # may reduce the package count; MCP inventory must remain unchanged.
+        manifest = yaml.safe_load((SCRIPT.parents[2] / 'apm.yml').read_text())
+        packages = manifest['dependencies']['apm']
+        excluded = 'anthropics/claude-code//plugins/code-review'
+        self.assertEqual(packages.count(excluded), 1)
+        expected_count = len(packages) - 1
+        mcp_count = len(manifest['dependencies']['mcp'])
+        self.assertIn(f'{expected_count} packages, {mcp_count} MCP entries', result.stdout)
         self.assertEqual(result.stderr.count('APM_HOST_V2_REWRITE:'), 0)
         self.assertEqual(result.stderr.count('APM_HOST_V2_EXCLUDE:'), 1)
         self.assertNotIn('greptileai/skills/skills/check-pr', result.stderr)
