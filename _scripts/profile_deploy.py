@@ -44,6 +44,33 @@ _SYNC_FAILURE_REASONS = (
     ("replay modified the common lock", "COMMON_LOCK_DRIFT"),
     ("sync recovery step failed", "SYNC_RECOVERY_FAILURE"),
 )
+# Only these fixed Host exception messages may be exposed as reason codes.
+# Match the final Host stop line, never interpolate config paths or values.
+_CLIENT_FAILURE_MESSAGES = {
+    "existing MCP table needs owner reconciliation": "MCP_OWNER_RECONCILIATION_REQUIRED",
+    "existing MCP table changed outside profile writer": "MCP_OWNERSHIP_DRIFT",
+    "existing global config must use the canonical link": "NONCANONICAL_CLIENT_LINK",
+    "native candidate changed during validation": "NATIVE_CANDIDATE_DRIFT",
+    "native MCP refers to a disposable stage": "DISPOSABLE_STAGE_REFERENCE",
+}
+_CLIENT_FIXED_FAILURES = {
+    "unsafe client path": "UNSAFE_CLIENT_PATH",
+    "unsafe client parent": "UNSAFE_CLIENT_PATH",
+    "invalid client root": "UNSAFE_CLIENT_PATH",
+    "refusing symlinked client file": "UNSAFE_CLIENT_FILE",
+    "unsafe client file": "UNSAFE_CLIENT_FILE",
+    "unsafe client ownership receipt mode": "INVALID_CLIENT_RECEIPT",
+    "invalid client ownership receipt": "INVALID_CLIENT_RECEIPT",
+    "duplicate client JSON key": "INVALID_CLIENT_CONFIG",
+    "client config must be an object": "INVALID_CLIENT_CONFIG",
+    "invalid native MCP table": "INVALID_CLIENT_CONFIG",
+    "native serialization failed semantic round trip": "CLIENT_SERIALIZATION_FAILURE",
+    "noncanonical CODEX_HOME is not supported by managed profile sync": "NONCANONICAL_CODEX_HOME",
+    "Claude user config must be under the managed HOME": "NONCANONICAL_CLAUDE_HOME",
+    "Claude frozen replay modified its scoped lock": "CLAUDE_SCOPED_LOCK_DRIFT",
+    "Claude frozen replay changed the native MCP render": "CLAUDE_NATIVE_RENDER_DRIFT",
+    "Claude registry render differs from verified project endpoint": "CLAUDE_REGISTRY_RENDER_MISMATCH",
+}
 _SYNC_FAILURE_RECOVERY = (
     "the runtime profile remains pending; fix the cause, verify the receipt is still "
     "pending, and rerun make sync"
@@ -172,6 +199,20 @@ def _sync_failure_reason(raw: str, returncode: int, timed_out: bool) -> str:
         return "APM_TIMEOUT"
     if returncode < 0:
         return "APM_SIGNAL"
+    for line in reversed(raw.splitlines()):
+        if not line.startswith("APM_HOST_V2_STOP: "):
+            continue
+        message = line.removeprefix("APM_HOST_V2_STOP: ")
+        if message in _CLIENT_FIXED_FAILURES:
+            return _CLIENT_FIXED_FAILURES[message]
+        for target in ("codex", "claude", "antigravity"):
+            prefix = target + ": "
+            if message.startswith(prefix):
+                detail = message.removeprefix(prefix)
+                if detail in _CLIENT_FAILURE_MESSAGES:
+                    return target.upper() + "_" + _CLIENT_FAILURE_MESSAGES[detail]
+                if detail.startswith("MCP stage inventory mismatch; "):
+                    return target.upper() + "_MCP_INVENTORY_MISMATCH"
     for phrase, reason in _SYNC_FAILURE_REASONS:
         if phrase in raw:
             return reason

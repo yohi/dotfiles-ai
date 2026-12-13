@@ -245,6 +245,35 @@ All availability remains UNKNOWN.
 Work uses the six curated Global Bedrock IDs; actual account/IAM/region
 availability, cost and data residency remain owner checks.
 
+### Recovering a pending client migration
+
+An OpenCode CLI update can succeed while the subsequent profile sync stops
+at a client candidate. Do not reinstall the CLI or regenerate the lock.
+`DOTFILES_AI_PROFILE=personal make profile-client-stage` (or `work`)
+tests isolated APM rendering without publishing live settings.
+
+A `CODEX_MCP_OWNER_RECONCILIATION_REQUIRED` or
+`CLAUDE_MCP_OWNER_RECONCILIATION_REQUIRED` result means an existing
+nonempty MCP table cannot be adopted without proof of ownership.
+`*_MCP_OWNERSHIP_DRIFT` means the current table differs from the receipt.
+These are intentional refusals, not permission to overwrite user settings.
+Back up the client config and its client-specific ownership receipt
+(`~/.config/opencode-v2/.runtime-profile-<client>.json`) before any
+owner-approved reconciliation. If the owner elects to discard the old
+MCP table, preserve unrelated settings, clear only that table
+(`mcp_servers` for Codex, `mcpServers` for Claude), and retire the
+matching client receipt together. Never remove the main pending profile
+receipt. Do not remove authentication or session directories. Resolve
+noncanonical links separately; do not follow unknown symlinks.
+
+A Claude native render, registry or inventory failure instead indicates a
+candidate validation problem; resetting the existing client config is not
+a remedy. Diagnose the isolated replay before changing live files.
+After reconciliation and with clients quiescent, rerun
+`DOTFILES_AI_PROFILE=personal make sync` (or `work`).
+Check that the main receipt is active before starting OpenCode.
+The reason codes intentionally exclude configuration values and credentials.
+
 ## Host V2 Freedom Agent Library
 
 Freedom `@yohi/freedom@0.1.0` is selected only for Host V2, after the
