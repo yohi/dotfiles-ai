@@ -887,16 +887,16 @@ class TestHostNativeRender:
             {"package": "@yohi/justice@6.7.1",
              "options": {"presets": {"enabled": True, "disabled": []}}},
             "@slkiser/opencode-quota@6.3.0",
-            "@yohi/freedom@0.1.0",
+            "@yohi/freedom@0.2.0",
         ]
 
     def test_freedom_host_selection_does_not_change_sandbox_render(self) -> None:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
         baseline = mod.render_opencode_config(manifest, "sandbox")
-        assert mod.render_opencode_config(manifest, "host")["plugins"][-1] == "@yohi/freedom@0.1.0"
+        assert mod.render_opencode_config(manifest, "host")["plugins"][-1] == "@yohi/freedom@0.2.0"
         manifest["x-host-v2-plugins"]["allowlist"].remove("freedom")
-        assert "@yohi/freedom@0.1.0" not in mod.render_opencode_config(manifest, "host")["plugins"]
+        assert "@yohi/freedom@0.2.0" not in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
     def test_justice_preset_options_do_not_change_sandbox_render(self) -> None:

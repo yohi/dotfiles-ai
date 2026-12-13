@@ -325,7 +325,7 @@ plugin:
   - "opencode-vibeguard@latest"
   - "@yohi/justice@6.7.1"
   # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
-  - "@yohi/freedom@0.1.0"
+  - "@yohi/freedom@0.2.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.3.0"
   - "@yohi/akane@3.0.1"

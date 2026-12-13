@@ -209,7 +209,7 @@ class APMHostV2Tests(unittest.TestCase):
             {'package': '@yohi/justice@6.7.1',
              'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
-            '@yohi/freedom@0.1.0',
+            '@yohi/freedom@0.2.0',
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -462,7 +462,7 @@ class APMHostV2Tests(unittest.TestCase):
             {'package': '@yohi/justice@6.7.1',
              'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
-            '@yohi/freedom@0.1.0',
+            '@yohi/freedom@0.2.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 

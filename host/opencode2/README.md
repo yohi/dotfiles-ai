@@ -276,10 +276,13 @@ The reason codes intentionally exclude configuration values and credentials.
 
 ## Host V2 Freedom Agent Library
 
-Freedom `@yohi/freedom@0.1.0` is selected only for Host V2, after the
+Freedom `@yohi/freedom@0.2.0` is selected only for Host V2, after the
 existing server plugins, with OpenCode `2.5.1` (the upstream supported host).
 Use the canonical managed plugin list, not `opencode plugin add`.
-It registers `freedom/kira`, `freedom/andrew`, and `freedom/meyrin`.
+It registers `freedom/kira`, `freedom/andrew`, and `freedom/meyrin`
+with `mode: all`: each is eligible for direct Primary Agent selection and
+Native Subagent delegation, subject to the host's permissions.
+Kira shell commands still require approval; Andrew and Meyrin remain read-only.
 Session Preparation and handoff are not enabled (upstream G3 failed).
 No fixed model is configured; the active profile's provider policy remains
 in force. Read-only roles are not an OS sandbox. Later hooks can override
@@ -288,7 +291,7 @@ The GitHub Packages artifact and actual Host V2 / TUI compatibility have
 not been validated by these configuration tests. Do not add Freedom to
 the isolated OC2 Sandbox or relax plugin/permission gates to load it.
 
-Upstream: https://github.com/yohi/freedom/releases/tag/v0.1.0
+Upstream: https://github.com/yohi/freedom/releases/tag/v0.2.0
 
 ## Host V2 Native TUI plugins
 
