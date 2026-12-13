@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-12-09T16:36:14.622793+00:00'
+generated_at: '2026-12-13T02:14:25.962467+00:00'
 apm_version: 0.40.0
 manifest_targets:
 - codex
@@ -1743,6 +1743,82 @@ dependencies:
     source: LICENSE
     hash: sha256:a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400
   exec_status: gated_pending_approval
+- repo_url: yohi/.github
+  name: shared-ci-cd
+  host: github.com
+  resolved_commit: 78636db892a33ef3fb832828618701b0d5172fad
+  resolved_ref: 78636db892a33ef3fb832828618701b0d5172fad
+  version: unknown
+  virtual_path: skills/shared-ci-cd
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/shared-ci-cd
+  - .agents/skills/shared-ci-cd/SKILL.md
+  - .agents/skills/shared-ci-cd/references/catalog-policy.json
+  - .agents/skills/shared-ci-cd/references/fallback-prompt.md
+  - .agents/skills/shared-ci-cd/references/migration-policy.md
+  - .agents/skills/shared-ci-cd/references/usage.md
+  - .agents/skills/shared-ci-cd/scripts/cli.py
+  deployed_file_hashes:
+    .agents/skills/shared-ci-cd/SKILL.md: sha256:6c5829de7a9cee3499ec4293583309d177789acdc0a6c213568063059e26f838
+    .agents/skills/shared-ci-cd/references/catalog-policy.json: sha256:a7ff14b64bc996bba6f7bf0efb0ac87e6a5b201002dc4a5e34b997320cc73545
+    .agents/skills/shared-ci-cd/references/fallback-prompt.md: sha256:53a8b6a7698d124091ba29b6b2a3407f1765cdafeaa23b993d4f977fa7ebf3d3
+    .agents/skills/shared-ci-cd/references/migration-policy.md: sha256:a749c5eb3bc94626b295fa55e29eeb8c5991583988dcd68e6149c74481202391
+    .agents/skills/shared-ci-cd/references/usage.md: sha256:aa6dbbcb953e67e825550f911dcbbf112683d393586b464c2b1c480cca4a5fb5
+    .agents/skills/shared-ci-cd/scripts/cli.py: sha256:ce08f449899f4357d338cb86f7ababbef41ed8ea427bd266afa79bff5ed18fc2
+  content_hash: sha256:9bbd8650e620c3a353663be798131b08d5fe6ea05f851200fc7e038ab1a27140
+- repo_url: yohi/agent-compass
+  name: agent-compass
+  host: github.com
+  resolved_commit: 4db47aff7430c9145f937afaea4c7883a26e14e3
+  resolved_ref: 4db47aff7430c9145f937afaea4c7883a26e14e3
+  version: unknown
+  virtual_path: skills/agent-compass
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/agent-compass
+  - .agents/skills/agent-compass/SKILL.md
+  - .agents/skills/agent-compass/references/evidence-policy.md
+  - .agents/skills/agent-compass/references/selection-rules.md
+  - .agents/skills/agent-compass/references/usage.md
+  deployed_file_hashes:
+    .agents/skills/agent-compass/SKILL.md: sha256:76ca84f6188ebfa948a2cb96283352eb38601a8994e0ca9e1019a6cebca0b161
+    .agents/skills/agent-compass/references/evidence-policy.md: sha256:e67cb8007ab8f95d5d0ce1cc083f37e564e8f035ac0a2571175338484f8ecf87
+    .agents/skills/agent-compass/references/selection-rules.md: sha256:8aa99f93c8ee349fa2a53a8bf1e02f4384dc9022017d58ce8e00b27ea557f5f3
+    .agents/skills/agent-compass/references/usage.md: sha256:b87f537c1c3ff2816ea9f0ef50b26a320dc19f678ce06166ea16ffb01c55e6e3
+  content_hash: sha256:8993b3fc252bcf7c557056098400f94cdbd1fff2344c5a2643af1746e173c60b
+- repo_url: yohi/agent-compass
+  name: agent-compass-agents-md
+  host: github.com
+  resolved_commit: 4db47aff7430c9145f937afaea4c7883a26e14e3
+  resolved_ref: 4db47aff7430c9145f937afaea4c7883a26e14e3
+  version: unknown
+  virtual_path: skills/agent-compass-agents-md
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/agent-compass-agents-md
+  - .agents/skills/agent-compass-agents-md/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/agent-compass-agents-md/SKILL.md: sha256:82e4295924d000f217bf3ed2a48375891b207fbcfcd6e93625bd9c4eaab4d9f1
+  content_hash: sha256:34e3c517c0352412b4a8406e415aecad71a0adbf4714520ef346ad82d9a9c727
+- repo_url: yohi/agent-compass
+  name: agent-compass-model-selection
+  host: github.com
+  resolved_commit: 4db47aff7430c9145f937afaea4c7883a26e14e3
+  resolved_ref: 4db47aff7430c9145f937afaea4c7883a26e14e3
+  version: unknown
+  virtual_path: skills/agent-compass-model-selection
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/agent-compass-model-selection
+  - .agents/skills/agent-compass-model-selection/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/agent-compass-model-selection/SKILL.md: sha256:19f777c8df9d3363fe7258d59b2355aa2a4098c3c060edfd839a169274b6eb62
+  content_hash: sha256:baa9602bf605ac7e861be902cc680b774fbd532565f8cb649980eada261e297f
 - repo_url: yohi/agent-skills
   name: agent-driven-setup
   host: github.com
@@ -1908,7 +1984,8 @@ dependencies:
 - repo_url: yohi/chronos-graph
   name: chronos-memory-recall
   host: github.com
-  resolved_commit: 6eaf561a36cb80d6b57d7d18a2ddfacb16abf70b
+  resolved_commit: 6f9ed86f2b157e8cfb86287934b458a36624f26f
+  resolved_ref: v3.3.1
   version: unknown
   virtual_path: agent-assets/skills/chronos-memory-recall
   is_virtual: true
@@ -1921,8 +1998,8 @@ dependencies:
   deployed_file_hashes:
     .agents/skills/chronos-memory-recall/.chronosgraph-managed: sha256:42c747264236ffeffd9a3be678c18f88ff9df04b76b061c28eefa51b33a02488
     .agents/skills/chronos-memory-recall/LICENSE: sha256:fd35890d5cf94c487b7fbabb555f37e9099f4699f6b6c650862e22747e64481a
-    .agents/skills/chronos-memory-recall/SKILL.md: sha256:4655d8ea767c4db416b9b901c4f7aba24909fe683496251a302d711ad40cbe5b
-  content_hash: sha256:f346cecd8ca2fb5783d8b91767df8827477a8cd13907a70b2c0c32c3f761ba1f
+    .agents/skills/chronos-memory-recall/SKILL.md: sha256:99dec5f72c440745fc917e4e82ffdea9134e7c5007df53da28833ba83939e8a8
+  content_hash: sha256:daf74332a412ad7f01ab6af78d7d4cdc2432e588c7aefef87bbbc503488c1841
   carried_licenses:
   - path: LICENSE
     source: LICENSE
@@ -1930,7 +2007,8 @@ dependencies:
 - repo_url: yohi/chronos-graph
   name: chronos-memory-save
   host: github.com
-  resolved_commit: 6eaf561a36cb80d6b57d7d18a2ddfacb16abf70b
+  resolved_commit: 6f9ed86f2b157e8cfb86287934b458a36624f26f
+  resolved_ref: v3.3.1
   version: unknown
   virtual_path: agent-assets/skills/chronos-memory-save
   is_virtual: true
@@ -1943,8 +2021,8 @@ dependencies:
   deployed_file_hashes:
     .agents/skills/chronos-memory-save/.chronosgraph-managed: sha256:42c747264236ffeffd9a3be678c18f88ff9df04b76b061c28eefa51b33a02488
     .agents/skills/chronos-memory-save/LICENSE: sha256:fd35890d5cf94c487b7fbabb555f37e9099f4699f6b6c650862e22747e64481a
-    .agents/skills/chronos-memory-save/SKILL.md: sha256:5b012b64cb2703b495f7059c3e93ba3aa27c37bbd7e37409defea960a0d763e1
-  content_hash: sha256:3f59dcfa434e8df14363d190d424d16eda2f97dd27674b9c4f67d26c4c97df30
+    .agents/skills/chronos-memory-save/SKILL.md: sha256:173804a97b142ddfb295c64bf894d6188e43b5176a506de924da2f0dc458b73a
+  content_hash: sha256:628d9d1ec803c888471b78f9be512d0acc04ba0ebafcc380280640801dbec8da
   carried_licenses:
   - path: LICENSE
     source: LICENSE
@@ -1952,7 +2030,8 @@ dependencies:
 - repo_url: yohi/nexus
   name: code-search
   host: github.com
-  resolved_commit: 1cd33742559a6774526ceb60ef5317fa48791c1a
+  resolved_commit: fc695323a1ad2e5dfe547d9dfeb1bd17f5d8a535
+  resolved_ref: v3.0.0
   version: unknown
   virtual_path: skills/code-search
   is_virtual: true
@@ -1970,6 +2049,87 @@ dependencies:
     source: LICENSE
     hash: sha256:fd35890d5cf94c487b7fbabb555f37e9099f4699f6b6c650862e22747e64481a
 deployments:
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass
+  active_owner: yohi/agent-compass/skills/agent-compass
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass-agents-md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass-agents-md
+  active_owner: yohi/agent-compass/skills/agent-compass-agents-md
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass-agents-md/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass-agents-md
+  active_owner: yohi/agent-compass/skills/agent-compass-agents-md
+  content_hash: sha256:82e4295924d000f217bf3ed2a48375891b207fbcfcd6e93625bd9c4eaab4d9f1
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass-model-selection
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass-model-selection
+  active_owner: yohi/agent-compass/skills/agent-compass-model-selection
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass-model-selection/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass-model-selection
+  active_owner: yohi/agent-compass/skills/agent-compass-model-selection
+  content_hash: sha256:19f777c8df9d3363fe7258d59b2355aa2a4098c3c060edfd839a169274b6eb62
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass
+  active_owner: yohi/agent-compass/skills/agent-compass
+  content_hash: sha256:76ca84f6188ebfa948a2cb96283352eb38601a8994e0ca9e1019a6cebca0b161
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass/references/evidence-policy.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass
+  active_owner: yohi/agent-compass/skills/agent-compass
+  content_hash: sha256:e67cb8007ab8f95d5d0ce1cc083f37e564e8f035ac0a2571175338484f8ecf87
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass/references/selection-rules.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass
+  active_owner: yohi/agent-compass/skills/agent-compass
+  content_hash: sha256:8aa99f93c8ee349fa2a53a8bf1e02f4384dc9022017d58ce8e00b27ea557f5f3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-compass/references/usage.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/agent-compass/skills/agent-compass
+  active_owner: yohi/agent-compass/skills/agent-compass
+  content_hash: sha256:b87f537c1c3ff2816ea9f0ef50b26a320dc19f678ce06166ea16ffb01c55e6e3
 - kind: project-relative
   target: codex
   value: .agents/skills/agent-driven-setup
@@ -3202,7 +3362,7 @@ deployments:
   owners:
   - yohi/chronos-graph/agent-assets/skills/chronos-memory-recall
   active_owner: yohi/chronos-graph/agent-assets/skills/chronos-memory-recall
-  content_hash: sha256:4655d8ea767c4db416b9b901c4f7aba24909fe683496251a302d711ad40cbe5b
+  content_hash: sha256:99dec5f72c440745fc917e4e82ffdea9134e7c5007df53da28833ba83939e8a8
 - kind: project-relative
   target: codex
   value: .agents/skills/chronos-memory-save
@@ -3238,7 +3398,7 @@ deployments:
   owners:
   - yohi/chronos-graph/agent-assets/skills/chronos-memory-save
   active_owner: yohi/chronos-graph/agent-assets/skills/chronos-memory-save
-  content_hash: sha256:5b012b64cb2703b495f7059c3e93ba3aa27c37bbd7e37409defea960a0d763e1
+  content_hash: sha256:173804a97b142ddfb295c64bf894d6188e43b5176a506de924da2f0dc458b73a
 - kind: project-relative
   target: codex
   value: .agents/skills/claude-api
@@ -7309,6 +7469,69 @@ deployments:
   content_hash: sha256:82e370be6b3447523816286195571e4216ba56ba1ad6ad0e87862294c4c78dcb
 - kind: project-relative
   target: codex
+  value: .agents/skills/shared-ci-cd
+  runtime: null
+  scope: project
+  owners:
+  - yohi/.github/skills/shared-ci-cd
+  active_owner: yohi/.github/skills/shared-ci-cd
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/shared-ci-cd/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/.github/skills/shared-ci-cd
+  active_owner: yohi/.github/skills/shared-ci-cd
+  content_hash: sha256:6c5829de7a9cee3499ec4293583309d177789acdc0a6c213568063059e26f838
+- kind: project-relative
+  target: codex
+  value: .agents/skills/shared-ci-cd/references/catalog-policy.json
+  runtime: null
+  scope: project
+  owners:
+  - yohi/.github/skills/shared-ci-cd
+  active_owner: yohi/.github/skills/shared-ci-cd
+  content_hash: sha256:a7ff14b64bc996bba6f7bf0efb0ac87e6a5b201002dc4a5e34b997320cc73545
+- kind: project-relative
+  target: codex
+  value: .agents/skills/shared-ci-cd/references/fallback-prompt.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/.github/skills/shared-ci-cd
+  active_owner: yohi/.github/skills/shared-ci-cd
+  content_hash: sha256:53a8b6a7698d124091ba29b6b2a3407f1765cdafeaa23b993d4f977fa7ebf3d3
+- kind: project-relative
+  target: codex
+  value: .agents/skills/shared-ci-cd/references/migration-policy.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/.github/skills/shared-ci-cd
+  active_owner: yohi/.github/skills/shared-ci-cd
+  content_hash: sha256:a749c5eb3bc94626b295fa55e29eeb8c5991583988dcd68e6149c74481202391
+- kind: project-relative
+  target: codex
+  value: .agents/skills/shared-ci-cd/references/usage.md
+  runtime: null
+  scope: project
+  owners:
+  - yohi/.github/skills/shared-ci-cd
+  active_owner: yohi/.github/skills/shared-ci-cd
+  content_hash: sha256:aa6dbbcb953e67e825550f911dcbbf112683d393586b464c2b1c480cca4a5fb5
+- kind: project-relative
+  target: codex
+  value: .agents/skills/shared-ci-cd/scripts/cli.py
+  runtime: null
+  scope: project
+  owners:
+  - yohi/.github/skills/shared-ci-cd
+  active_owner: yohi/.github/skills/shared-ci-cd
+  content_hash: sha256:ce08f449899f4357d338cb86f7ababbef41ed8ea427bd266afa79bff5ed18fc2
+- kind: project-relative
+  target: codex
   value: .agents/skills/skill-creator
   runtime: null
   scope: project
@@ -9133,7 +9356,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:cb18b56ffdf17fcffaed5977f47f95052cbceaf48ef4b3625f42509fea74230c
+  content_hash: sha256:1ff773ac4647b1240bde6a189cf732ca5d3309aa52addf24d11495afc22ea481
 - kind: uri
   target: mcp
   value: codegraph
@@ -9160,7 +9383,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:3ce92c3c1115cf28b1fb47ce736c226a5bedcad9c39a93e5a6a27b36f33e9152
+  content_hash: sha256:8bccae35d40253cd9034e947e2c101e34de767eaf84fdabefd91b39599e1e828
 - kind: uri
   target: mcp
   value: skillport
@@ -9214,7 +9437,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d2eb1a1d52086ad9c8d9b9d76dee513b53aeb23d08eb2f58c8480e2cd08d5e8c
+  content_hash: sha256:b791a4c7a000fe0588818ad5005ee9757c8049b6700f93f10ad4fcd8c820819a
 - kind: uri
   target: mcp
   value: codegraph
@@ -9241,7 +9464,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:4d2c3ca36aa841c7409afde52a1e4046356f0b7e364b75620f9cbf3787792540
+  content_hash: sha256:24f7828e6255bee3cb50b37ee4c3ecb877c16d6cd14c8acb412cd65c22dc23d9
 - kind: uri
   target: mcp
   value: skillport
@@ -9365,7 +9588,7 @@ mcp_configs:
       DASHBOARD_PORT: ${env:DASHBOARD_PORT}
     args:
     - --from
-    - context-store-mcp[all] @ https://github.com/yohi/chronos-graph/archive/refs/tags/v3.2.1.tar.gz
+    - context-store-mcp[all] @ https://github.com/yohi/chronos-graph/archive/refs/tags/v3.3.1.tar.gz
     - context-store
     registry: false
     command: uvx
@@ -9395,7 +9618,7 @@ mcp_configs:
       NO_PROXY: 127.0.0.1,localhost
     args:
     - -y
-    - '@yohi/nexus@2.11.1'
+    - '@yohi/nexus@3.0.0'
     - http-bridge
     registry: false
     command: npx

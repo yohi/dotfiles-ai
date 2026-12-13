@@ -206,9 +206,10 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.7.0',
+            {'package': '@yohi/justice@6.7.1',
              'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
+            '@yohi/freedom@0.1.0',
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -297,6 +298,19 @@ class APMHostV2Tests(unittest.TestCase):
         declarations.remove('@slkiser/opencode-quota@6.3.0')
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
             project_plugins(manifest)
+
+    def test_freedom_requires_explicit_host_selection(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        selection = {'enabled': True, 'allowlist': ['justice', 'freedom']}
+        declarations = ['@yohi/freedom@0.1.0', '@yohi/justice@6.7.0']
+        manifest = {'x-host-v2-plugins': selection, 'plugin': declarations}
+        self.assertEqual(project(manifest), ['@yohi/justice@6.7.0', '@yohi/freedom@0.1.0'])
+        selection['allowlist'] = ['justice']
+        self.assertEqual(project(manifest), ['@yohi/justice@6.7.0'])
+        selection['allowlist'] = ['freedom']
+        declarations.remove('@yohi/freedom@0.1.0')
+        with self.assertRaisesRegex(RuntimeError, 'exactly one'):
+            project(manifest)
 
     def test_missing_host_v2_plugin_selection_projects_none(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
@@ -445,9 +459,10 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.7.0',
+            {'package': '@yohi/justice@6.7.1',
              'options': {'presets': {'enabled': True, 'disabled': []}}},
             '@slkiser/opencode-quota@6.3.0',
+            '@yohi/freedom@0.1.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
@@ -489,7 +504,16 @@ class APMHostV2Tests(unittest.TestCase):
     def test_check_logs_only_explicit_host_dependency_changes(self):
         result = self.run_cli('--check')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('22 packages, 9 MCP entries', result.stdout)
+        # Derive the expected inventory from the SSOT, independently of the
+        # production Host projection. Only the explicit code-review exclusion
+        # may reduce the package count; MCP inventory must remain unchanged.
+        manifest = yaml.safe_load((SCRIPT.parents[2] / 'apm.yml').read_text())
+        packages = manifest['dependencies']['apm']
+        excluded = 'anthropics/claude-code//plugins/code-review'
+        self.assertEqual(packages.count(excluded), 1)
+        expected_count = len(packages) - 1
+        mcp_count = len(manifest['dependencies']['mcp'])
+        self.assertIn(f'{expected_count} packages, {mcp_count} MCP entries', result.stdout)
         self.assertEqual(result.stderr.count('APM_HOST_V2_REWRITE:'), 0)
         self.assertEqual(result.stderr.count('APM_HOST_V2_EXCLUDE:'), 1)
         self.assertNotIn('greptileai/skills/skills/check-pr', result.stderr)

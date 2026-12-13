@@ -26,6 +26,8 @@ from profile_resolver import (
     PROFILE_ENV, ProfileError, native_mcp_identity, project_mcp, resolve_profile, select_profile,
 )
 
+from justice_profile import MAX_JUSTICE, SOURCE as JUSTICE_SOURCE, render_justice
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "opencode": Path("opencode.json"),
@@ -191,6 +193,7 @@ def run(root: Path, stage: Path | None, target: str | None) -> dict[str, Any]:
         raise ProfileError("invalid APM lock")
     inventories = lock_inventory(lock, manifest)
     host = contract["render_profile_host_config"](manifest, name)
+    justice = render_justice(read_regular(root, Path(JUSTICE_SOURCE), MAX_JUSTICE), profile, host)
     report: dict[str, Any] = {
         "status": "PLAN_ONLY",
         "profile": name,
@@ -208,6 +211,7 @@ def run(root: Path, stage: Path | None, target: str | None) -> dict[str, Any]:
         },
         "claude_user_scope": "NOT_VALIDATED",
         "lock_sha256": hashlib.sha256(lock_bytes).hexdigest(),
+        "justice_sha256": hashlib.sha256(justice).hexdigest(),
         "deployed": False,
     }
     if stage is not None and target is not None:

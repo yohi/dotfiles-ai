@@ -109,15 +109,17 @@ def test_plan_no_deployment(tmp_path, monkeypatch):
     # the developer's local .env.
     for name in ("apm.yml", "apm.lock.yaml"):
         (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    (tmp_path / "opencode").mkdir()
+    (tmp_path / "opencode/justice.source.jsonc").write_bytes((ROOT / "opencode/justice.source.jsonc").read_bytes())
     monkeypatch.setenv("DOTFILES_AI_PROFILE", "work")
-    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
     report = run(tmp_path, None, None)
     assert report["providers"] == ["amazon-bedrock"]
     assert report["status"] == "PLAN_ONLY"
     assert report["deployed"] is False
     assert len(report["targets"]["opencode"]["enabled"]) == 8
     assert len(report["targets"]["antigravity"]["enabled"]) == 6
-    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()} == before
     assert os.environ["DOTFILES_AI_PROFILE"] == "work"
 
 

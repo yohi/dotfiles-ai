@@ -29,13 +29,13 @@ INSTALLER = REPO_ROOT / "host/opencode2/install.sh"
 # Pinned versions; the single source of truth is apm.yml x-versions and the
 # tests read them through generate-config.py when they must not duplicate.
 APM_PIN = "0.40.0"
-OPENCODE_PIN = "2.4.2"
+OPENCODE_PIN = "2.5.1"
 UV_PIN = "0.11.19"
 
 FAKE_CLI = """#!/usr/bin/env python3
 import json, os, sys
 if sys.argv[1:] == ["--version"]:
-    print("opencode v2.4.2")
+    print("opencode v2.5.1")
 else:
     keys = ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
         "OPENCODE_DB", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT",
@@ -46,7 +46,7 @@ else:
     print(json.dumps({"args": sys.argv[1:], "env": {k: os.environ.get(k) for k in keys}}))
 """
 
-FAKE_CLI_OLD = FAKE_CLI.replace("opencode v2.4.2", "opencode v2.3.2")
+FAKE_CLI_OLD = FAKE_CLI.replace("opencode v2.5.1", "opencode v2.3.2")
 
 _ANTIGRAVITY_FIXTURE_MCP = (
     '{"mcpServers":{"fixture-antigravity-server":'
@@ -568,7 +568,7 @@ def test_setup_installs_pinned_versions(tmp_path: Path) -> None:
     frozen = _index(lines, "apm", "install", "--frozen")
     assert uv_sync is not None, "bootstrap must run uv sync --locked"
     assert apm_install is not None, "install-apm must pin apm-cli==0.40.0"
-    assert opencode_install is not None, "install-opencode must pin @opencode/cli@2.4.2"
+    assert opencode_install is not None, "install-opencode must pin @opencode/cli@2.5.1"
     assert frozen is not None, "setup's sync stage must replay the frozen lockfile"
     assert uv_sync < apm_install < opencode_install < frozen
     assert (fixture.home / ".local/bin/opencode").exists(), (
@@ -1764,7 +1764,7 @@ def test_migration_new_and_existing_v2_preserve_roots(tmp_path: Path) -> None:
     assert json.loads(config_sentinel.read_text())["mcp"]["servers"] == {}
     assert (fixture.home / ".local/opt/opencode-v2-2.3.2").is_dir(), (
         "the old private prefix must be preserved")
-    assert (fixture.home / ".local/opt/opencode-v2-2.4.2" / "node_modules/.bin/opencode"
+    assert (fixture.home / ".local/opt/opencode-v2-2.5.1" / "node_modules/.bin/opencode"
             ).exists(), "the pinned new prefix must be installed alongside"
     assert (fixture.home / ".local/bin/opencode").exists(), (
         "the standard-name launcher must be deployed")
@@ -1800,7 +1800,7 @@ def test_migration_v1_collision_stops(tmp_path: Path) -> None:
                 / ".local/opt/opencode-v2-2.3.2/node_modules/.bin/opencode").exists(), (
         "the collision must stop before any npm install")
     assert not (fixture.home
-                / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode").exists()
+                / ".local/opt/opencode-v2-2.5.1/node_modules/.bin/opencode").exists()
     assert not _has(fixture.trace_lines(), "npm", "install"), (
         "the V1 collision must stop before npm is invoked")
 
@@ -1820,7 +1820,7 @@ def test_migration_interrupted_identity_mismatch_stops(tmp_path: Path) -> None:
     )
     assert stale.read_text(encoding="utf-8") == source + "\n# stale generation\n"
     assert not (fixture.home
-                / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode").exists()
+                / ".local/opt/opencode-v2-2.5.1/node_modules/.bin/opencode").exists()
 
 
 # -- 14. the standard-name launcher keeps every safety guard ---------------
@@ -1909,7 +1909,7 @@ def test_launcher_rejects_unmanaged_symlink(tmp_path: Path) -> None:
     local_bin.unlink()  # the symlink itself must not have been followed
     assert list(outside.iterdir()) == [], "nothing may be written outside HOME"
     assert not (fixture.home
-                / ".local/opt/opencode-v2-2.4.2/node_modules/.bin/opencode").exists()
+                / ".local/opt/opencode-v2-2.5.1/node_modules/.bin/opencode").exists()
 
 
 # -- 16. no V1 managed execution route remains -----------------------------
@@ -2156,7 +2156,7 @@ def _rendered_repo_bytes(name: str, pin: str,
 def test_installer_follows_ssot_pin_end_to_end(tmp_path: Path) -> None:
     """Changing x-versions.opencode alone must move package/prefix/launcher/
     path-safety/version-check; no hardcoded value is edited."""
-    alt = "2.5.0"
+    alt = "2.5.2"
     fixture = Fixture.create(tmp_path)
     _set_fixture_opencode_pin(fixture, alt)
     fixture.write_fake_cli(FAKE_CLI.replace(f"opencode v{OPENCODE_PIN}",
@@ -2235,13 +2235,13 @@ def test_installer_check_reports_pin_mismatch(tmp_path: Path) -> None:
     assert install.returncode == 0, install.stdout + install.stderr
     before = _home_snapshot(fixture)
 
-    _set_fixture_opencode_pin(fixture, "2.5.0")
+    _set_fixture_opencode_pin(fixture, "2.5.2")
     result = _fixture_installer_run(
-        fixture, "--check", env_extra={"OPENCODE_V2_VERSION": "2.5.0"})
+        fixture, "--check", env_extra={"OPENCODE_V2_VERSION": "2.5.2"})
     assert result.returncode == 1, result.stdout + result.stderr
     assert OPENCODE_PIN in result.stdout + result.stderr, (
         "the check must report the deployed pin")
-    assert "2.5.0" in result.stdout + result.stderr, (
+    assert "2.5.2" in result.stdout + result.stderr, (
         "the check must report the SSOT pin")
     after = _home_snapshot(fixture)
     assert after == before, "the check must stay read-only"
@@ -2258,12 +2258,12 @@ def test_installer_check_reports_pin_mismatch(tmp_path: Path) -> None:
 def test_installer_migrates_previous_pin_deployments(tmp_path: Path) -> None:
     """Deployed artifacts of the previous managed pin migrate to the new SSOT
     pin; the old private prefix is preserved untouched."""
-    alt = "2.5.0"
+    alt = "2.5.2"
     fixture = Fixture.create(tmp_path)
     _set_fixture_opencode_pin(fixture, alt)
     fixture.write_fake_cli(FAKE_CLI.replace(f"opencode v{OPENCODE_PIN}",
                                             f"opencode v{alt}"))
-    # Seed the machine state of the previous managed generation (2.4.2).
+    # Seed the machine state of the previous managed generation (2.5.1).
     launcher = fixture.home / ".local/bin/opencode"
     launcher.parent.mkdir(parents=True, exist_ok=True)
     launcher.write_bytes(_rendered_repo_bytes("opencode2", OPENCODE_PIN))
@@ -2277,7 +2277,7 @@ def test_installer_migrates_previous_pin_deployments(tmp_path: Path) -> None:
     compat_helper = fixture.home / ".local/bin/opencode2-path-safety.py"
     compat_helper.write_bytes(_rendered_repo_bytes("path_safety.py", OPENCODE_PIN))
     compat_helper.chmod(0o644)
-    old_fake = (fixture.home / ".local/opt/opencode-v2-2.4.2"
+    old_fake = (fixture.home / ".local/opt/opencode-v2-2.5.1"
                 / "node_modules/.bin/opencode")
     old_fake.parent.mkdir(parents=True, exist_ok=True)
     old_fake.write_text(FAKE_CLI, encoding="utf-8")

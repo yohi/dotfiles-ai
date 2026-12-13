@@ -321,11 +321,16 @@ classify_destination() {
       "$previous_blob" == 73a18712ca6c424035b50b1b5a906411e33fa860 ||
       "$previous_blob" == cc0419f0e6e1ea6b53dfe0d8579907c2235f20c8 ||
       "$previous_blob" == f8118de438a5a936cc6969e0bf8582854b095cd6 ||
-      "$previous_blob" == ca16280ccd8fe2a2105bd5bd2a0f9e6038afba2e ) ]] ||
+      "$previous_blob" == ca16280ccd8fe2a2105bd5bd2a0f9e6038afba2e ||
+      "$previous_blob" == 68f709a415b406c5a1bbb88de058d4eed7aa5e74 ) ]] ||
      [[ "$kind" == launcher && (
       "$previous_blob" == 8382c2967b0be1821b7d7e64999267fbb73bc98f ||
       "$previous_blob" == d2358dacd2a602182bd35fb7975c10cf6388b55f ) ]]; then
     printf 'managed:2.4.2\n'
+    return
+  fi
+  if [[ "$kind" == helper && "$previous_blob" == e23fdaf0f1649e029cac694063ec1ef42dac0cc2 ]]; then
+    printf 'managed:2.5.1\n'
     return
   fi
   local managed

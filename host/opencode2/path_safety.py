@@ -15,7 +15,7 @@ import sys
 from urllib.parse import urlsplit
 
 
-VERSION = "2.4.2"
+VERSION = "2.5.1"
 PRIVATE_ROOTS = (
     ".config/opencode-v2",
     ".local/share/opencode-v2",
@@ -51,6 +51,7 @@ PRIVATE_FILES = (
     f"{PRIVATE_CONFIG_DIR}/model-host-sync-state.json",
     f"{PRIVATE_CONFIG_DIR}/apm-host-sync-state.json",
     f"{PRIVATE_CONFIG_DIR}/cli.json",
+    f"{PRIVATE_CONFIG_DIR}/justice.jsonc",
 )
 
 
@@ -296,6 +297,11 @@ def read_runtime_profile(home: Path) -> dict | None:
     expected = {"profile", "status"}
     if value["status"] == "active":
         expected |= {"config_sha256", "user_config_sha256"}
+    if "justice_sha256" in value:
+        digest = value["justice_sha256"]
+        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            fail("runtime profile Justice digest is invalid")
+        expected.add("justice_sha256")
     if set(value) != expected:
         fail("runtime profile receipt contains unexpected fields")
     return dict(value)
@@ -308,6 +314,7 @@ def runtime_config_hashes(home: Path) -> dict[str, str | None]:
     for name, key, required in (
         ("opencode.json", "config_sha256", True),
         ("opencode.jsonc", "user_config_sha256", False),
+        ("justice.jsonc", "justice_sha256", True),
     ):
         path = check_chain(directory, name)
         if not required and not path.exists():
@@ -315,6 +322,10 @@ def runtime_config_hashes(home: Path) -> dict[str, str | None]:
             continue
         if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
             fail("runtime profile configuration file is missing or unsafe")
+        if key == "justice_sha256":
+            info = path.stat()
+            if info.st_uid != os.getuid() or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600:
+                fail("runtime Justice configuration is unsafe")
         result[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
 

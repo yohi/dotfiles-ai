@@ -53,7 +53,7 @@ x-host-v2-service-port: 49376
 ## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true
-  allowlist: [superpowers, justice, opencode-quota]
+  allowlist: [superpowers, justice, opencode-quota, freedom]
   # Explicit Host-only opt-in; package pin remains in plugin below.
   justice_presets:
     enabled: true
@@ -149,9 +149,13 @@ dependencies:
     - yohi/agent-skills//skills/github-release-packages
     - yohi/agent-skills//skills/temporary-credential-agent
     - yohi/agent-skills//skills/agent-driven-setup
-    - yohi/chronos-graph//agent-assets/skills/chronos-memory-recall
-    - yohi/chronos-graph//agent-assets/skills/chronos-memory-save
-    - yohi/nexus//skills/code-search
+    - yohi/chronos-graph//agent-assets/skills/chronos-memory-recall#v3.3.1
+    - yohi/chronos-graph//agent-assets/skills/chronos-memory-save#v3.3.1
+    - yohi/nexus//skills/code-search#v3.0.0
+    - yohi/agent-compass//skills/agent-compass#4db47aff7430c9145f937afaea4c7883a26e14e3
+    - yohi/agent-compass//skills/agent-compass-agents-md#4db47aff7430c9145f937afaea4c7883a26e14e3
+    - yohi/agent-compass//skills/agent-compass-model-selection#4db47aff7430c9145f937afaea4c7883a26e14e3
+    - yohi/.github//skills/shared-ci-cd#78636db892a33ef3fb832828618701b0d5172fad
 
     # Official Cloudflare Agent Skills. Pin a verified upstream commit and
     # install only skill subfolders, never the root plugin (which bundles MCP).
@@ -250,7 +254,7 @@ dependencies:
       command: "npx"
       args:
         - "-y"
-        - "@yohi/nexus@2.11.1"
+        - "@yohi/nexus@3.0.0"
         - "http-bridge"
       env:
         LOG_LEVEL: "ERROR"
@@ -269,7 +273,7 @@ dependencies:
       command: "uvx"
       args:
         - "--from"
-        - "context-store-mcp[all] @ https://github.com/yohi/chronos-graph/archive/refs/tags/v3.2.1.tar.gz"
+        - "context-store-mcp[all] @ https://github.com/yohi/chronos-graph/archive/refs/tags/v3.3.1.tar.gz"
         - "context-store"
       env:
         STORAGE_BACKEND: "${env:STORAGE_BACKEND}"
@@ -319,7 +323,9 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.7.0"
+  - "@yohi/justice@6.7.1"
+  # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
+  - "@yohi/freedom@0.1.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.3.0"
   - "@yohi/akane@3.0.1"
@@ -638,7 +644,7 @@ opencode_v2:
 # --------------------------------------------------------------------------
 x-versions:
   apm: "0.40.0"
-  opencode: "2.4.2"
+  opencode: "2.5.1"
   uv: "0.11.19"
 
 # --------------------------------------------------------------------------
@@ -1380,22 +1386,14 @@ provider:
       - minimax-m3.1-flash-free
       - longcat-2.5-preview-free
   amazon-bedrock:
+    # Work curated catalog; native provider policy remains the authorization boundary.
     whitelist:
-      - global.anthropic.claude-fable-5-1
-      - global.anthropic.claude-haiku-4-5-20251001-v1:0
-      - global.anthropic.claude-opus-5-5
       - global.anthropic.claude-sonnet-5-5
-      - openai.gpt-5.4
-      - openai.gpt-5.5
-      - openai.gpt-5.6-luna
-      - openai.gpt-5.6-sol
-      - openai.gpt-5.6-terra
-      - openai.gpt-oss-120b
-      - openai.gpt-oss-120b-1:0
-      - openai.gpt-oss-20b
-      - openai.gpt-oss-20b-1:0
-      - openai.gpt-oss-safeguard-120b
-      - openai.gpt-oss-safeguard-20b
+      - global.anthropic.claude-opus-5-5
+      - global.anthropic.claude-haiku-5-5
+      - global.openai.gpt-6-luna
+      - global.openai.gpt-6.1-terra
+      - global.openai.gpt-6.2-sol
   google:
     whitelist:
       - gemini-3.1-pro-preview

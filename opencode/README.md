@@ -142,10 +142,12 @@ Work では Claude Fable 5.1 をモデルカタログに登録し、Claude Opus 
 
 | Work モデル | Bedrock model ID | 主な用途 |
 | :--- | :--- | :--- |
-| Claude Fable 5.1 | `amazon-bedrock/global.anthropic.claude-fable-5-1` | カタログ登録（明示選択用） |
 | Claude Opus 5.5 | `amazon-bedrock/global.anthropic.claude-opus-5-5` | 最上位推論・高度レビュー |
 | Claude Sonnet 5.5 | `amazon-bedrock/global.anthropic.claude-sonnet-5-5` | 主力実装・汎用作業 |
-| Claude Haiku 4.5 | `amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0` | 高速検索・軽量作業 |
+| Claude Haiku 5.5 | `amazon-bedrock/global.anthropic.claude-haiku-5-5` | 高速検索・軽量作業 |
+| GPT-6 Luna | `amazon-bedrock/global.openai.gpt-6-luna` | 軽量作業・文章生成 |
+| GPT-6.1 Terra | `amazon-bedrock/global.openai.gpt-6.1-terra` | 実装・デバッグ |
+| GPT-6.2 Sol | `amazon-bedrock/global.openai.gpt-6.2-sol` | レビュー・高度推論 |
 
 ### Work Fallback の明示的なBedrock-only制約
 

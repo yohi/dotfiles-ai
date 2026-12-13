@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import runpy
@@ -60,6 +61,22 @@ def test_progress_forwarder_rejects_malformed_labels(capsys):
 
 @pytest.mark.parametrize("raw,code,expected", [
     ("", 1, "UNCLASSIFIED_HOST_FAILURE"),
+    ("APM_HOST_V2_STOP: codex: existing MCP table needs owner reconciliation", 1,
+     "CODEX_MCP_OWNER_RECONCILIATION_REQUIRED"),
+    ("APM_HOST_V2_STOP: claude: existing MCP table changed outside profile writer", 1,
+     "CLAUDE_MCP_OWNERSHIP_DRIFT"),
+    ("APM_HOST_V2_STOP: antigravity: existing global config must use the canonical link", 1,
+     "ANTIGRAVITY_NONCANONICAL_CLIENT_LINK"),
+    ("APM_HOST_V2_STOP: Claude frozen replay changed the native MCP render", 1,
+     "CLAUDE_NATIVE_RENDER_DRIFT"),
+    ("APM_HOST_V2_STOP: Claude registry render differs from verified project endpoint", 1,
+     "CLAUDE_REGISTRY_RENDER_MISMATCH"),
+    ("APM_HOST_V2_STOP: claude: MCP stage inventory mismatch; private-value", 1,
+     "CLAUDE_MCP_INVENTORY_MISMATCH"),
+    ("APM_HOST_V2_STOP: unsafe client ownership receipt mode", 1,
+     "INVALID_CLIENT_RECEIPT"),
+    ("APM_HOST_V2_STOP: claude: existing MCP table changed outside profile writer secret", 1,
+     "UNCLASSIFIED_HOST_FAILURE"),
     ("", -15, "APM_SIGNAL"),
     ("APM_HOST_V2_STOP: APM version 0.39.0 does not match the manifest pin 0.40.0", 1,
      "APM_VERSION_MISMATCH"),
@@ -123,6 +140,9 @@ def test_runtime_receipt_blocks_incomplete_or_drift(tmp_path, monkeypatch):
     config = tmp_path / ".config/opencode-v2/opencode/opencode.json"
     config.parent.mkdir(parents=True)
     config.write_text("{}", encoding="utf-8")
+    justice = config.parent / "justice.jsonc"
+    justice.write_text("{}", encoding="utf-8")
+    justice.chmod(0o600)
     write_receipt(tmp_path, {"profile": "work", "status": "pending"})
     with pytest.raises(RuntimeError, match="incomplete"):
         require_runtime_profile(tmp_path)
@@ -140,6 +160,10 @@ def test_runtime_receipt_blocks_incomplete_or_drift(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="overrides"):
         require_runtime_profile(tmp_path)
     monkeypatch.delenv("OPENCODE2_ALLOW_PROJECT_CONFIG")
+    justice.write_text('{"changed": true}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="changed"):
+        require_runtime_profile(tmp_path)
+    justice.write_text("{}", encoding="utf-8")
     config.write_text('{"changed": true}', encoding="utf-8")
     with pytest.raises(RuntimeError, match="changed"):
         require_runtime_profile(tmp_path)
@@ -486,3 +510,40 @@ def test_loopback_probe_ipv6_uses_literal_address(monkeypatch):
 
     monkeypatch.setattr(path_safety.socket, "socket", create)
     assert path_safety._probe_loopback("::1", 49376) == errno.ECONNREFUSED
+
+
+def test_justice_preflight_preserves_unknown_content(tmp_path, monkeypatch):
+    config = tmp_path / ".config/opencode-v2/opencode"
+    config.mkdir(parents=True)
+    path = config / "justice.jsonc"
+    path.write_bytes(b"owner local edits")
+    with pytest.raises(ProfileError, match="back up and reconcile"):
+        profile_deploy._justice_preflight(tmp_path, b"candidate")
+    assert path.read_bytes() == b"owner local edits"
+    old = b"previous tracked configuration"
+    path.write_bytes(old)
+    blob = hashlib.sha1(f"blob {len(old)}".encode("ascii") + bytes(1) + old,
+                       usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(profile_deploy, "_LEGACY_JUSTICE_BLOBS", frozenset({blob}))
+    assert profile_deploy._justice_preflight(tmp_path, b"candidate") == old
+    path.write_bytes(b"previous managed projection")
+    write_receipt(tmp_path, {
+        "profile": "work", "status": "pending",
+        "justice_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    })
+    assert profile_deploy._justice_preflight(tmp_path, b"candidate") == path.read_bytes()
+
+
+def test_justice_publication_rechecks_bytes(tmp_path, monkeypatch):
+    directory = tmp_path / "opencode"
+    directory.mkdir()
+    monkeypatch.setattr(profile_deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(profile_deploy, "config_directory", lambda _home: directory)
+    path = directory / "justice.jsonc"
+    path.write_bytes(b"previous")
+    with pytest.raises(ProfileError, match="changed"):
+        profile_deploy._publish_justice(tmp_path, b"stale", b"candidate")
+    assert path.read_bytes() == b"previous"
+    profile_deploy._publish_justice(tmp_path, b"previous", b"candidate")
+    assert path.read_bytes() == b"candidate"
+    assert path.stat().st_mode & 0o777 == 0o600
