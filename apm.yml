@@ -323,7 +323,7 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.7.0"
+  - "@yohi/justice@6.7.1"
   # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
   - "@yohi/freedom@0.1.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
