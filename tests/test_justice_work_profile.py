@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,10 +87,12 @@ def test_projected_justice_profiles_and_freedom_bindings():
     import sys
     sys.path.insert(0, str(ROOT / "_scripts"))
     from justice_profile import render_justice, ROLE_AGENTS
-    from profile_resolver import resolve_profile
+    from profile_resolver import ProfileError, resolve_profile
     contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
     manifest = contract["load_manifest"](ROOT / "apm.yml")
     source = (ROOT / "opencode/justice.source.jsonc").read_bytes()
+    freedom_pin = next(item for item in manifest["plugin"] if item.startswith("@yohi/freedom@"))
+    justice_pin = next(item for item in manifest["plugin"] if item.startswith("@yohi/justice@"))
     for name in ("personal", "work"):
         profile = resolve_profile(manifest, name)
         host = contract["render_profile_host_config"](manifest, name)
@@ -109,9 +112,9 @@ def test_projected_justice_profiles_and_freedom_bindings():
             assert category in result["policy"]["agents"][agent]["categories"]
         assert result["requests"]["controller"]["allowFallback"] is False
         assert result["requests"]["librarian"]["agent"] == "explore"
-        assert "@yohi/freedom@0.2.0" in host["plugins"]
+        assert freedom_pin in host["plugins"]
         justice = next(item for item in host["plugins"] if isinstance(item, dict)
-                       and item["package"] == "@yohi/justice@6.8.0")
+                       and item["package"] == justice_pin)
         delegation = justice["options"]["delegation"]
         assert delegation["enabled"] is True
         expected = {
@@ -125,6 +128,14 @@ def test_projected_justice_profiles_and_freedom_bindings():
             ids = [ids] if isinstance(ids, str) else ids
             assert ids
             assert all(result["requests"][request_id]["agent"] == agent for request_id in ids)
+
+        other_plugins = [item for item in host["plugins"] if item != freedom_pin]
+        for future in ("@yohi/freedom@99.0.0", {"package": "@yohi/freedom@99.0.1"}):
+            assert render_justice(source, profile, {**host, "plugins": [*other_plugins, future]}) == data
+        for invalid in ([], ["@yohi/freedom-extra@99.0.0"], ["@other/freedom@99.0.0"],
+                        ["@yohi/freedom@"], ["@yohi/freedom"], [{"package": None}]):
+            with pytest.raises(ProfileError, match="Freedom is required"):
+                render_justice(source, profile, {**host, "plugins": [*other_plugins, *invalid]})
 
 
 def test_disabled_personal_subscription_routes_absent():

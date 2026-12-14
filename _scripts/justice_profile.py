@@ -1,4 +1,4 @@
-"""Pure Justice 6.8 configuration projection for the selected runtime profile."""
+"""Pure Justice configuration projection for the selected runtime profile."""
 from __future__ import annotations
 
 import json
@@ -71,6 +71,15 @@ def _chain(spec, aliases, trail=()):
 
 def _model_spec(models):
     return {"model": models[0]} if len(models) == 1 else {"models": models}
+
+
+def _is_freedom_package(entry: object) -> bool:
+    """Check the package identity; its selected version belongs to the SSOT."""
+    package = entry.get("package") if isinstance(entry, dict) else entry
+    if not isinstance(package, str):
+        return False
+    name, _, version = package.rpartition("@")
+    return name == "@yohi/freedom" and bool(version)
 
 
 def render_justice(source: bytes, profile: RuntimeProfile, host: dict[str, Any]) -> bytes:
@@ -149,10 +158,7 @@ def render_justice(source: bytes, profile: RuntimeProfile, host: dict[str, Any])
             "requests": requests,
             "policy": {"models": candidates, "agents": policy_agents},
         }
-        if not any(
-            (item.get("package") if isinstance(item, dict) else item) == "@yohi/freedom@0.2.0"
-            for item in host["plugins"]
-        ):
+        if not any(_is_freedom_package(item) for item in host["plugins"]):
             raise ProfileError("Freedom is required by the managed Justice agent bindings")
         output = (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8")
         if len(output) > MAX_JUSTICE:
