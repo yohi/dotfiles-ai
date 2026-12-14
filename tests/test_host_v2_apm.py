@@ -280,8 +280,10 @@ class APMHostV2Tests(unittest.TestCase):
         project = namespace['project_host_plugins']
         validate = namespace['valid_host_plugin_list']
         selection = {'enabled': True, 'allowlist': ['justice']}
-        manifest = {'x-host-v2-plugins': selection, 'plugin': ['@yohi/justice@6.8.0']}
-        option = {'enabled': True, 'roles': {'implementer': ['implementer', 'mechanical'],
+        plugins = ['@yohi/justice@6.8.0']
+        manifest = {'x-host-v2-plugins': selection, 'plugin': plugins}
+        implementer = ['implementer', 'mechanical']
+        option = {'enabled': True, 'roles': {'implementer': implementer,
                                             'task-reviewer': 'reviewer'}}
         selection['justice_delegation'] = option
         expected = {'package': '@yohi/justice@6.8.0', 'options': {'delegation': option}}
@@ -293,7 +295,7 @@ class APMHostV2Tests(unittest.TestCase):
                          {'delegation': option, 'presets': selection['justice_presets']})
         self.assertTrue(validate(result))
         result[0]['options']['delegation']['roles']['implementer'].append('another')
-        self.assertEqual(option['roles']['implementer'], ['implementer', 'mechanical'])
+        self.assertEqual(implementer, ['implementer', 'mechanical'])
         selection['justice_delegation'] = {'enabled': False}
         self.assertEqual(project(manifest)[0]['options']['delegation'], {'enabled': False})
         del selection['justice_delegation']
@@ -305,14 +307,14 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(project(manifest), [])
         selection['enabled'] = True
         selection['allowlist'] = ['superpowers']
-        manifest['plugin'].append('superpowers')
+        plugins.append('superpowers')
         self.assertEqual(project(manifest), ['superpowers'])
 
     def test_invalid_justice_delegation_options_are_rejected(self):
         namespace = runpy.run_path(str(SCRIPT))
         project = namespace['project_host_plugins']
         validate = namespace['valid_host_plugin_list']
-        invalid = (
+        invalid: tuple[object, ...] = (
             None, {}, {'enabled': 1}, {'enabled': True, 'extra': True},
             {'enabled': True, 'roles': None},
             {'enabled': True, 'roles': {'planner': 'planner'}},
