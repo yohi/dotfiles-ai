@@ -58,6 +58,13 @@ x-host-v2-plugins:
   justice_presets:
     enabled: true
     disabled: []
+  # Advisory only; references the same Request IDs in both runtime profiles.
+  justice_delegation:
+    enabled: true
+    roles:
+      implementer: [implementer, mechanical, complex-implementer]
+      task-reviewer: reviewer
+      final-reviewer: architect
 
 # Host native TUI only. Exact published versions; the CLI resolves packages.
 x-host-v2-tui-plugins:
@@ -323,9 +330,9 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.7.1"
+  - "@yohi/justice@6.8.0"
   # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
-  - "@yohi/freedom@0.1.0"
+  - "@yohi/freedom@0.2.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.3.0"
   - "@yohi/akane@3.0.1"

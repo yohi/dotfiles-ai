@@ -73,6 +73,17 @@ Read linked references and skills only when they are relevant to the current tas
 
 ## 6. Workflow & Context Awareness
 
+### Delegation
+
+Prefer specialist subagent delegation for separable development work when
+authorized and beneficial. Use the native mechanism and the selected
+development methodology; consult the Justice Delegation Map and
+`justice-delegation-policy` skill when available. A restriction on additional
+post-task reviews does not prohibit explicitly authorized in-task delegation
+or reviews. Respect explicit owner review limits, approval scope,
+model/provider policy, and native permissions.
+
+
 1. **Analyze Local Context**: Before acting, read the current repository's `README.md` and applicable local `AGENTS.md` files. In a monorepo, use the nearest applicable instructions.
 2. **Identify the source of truth**: Inspect authoritative project files, such as package manifests, Makefiles, and CI configuration, to determine commands and structure. Do not guess or hard-code stale paths.
 3. **Progressive Disclosure**: Read only the linked rule files, skills, and project documentation relevant to the current task. Do not preload catalogs or duplicate detailed rules here.
