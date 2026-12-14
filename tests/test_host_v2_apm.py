@@ -206,8 +206,12 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.7.2',
-             'options': {'presets': {'enabled': True, 'disabled': []}}},
+            {'package': '@yohi/justice@6.8.0',
+             'options': {'presets': {'enabled': True, 'disabled': []},
+                         'delegation': {'enabled': True, 'roles': {
+                             'implementer': ['implementer', 'mechanical', 'complex-implementer'],
+                             'task-reviewer': 'reviewer', 'final-reviewer': 'architect',
+                         }}}},
             '@slkiser/opencode-quota@6.3.0',
             '@yohi/freedom@0.2.0',
         ]
@@ -270,6 +274,67 @@ class APMHostV2Tests(unittest.TestCase):
                     },
                     'plugin': ['@yohi/justice@6.7.0'],
                 })
+
+    def test_justice_delegation_projection_is_host_only_and_independent(self):
+        namespace = runpy.run_path(str(SCRIPT))
+        project = namespace['project_host_plugins']
+        validate = namespace['valid_host_plugin_list']
+        selection = {'enabled': True, 'allowlist': ['justice']}
+        manifest = {'x-host-v2-plugins': selection, 'plugin': ['@yohi/justice@6.8.0']}
+        option = {'enabled': True, 'roles': {'implementer': ['implementer', 'mechanical'],
+                                            'task-reviewer': 'reviewer'}}
+        selection['justice_delegation'] = option
+        expected = {'package': '@yohi/justice@6.8.0', 'options': {'delegation': option}}
+        self.assertEqual(project(manifest), [expected])
+        self.assertTrue(validate([expected]))
+        selection['justice_presets'] = {'enabled': True, 'disabled': []}
+        result = project(manifest)
+        self.assertEqual(result[0]['options'],
+                         {'delegation': option, 'presets': selection['justice_presets']})
+        self.assertTrue(validate(result))
+        result[0]['options']['delegation']['roles']['implementer'].append('another')
+        self.assertEqual(option['roles']['implementer'], ['implementer', 'mechanical'])
+        selection['justice_delegation'] = {'enabled': False}
+        self.assertEqual(project(manifest)[0]['options']['delegation'], {'enabled': False})
+        del selection['justice_delegation']
+        self.assertEqual(project(manifest)[0]['options'], {'presets': selection['justice_presets']})
+        del selection['justice_presets']
+        self.assertEqual(project(manifest), ['@yohi/justice@6.8.0'])
+        selection['justice_delegation'] = option
+        selection['enabled'] = False
+        self.assertEqual(project(manifest), [])
+        selection['enabled'] = True
+        selection['allowlist'] = ['superpowers']
+        manifest['plugin'].append('superpowers')
+        self.assertEqual(project(manifest), ['superpowers'])
+
+    def test_invalid_justice_delegation_options_are_rejected(self):
+        namespace = runpy.run_path(str(SCRIPT))
+        project = namespace['project_host_plugins']
+        validate = namespace['valid_host_plugin_list']
+        invalid = (
+            None, {}, {'enabled': 1}, {'enabled': True, 'extra': True},
+            {'enabled': True, 'roles': None},
+            {'enabled': True, 'roles': {'planner': 'planner'}},
+            {'enabled': True, 'roles': {'implementer': []}},
+            {'enabled': True, 'roles': {'implementer': ['implementer'] * 5}},
+            {'enabled': True, 'roles': {'implementer': 'bad id'}},
+            {'enabled': True, 'roles': {'implementer': 'x' * 257}},
+            {'enabled': True, 'roles': {'implementer': [1]}},
+            {'enabled': False, 'roles': {'implementer': 1}},
+        )
+        for option in invalid:
+            with self.subTest(option=option):
+                with self.assertRaisesRegex(RuntimeError, 'justice_delegation'):
+                    project({
+                        'x-host-v2-plugins': {
+                            'enabled': True, 'allowlist': ['justice'],
+                            'justice_delegation': option,
+                        },
+                        'plugin': ['@yohi/justice@6.8.0'],
+                    })
+                self.assertFalse(validate([{'package': '@yohi/justice@6.8.0',
+                                            'options': {'delegation': option}}]))
 
     def test_native_justice_entry_validation_keeps_other_objects_out(self):
         validate = runpy.run_path(str(SCRIPT))['valid_host_plugin_list']
@@ -459,8 +524,12 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.7.2',
-             'options': {'presets': {'enabled': True, 'disabled': []}}},
+            {'package': '@yohi/justice@6.8.0',
+             'options': {'presets': {'enabled': True, 'disabled': []},
+                         'delegation': {'enabled': True, 'roles': {
+                             'implementer': ['implementer', 'mechanical', 'complex-implementer'],
+                             'task-reviewer': 'reviewer', 'final-reviewer': 'architect',
+                         }}}},
             '@slkiser/opencode-quota@6.3.0',
             '@yohi/freedom@0.2.0',
         ]

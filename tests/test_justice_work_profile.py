@@ -109,6 +109,22 @@ def test_projected_justice_profiles_and_freedom_bindings():
             assert category in result["policy"]["agents"][agent]["categories"]
         assert result["requests"]["controller"]["allowFallback"] is False
         assert result["requests"]["librarian"]["agent"] == "explore"
+        assert "@yohi/freedom@0.2.0" in host["plugins"]
+        justice = next(item for item in host["plugins"] if isinstance(item, dict)
+                       and item["package"] == "@yohi/justice@6.8.0")
+        delegation = justice["options"]["delegation"]
+        assert delegation["enabled"] is True
+        expected = {
+            "explorer": "freedom/meyrin",
+            "implementer": "freedom/kira",
+            "task-reviewer": "freedom/andrew",
+            "final-reviewer": "freedom/andrew",
+        }
+        for role, agent in expected.items():
+            ids = delegation["roles"].get(role, role)
+            ids = [ids] if isinstance(ids, str) else ids
+            assert ids
+            assert all(result["requests"][request_id]["agent"] == agent for request_id in ids)
 
 
 def test_disabled_personal_subscription_routes_absent():

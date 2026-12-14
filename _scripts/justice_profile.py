@@ -1,4 +1,4 @@
-"""Pure Justice 6.7 configuration projection for the selected runtime profile."""
+"""Pure Justice 6.8 configuration projection for the selected runtime profile."""
 from __future__ import annotations
 
 import json
@@ -150,7 +150,7 @@ def render_justice(source: bytes, profile: RuntimeProfile, host: dict[str, Any])
             "policy": {"models": candidates, "agents": policy_agents},
         }
         if not any(
-            (item.get("package") if isinstance(item, dict) else item) == "@yohi/freedom@0.1.0"
+            (item.get("package") if isinstance(item, dict) else item) == "@yohi/freedom@0.2.0"
             for item in host["plugins"]
         ):
             raise ProfileError("Freedom is required by the managed Justice agent bindings")

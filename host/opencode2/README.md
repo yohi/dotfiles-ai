@@ -190,10 +190,11 @@ footer; coexistence with Compact is subject to host acceptance.
 
 Upstream: https://github.com/slkiser/opencode-quota/tree/v6.3.0
 
-## Host V2 Justice Model Presets
+## Host V2 Justice Model Presets and Delegation Map
 
-The Host explicitly enables Justice's built-in model presets through
-`apm.yml`; the Justice package pin stays in the existing `plugin` list.
+The Host explicitly enables Justice's built-in model presets and Delegation
+Map through `apm.yml`; the Justice package pin stays in the existing
+`plugin` list.
 
 ```yaml
 x-host-v2-plugins:
@@ -202,14 +203,21 @@ x-host-v2-plugins:
   justice_presets:
     enabled: true
     disabled: []
+  justice_delegation:
+    enabled: true
+    roles:
+      implementer: [implementer, mechanical, complex-implementer]
+      task-reviewer: reviewer
+      final-reviewer: architect
 ```
 
 Only the allowlisted Justice entry is rendered as a native
-`{"package": "@yohi/justice@6.7.2", "options": {"presets": ...}}` object.
+`{"package": "@yohi/justice@6.8.0", "options": {"presets": ..., "delegation": ...}}` object.
 Other entries remain strings, and the APM dependency projection, Sandbox
-and TUI plugin selection are unchanged. Set `enabled: false` under
-`justice_presets` to opt out without removing Justice; omitting the section
-restores the legacy string entry and Justice's default OFF.
+and TUI plugin selection are unchanged. Set `enabled: false` under either
+`justice_presets` or `justice_delegation` to opt out independently without
+removing Justice. Omitting both sections restores the legacy string entry
+and Justice's default OFF.
 `disabled` contains preset IDs, not model IDs (e.g. `gpt-6` or
 `gpt-6.2-sol`). No credentials belong in these options.
 Run `make sync` and restart the shared service after active work ends.
@@ -217,6 +225,18 @@ Verify Model Manager's last observed preset decision during ordinary use.
 Preset enablement does not enable S4 or Daily, change the Native model,
 or establish quality/token savings.
 
+Delegation Map is advisory only, independent of S4 and presets. Roles
+reference existing Request IDs in the generated Justice profile; explorer
+uses the same-name Request. No model or permission is set by the Map.
+Registration and mode eligibility do not establish effective permission.
+Use the bundled `justice-delegation-policy` skill and, when appropriate,
+`実行方式: subagent-driven`, `実行方式: native` or `実行方式: auto`
+in the task instruction. Respect owner approval and provider policy;
+do not silently omit or override models. Freedom's effective permissions
+in the integrated configuration remain unverified. G3 remains HOLD.
+See [Justice v6.8.0](https://github.com/yohi/justice/releases/tag/v6.8.0).
+The isolated upstream Mock Provider evidence is not a measurement of
+real-LLM delegation effectiveness.
 
 ### Managed Justice runtime profiles and Freedom bindings
 

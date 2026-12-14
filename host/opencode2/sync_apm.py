@@ -9,6 +9,7 @@ managed writer CLI.
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -106,6 +107,33 @@ def _valid_justice_presets(value: object) -> bool:
                     is not None for item in disabled))
 
 
+def _valid_delegation_role(value: object) -> bool:
+    ids = [value] if isinstance(value, str) else value
+    return (isinstance(ids, list) and 1 <= len(ids) <= 4
+            and all(isinstance(item, str)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}", item)
+                    is not None for item in ids))
+
+
+def _valid_justice_delegation(value: object) -> bool:
+    """Match Justice 6.8.0's strict delegation option."""
+    if (not isinstance(value, dict)
+            or not {"enabled"} <= set(value) <= {"enabled", "roles"}
+            or type(value["enabled"]) is not bool):
+        return False
+    roles = value.get("roles", {})
+    return (isinstance(roles, dict)
+            and set(roles) <= {"explorer", "implementer", "task-reviewer", "final-reviewer"}
+            and all(_valid_delegation_role(item) for item in roles.values()))
+
+
+def _valid_justice_options(value: object) -> bool:
+    return (isinstance(value, dict) and bool(value)
+            and set(value) <= {"presets", "delegation"}
+            and ("presets" not in value or _valid_justice_presets(value["presets"]))
+            and ("delegation" not in value or _valid_justice_delegation(value["delegation"])))
+
+
 def _valid_host_plugin(entry: object) -> bool:
     if isinstance(entry, str):
         return bool(entry)
@@ -116,8 +144,7 @@ def _valid_host_plugin(entry: object) -> bool:
     justice = HOST_V2_PLUGIN_PACKAGE_NAMES["justice"]
     return (isinstance(package, str)
             and (package == justice or package.startswith(f"{justice}@"))
-            and isinstance(options, dict) and set(options) == {"presets"}
-            and _valid_justice_presets(options["presets"]))
+            and _valid_justice_options(options))
 
 
 def valid_host_plugin_list(value: object) -> bool:
@@ -131,10 +158,12 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     selection = source["x-host-v2-plugins"]
     required = {"enabled", "allowlist"}
     if (not isinstance(selection, dict)
-            or not required <= set(selection) <= required | {"justice_presets"}):
+            or not required <= set(selection) <= required | {"justice_presets", "justice_delegation"}):
         stop("x-host-v2-plugins fields are invalid")
     if "justice_presets" in selection and not _valid_justice_presets(selection["justice_presets"]):
         stop("x-host-v2-plugins.justice_presets is invalid")
+    if "justice_delegation" in selection and not _valid_justice_delegation(selection["justice_delegation"]):
+        stop("x-host-v2-plugins.justice_delegation is invalid")
     enabled = selection["enabled"]
     allowlist = selection["allowlist"]
     if type(enabled) is not bool:
@@ -166,12 +195,14 @@ def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[Hos
         ]
         if len(matches) != 1:
             stop(f"enabled {plugin_id} plugin must have exactly one APM plugin declaration")
-        if plugin_id == "justice" and "justice_presets" in selection:
-            presets = selection["justice_presets"]
-            options: dict[str, object] = {"enabled": presets["enabled"]}
-            if "disabled" in presets:
-                options["disabled"] = list(presets["disabled"])
-            projected.append({"package": matches[0], "options": {"presets": options}})
+        options: dict[str, object] = {}
+        if plugin_id == "justice":
+            for key in ("presets", "delegation"):
+                source_key = f"justice_{key}"
+                if source_key in selection:
+                    options[key] = deepcopy(selection[source_key])
+        if options:
+            projected.append({"package": matches[0], "options": options})
         else:
             projected.append(matches[0])
     return projected
