@@ -909,6 +909,7 @@ class TestHostNativeRender:
             _package_pin(manifest, "@slkiser/opencode-quota"),
             _package_pin(manifest, "@yohi/freedom"),
             _package_pin(manifest, "@yohi/akane"),
+            _package_pin(manifest, "@yohi/aegis"),
         ]
 
     def test_freedom_host_selection_does_not_change_sandbox_render(self) -> None:
