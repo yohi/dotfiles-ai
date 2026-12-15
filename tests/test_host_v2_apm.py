@@ -15,6 +15,26 @@ import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'host/opencode2/sync_apm.py'
 sys.path.insert(0, str(SCRIPT.parent))
+
+
+def _package_pin(package_name: str) -> str:
+    manifest_path = SCRIPT.parents[2] / 'apm.yml'
+    manifest = yaml.safe_load(manifest_path.read_text(encoding='utf-8'))
+    packages = [
+        entry.get('package') if isinstance(entry, dict) else entry
+        for entry in manifest['plugin']
+    ]
+    matches = [
+        package
+        for package in packages
+        if isinstance(package, str)
+        and package.startswith(f'{package_name}@')
+    ]
+    if len(matches) != 1:
+        raise AssertionError(f'expected one {package_name} pin in {manifest_path}')
+    return matches[0]
+
+
 MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
@@ -205,15 +225,16 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         obj = json.loads(self.config.read_text())
         expected = [
-            'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.8.0',
+            _package_pin('superpowers'),
+            {'package': _package_pin('@yohi/justice'),
              'options': {'presets': {'enabled': True, 'disabled': []},
                          'delegation': {'enabled': True, 'roles': {
                              'implementer': ['implementer', 'mechanical', 'complex-implementer'],
                              'task-reviewer': 'reviewer', 'final-reviewer': 'architect',
                          }}}},
-            '@slkiser/opencode-quota@6.3.0',
-            '@yohi/freedom@0.2.0',
+            _package_pin('@slkiser/opencode-quota'),
+            _package_pin('@yohi/freedom'),
+            _package_pin('@yohi/akane'),
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -228,37 +249,37 @@ class APMHostV2Tests(unittest.TestCase):
                 'allowlist': ['superpowers', 'justice'],
             },
             'plugin': [
-                '@yohi/justice@6.5.0',
-                'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-                '@yohi/akane@3.0.1',
+                _package_pin('@yohi/justice'),
+                _package_pin('superpowers'),
+                _package_pin('@yohi/akane'),
                 '@nick-vi/opencode-type-inject@latest',
             ],
         })
         self.assertEqual(result, [
-            'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            '@yohi/justice@6.5.0',
+            _package_pin('superpowers'),
+            _package_pin('@yohi/justice'),
         ])
 
     def test_justice_preset_projection_is_host_only_and_opt_in(self):
         project = runpy.run_path(str(SCRIPT))['project_host_plugins']
         selection = {'enabled': True, 'allowlist': ['justice']}
-        manifest = {'x-host-v2-plugins': selection, 'plugin': ['@yohi/justice@6.7.0']}
-        self.assertEqual(project(manifest), ['@yohi/justice@6.7.0'])
+        manifest = {'x-host-v2-plugins': selection, 'plugin': [_package_pin('@yohi/justice')]}
+        self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
         selection['justice_presets'] = {'enabled': True, 'disabled': ['gpt-6']}
         self.assertEqual(project(manifest), [
-            {'package': '@yohi/justice@6.7.0',
+            {'package': _package_pin('@yohi/justice'),
              'options': {'presets': {'enabled': True, 'disabled': ['gpt-6']}}},
         ])
         selection['justice_presets'] = {'enabled': False}
         self.assertEqual(project(manifest), [
-            {'package': '@yohi/justice@6.7.0',
+            {'package': _package_pin('@yohi/justice'),
              'options': {'presets': {'enabled': False}}},
         ])
         selection['enabled'] = False
         self.assertEqual(project(manifest), [])
         selection['enabled'] = True
         selection['allowlist'] = ['superpowers']
-        manifest['plugin'] = ['@yohi/justice@6.7.0', 'superpowers']
+        manifest['plugin'] = [_package_pin('@yohi/justice'), 'superpowers']
         self.assertEqual(project(manifest), ['superpowers'])
 
     def test_invalid_justice_preset_options_are_rejected(self):
@@ -272,7 +293,7 @@ class APMHostV2Tests(unittest.TestCase):
                     'x-host-v2-plugins': {
                         'enabled': True, 'allowlist': ['justice'], 'justice_presets': value,
                     },
-                    'plugin': ['@yohi/justice@6.7.0'],
+                    'plugin': [_package_pin('@yohi/justice')],
                 })
 
     def test_justice_delegation_projection_is_host_only_and_independent(self):
@@ -280,13 +301,13 @@ class APMHostV2Tests(unittest.TestCase):
         project = namespace['project_host_plugins']
         validate = namespace['valid_host_plugin_list']
         selection = {'enabled': True, 'allowlist': ['justice']}
-        plugins = ['@yohi/justice@6.8.0']
+        plugins = [_package_pin('@yohi/justice')]
         manifest = {'x-host-v2-plugins': selection, 'plugin': plugins}
         implementer = ['implementer', 'mechanical']
         option = {'enabled': True, 'roles': {'implementer': implementer,
                                             'task-reviewer': 'reviewer'}}
         selection['justice_delegation'] = option
-        expected = {'package': '@yohi/justice@6.8.0', 'options': {'delegation': option}}
+        expected = {'package': _package_pin('@yohi/justice'), 'options': {'delegation': option}}
         self.assertEqual(project(manifest), [expected])
         self.assertTrue(validate([expected]))
         selection['justice_presets'] = {'enabled': True, 'disabled': []}
@@ -301,7 +322,7 @@ class APMHostV2Tests(unittest.TestCase):
         del selection['justice_delegation']
         self.assertEqual(project(manifest)[0]['options'], {'presets': selection['justice_presets']})
         del selection['justice_presets']
-        self.assertEqual(project(manifest), ['@yohi/justice@6.8.0'])
+        self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
         selection['justice_delegation'] = option
         selection['enabled'] = False
         self.assertEqual(project(manifest), [])
@@ -333,14 +354,14 @@ class APMHostV2Tests(unittest.TestCase):
                             'enabled': True, 'allowlist': ['justice'],
                             'justice_delegation': option,
                         },
-                        'plugin': ['@yohi/justice@6.8.0'],
+                        'plugin': [_package_pin('@yohi/justice')],
                     })
-                self.assertFalse(validate([{'package': '@yohi/justice@6.8.0',
+                self.assertFalse(validate([{'package': _package_pin('@yohi/justice'),
                                             'options': {'delegation': option}}]))
 
     def test_native_justice_entry_validation_keeps_other_objects_out(self):
         validate = runpy.run_path(str(SCRIPT))['valid_host_plugin_list']
-        entry = {'package': '@yohi/justice@6.7.0',
+        entry = {'package': _package_pin('@yohi/justice'),
                  'options': {'presets': {'enabled': True, 'disabled': []}}}
         self.assertTrue(validate(['superpowers', entry]))
         self.assertFalse(validate([{**entry, 'package': '@yohi/justice-extra@6.7.0'}]))
@@ -351,31 +372,45 @@ class APMHostV2Tests(unittest.TestCase):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
         selection = {'enabled': True, 'allowlist': ['justice', 'opencode-quota']}
         declarations = [
-            '@slkiser/opencode-quota@6.3.0',
-            '@yohi/justice@6.7.0',
+            _package_pin('@slkiser/opencode-quota'),
+            _package_pin('@yohi/justice'),
             '@slkiser/opencode-quota-extra@1.0.0',
         ]
         manifest = {'x-host-v2-plugins': selection, 'plugin': declarations}
         self.assertEqual(project_plugins(manifest), [
-            '@yohi/justice@6.7.0', '@slkiser/opencode-quota@6.3.0',
+            _package_pin('@yohi/justice'), _package_pin('@slkiser/opencode-quota'),
         ])
         selection['allowlist'] = ['justice']
-        self.assertEqual(project_plugins(manifest), ['@yohi/justice@6.7.0'])
+        self.assertEqual(project_plugins(manifest), [_package_pin('@yohi/justice')])
         selection['allowlist'] = ['opencode-quota']
-        declarations.remove('@slkiser/opencode-quota@6.3.0')
+        declarations.remove(_package_pin('@slkiser/opencode-quota'))
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
             project_plugins(manifest)
 
     def test_freedom_requires_explicit_host_selection(self):
         project = runpy.run_path(str(SCRIPT))['project_host_plugins']
         selection = {'enabled': True, 'allowlist': ['justice', 'freedom']}
-        declarations = ['@yohi/freedom@0.1.0', '@yohi/justice@6.7.0']
+        declarations = [_package_pin('@yohi/freedom'), _package_pin('@yohi/justice')]
         manifest = {'x-host-v2-plugins': selection, 'plugin': declarations}
-        self.assertEqual(project(manifest), ['@yohi/justice@6.7.0', '@yohi/freedom@0.1.0'])
+        self.assertEqual(project(manifest), [_package_pin('@yohi/justice'), _package_pin('@yohi/freedom')])
         selection['allowlist'] = ['justice']
-        self.assertEqual(project(manifest), ['@yohi/justice@6.7.0'])
+        self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
         selection['allowlist'] = ['freedom']
-        declarations.remove('@yohi/freedom@0.1.0')
+        declarations.remove(_package_pin('@yohi/freedom'))
+        with self.assertRaisesRegex(RuntimeError, 'exactly one'):
+            project(manifest)
+
+    def test_akane_requires_explicit_host_selection(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        pin = _package_pin('@yohi/akane')
+        selection = {'enabled': True, 'allowlist': ['akane']}
+        declarations = [pin, '@yohi/sibyl']
+        manifest = {'x-host-v2-plugins': selection, 'plugin': declarations}
+        self.assertEqual(project(manifest), [pin])
+        selection['enabled'] = False
+        self.assertEqual(project(manifest), [])
+        selection['enabled'] = True
+        declarations.remove(pin)
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
             project(manifest)
 
@@ -384,8 +419,8 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(project_plugins({
             'x-oc2-plugins': {'enabled': True, 'allowlist': ['superpowers']},
             'plugin': [
-                'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-                '@yohi/justice@6.5.0',
+                _package_pin('superpowers'),
+                _package_pin('@yohi/justice'),
                 '@nick-vi/opencode-type-inject@latest',
             ],
         }), [])
@@ -398,8 +433,8 @@ class APMHostV2Tests(unittest.TestCase):
                 'allowlist': ['superpowers', 'justice'],
             },
             'plugin': [
-                'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-                '@yohi/justice@6.5.0',
+                _package_pin('superpowers'),
+                _package_pin('@yohi/justice'),
                 '@nick-vi/opencode-type-inject@latest',
             ],
         }), [])
@@ -437,7 +472,7 @@ class APMHostV2Tests(unittest.TestCase):
                     'enabled': True,
                     'allowlist': ['justice', 'justice'],
                 },
-                'plugin': ['@yohi/justice@6.5.0'],
+                'plugin': [_package_pin('@yohi/justice')],
             })
 
     def test_malformed_host_v2_plugin_selection_is_rejected(self):
@@ -470,7 +505,7 @@ class APMHostV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
             project_plugins({
                 'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
-                'plugin': ['superpowers@git+https://github.com/obra/superpowers.git#v7.0.2'],
+                'plugin': [_package_pin('superpowers')],
             })
 
     def test_duplicate_host_v2_plugin_declaration_is_rejected(self):
@@ -479,8 +514,8 @@ class APMHostV2Tests(unittest.TestCase):
             project_plugins({
                 'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
                 'plugin': [
-                    '@yohi/justice@6.5.0',
-                    '@yohi/justice@6.5.0',
+                    _package_pin('@yohi/justice'),
+                    _package_pin('@yohi/justice'),
                 ],
             })
 
@@ -525,15 +560,16 @@ class APMHostV2Tests(unittest.TestCase):
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
-            'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.8.0',
+            _package_pin('superpowers'),
+            {'package': _package_pin('@yohi/justice'),
              'options': {'presets': {'enabled': True, 'disabled': []},
                          'delegation': {'enabled': True, 'roles': {
                              'implementer': ['implementer', 'mechanical', 'complex-implementer'],
                              'task-reviewer': 'reviewer', 'final-reviewer': 'architect',
                          }}}},
-            '@slkiser/opencode-quota@6.3.0',
-            '@yohi/freedom@0.2.0',
+            _package_pin('@slkiser/opencode-quota'),
+            _package_pin('@yohi/freedom'),
+            _package_pin('@yohi/akane'),
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 

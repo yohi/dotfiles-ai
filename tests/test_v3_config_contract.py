@@ -812,6 +812,21 @@ def _host_plugins(mod, sync_apm_mod) -> list:
     return cast("list", sync_apm_mod.project_host_plugins(mod.load_manifest(MANIFEST)))
 
 
+def _package_pin(manifest: dict, package_name: str) -> str:
+    packages = [
+        entry.get("package") if isinstance(entry, dict) else entry
+        for entry in manifest["plugin"]
+    ]
+    matches = [
+        package
+        for package in packages
+        if isinstance(package, str)
+        and package.startswith(f"{package_name}@")
+    ]
+    assert len(matches) == 1, f"expected one {package_name} pin in {MANIFEST}"
+    return matches[0]
+
+
 def _apm_state(servers: dict, plugins: list, snapshot: str = "/nowhere/snapshot-abc") -> dict:
     return {
         "snapshot": snapshot,
@@ -849,7 +864,7 @@ class TestHostNativeRender:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
         manifest["plugin"][0] = (
-            "superpowers@git+ssh://git@github.com/obra/superpowers.git#v7.0.2")
+            "superpowers@git+ssh://git@github.com/obra/superpowers.git#v0.0.0")
 
         rendered = mod.render_opencode_config(manifest, "host")
 
@@ -879,38 +894,54 @@ class TestHostNativeRender:
     def test_render_plugins_match_approved_ssot_resolution(self) -> None:
         mod = _module()
         sync_apm_mod = _sync_apm()
-        plugins = _rendered(mod, "host")["plugins"]
+        manifest = mod.load_manifest(MANIFEST)
+        plugins = mod.render_opencode_config(manifest, "host")["plugins"]
         assert plugins == _host_plugins(mod, sync_apm_mod)
         # Host selection stays independent of Sandbox and native TUI-only pins.
         assert plugins == [
-            "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2",
-            {"package": "@yohi/justice@6.8.0",
+            _package_pin(manifest, "superpowers"),
+            {"package": _package_pin(manifest, "@yohi/justice"),
              "options": {"presets": {"enabled": True, "disabled": []},
                          "delegation": {"enabled": True, "roles": {
                              "implementer": ["implementer", "mechanical", "complex-implementer"],
                              "task-reviewer": "reviewer", "final-reviewer": "architect",
                          }}}},
-            "@slkiser/opencode-quota@6.3.0",
-            "@yohi/freedom@0.2.0",
+            _package_pin(manifest, "@slkiser/opencode-quota"),
+            _package_pin(manifest, "@yohi/freedom"),
+            _package_pin(manifest, "@yohi/akane"),
         ]
 
     def test_freedom_host_selection_does_not_change_sandbox_render(self) -> None:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
         baseline = mod.render_opencode_config(manifest, "sandbox")
-        assert mod.render_opencode_config(manifest, "host")["plugins"][-1] == "@yohi/freedom@0.2.0"
+        freedom = _package_pin(manifest, "@yohi/freedom")
+        assert freedom in mod.render_opencode_config(manifest, "host")["plugins"]
         manifest["x-host-v2-plugins"]["allowlist"].remove("freedom")
-        assert "@yohi/freedom@0.2.0" not in mod.render_opencode_config(manifest, "host")["plugins"]
+        assert freedom not in mod.render_opencode_config(manifest, "host")["plugins"]
+        assert mod.render_opencode_config(manifest, "sandbox") == baseline
+
+    def test_akane_host_selection_does_not_change_sandbox_render(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        baseline = mod.render_opencode_config(manifest, "sandbox")
+        akane = _package_pin(manifest, "@yohi/akane")
+        plugins = mod.render_opencode_config(manifest, "host")["plugins"]
+        assert akane in plugins
+        assert not any("@yohi/sibyl" in str(plugin) for plugin in plugins)
+        manifest["x-host-v2-plugins"]["allowlist"].remove("akane")
+        assert akane not in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
     def test_justice_preset_options_do_not_change_sandbox_render(self) -> None:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
         baseline = mod.render_opencode_config(manifest, "sandbox")
+        justice = _package_pin(manifest, "@yohi/justice")
         selection = manifest["x-host-v2-plugins"]
         delegation = selection["justice_delegation"]
         del selection["justice_presets"]
-        assert {"package": "@yohi/justice@6.8.0", "options": {"delegation": delegation}} in (
+        assert {"package": justice, "options": {"delegation": delegation}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
@@ -919,15 +950,16 @@ class TestHostNativeRender:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
         baseline = mod.render_opencode_config(manifest, "sandbox")
+        justice = _package_pin(manifest, "@yohi/justice")
         selection = manifest["x-host-v2-plugins"]
         presets = selection["justice_presets"]
         del selection["justice_delegation"]
-        assert {"package": "@yohi/justice@6.8.0", "options": {"presets": presets}} in (
+        assert {"package": justice, "options": {"presets": presets}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
         del selection["justice_presets"]
-        assert "@yohi/justice@6.8.0" in mod.render_opencode_config(manifest, "host")["plugins"]
+        assert justice in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
     def test_host_render_has_no_custom_mcp_enablement_policy(self) -> None:

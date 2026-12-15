@@ -53,7 +53,7 @@ x-host-v2-service-port: 49376
 ## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true
-  allowlist: [superpowers, justice, opencode-quota, freedom]
+  allowlist: [superpowers, justice, opencode-quota, freedom, akane]
   # Explicit Host-only opt-in; package pin remains in plugin below.
   justice_presets:
     enabled: true
@@ -74,13 +74,24 @@ x-host-v2-tui-plugins:
       version: "2.1.0"
       options: {}
     opencode-tui-compact:
-      version: "0.1.0"
+      # Compatibility candidate for OpenCode 2.5.1; runtime acceptance pending.
+      version: "0.2.0-alpha.1"
       options:
         mode: comfortable
         metrics: true
         adaptive: true
         adaptiveComposer: true
         statusColors: true
+    sibyl:
+      version: "3.0.1"
+      options:
+        observer:
+          enabled: true
+          maxVisibleSubagents: 8
+          showModel: false
+          showProvider: false
+          showLatestText: false
+          showReasoningSummary: false
 
 x-oc2-phase4:
   enabled: true
@@ -325,8 +336,8 @@ plugin:
   # Native bootstrap/skill registration required by the upstream OpenCode integration.
   # Keep this ref aligned with dependencies.apm; the manifest contract rejects YAML aliases.
   - "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2"
-  # Sibyl 3.x is TUI-only; it is not a server plugin. Keep its sandbox artifact
-  # pin in x-oc2-phase4. Host TUI registration requires a separate cli.json entry.
+  # Sibyl 3.x is TUI-only; Host registration is in x-host-v2-tui-plugins.
+  # Keep the independent sandbox artifact pin in x-oc2-phase4.
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
