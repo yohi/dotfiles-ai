@@ -53,7 +53,7 @@ x-host-v2-service-port: 49376
 ## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true
-  allowlist: [superpowers, justice, opencode-quota, freedom, akane]
+  allowlist: [superpowers, justice, opencode-quota, freedom, akane, aegis]
   # Explicit Host-only opt-in; package pin remains in plugin below.
   justice_presets:
     enabled: true
@@ -347,6 +347,7 @@ plugin:
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.3.0"
   - "@yohi/akane@3.0.1"
+  - "@yohi/aegis@0.1.0"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
   # - "./plugins/herdr-opencode-child-panes/index.js"

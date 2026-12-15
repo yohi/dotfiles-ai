@@ -46,6 +46,7 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
     "opencode-quota": "@slkiser/opencode-quota",
     "freedom": "@yohi/freedom",
     "akane": "@yohi/akane",
+    "aegis": "@yohi/aegis",
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 HostPlugin = str | dict[str, object]

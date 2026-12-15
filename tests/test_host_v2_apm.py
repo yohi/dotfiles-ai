@@ -235,6 +235,7 @@ class APMHostV2Tests(unittest.TestCase):
             _package_pin('@slkiser/opencode-quota'),
             _package_pin('@yohi/freedom'),
             _package_pin('@yohi/akane'),
+            '@yohi/aegis@0.1.0',
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -414,6 +415,26 @@ class APMHostV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
             project(manifest)
 
+    def test_aegis_requires_explicit_host_selection(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        declarations = ['@yohi/aegis@0.1.0', _package_pin('@yohi/justice')]
+        selection: dict[str, object] = {'enabled': True, 'allowlist': ['aegis']}
+        manifest = {
+            'x-host-v2-plugins': selection,
+            'plugin': declarations,
+        }
+        self.assertEqual(project(manifest), ['@yohi/aegis@0.1.0'])
+        selection['allowlist'] = ['justice']
+        self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
+
+    def test_aegis_requires_exactly_one_apm_declaration(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        selection = {'x-host-v2-plugins': {'enabled': True, 'allowlist': ['aegis']}}
+        for declarations in ([], ['@yohi/aegis@0.1.0', '@yohi/aegis@0.1.0']):
+            with self.subTest(declarations=declarations):
+                with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
+                    project({**selection, 'plugin': declarations})
+
     def test_missing_host_v2_plugin_selection_projects_none(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
         self.assertEqual(project_plugins({
@@ -570,6 +591,7 @@ class APMHostV2Tests(unittest.TestCase):
             _package_pin('@slkiser/opencode-quota'),
             _package_pin('@yohi/freedom'),
             _package_pin('@yohi/akane'),
+            '@yohi/aegis@0.1.0',
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
