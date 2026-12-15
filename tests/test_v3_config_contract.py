@@ -821,7 +821,7 @@ def _package_pin(manifest: dict, package_name: str) -> str:
         package
         for package in packages
         if isinstance(package, str)
-        and package.rpartition("@")[0] == package_name
+        and package.startswith(f"{package_name}@")
     ]
     assert len(matches) == 1, f"expected one {package_name} pin in {MANIFEST}"
     return matches[0]
@@ -864,7 +864,7 @@ class TestHostNativeRender:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
         manifest["plugin"][0] = (
-            "superpowers@git+ssh://git@github.com/obra/superpowers.git#v7.0.2")
+            "superpowers@git+ssh://git@github.com/obra/superpowers.git#v0.0.0")
 
         rendered = mod.render_opencode_config(manifest, "host")
 
@@ -899,14 +899,14 @@ class TestHostNativeRender:
         assert plugins == _host_plugins(mod, sync_apm_mod)
         # Host selection stays independent of Sandbox and native TUI-only pins.
         assert plugins == [
-            "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2",
+            _package_pin(manifest, "superpowers"),
             {"package": _package_pin(manifest, "@yohi/justice"),
              "options": {"presets": {"enabled": True, "disabled": []},
                          "delegation": {"enabled": True, "roles": {
                              "implementer": ["implementer", "mechanical", "complex-implementer"],
                              "task-reviewer": "reviewer", "final-reviewer": "architect",
                          }}}},
-            "@slkiser/opencode-quota@6.3.0",
+            _package_pin(manifest, "@slkiser/opencode-quota"),
             _package_pin(manifest, "@yohi/freedom"),
             _package_pin(manifest, "@yohi/akane"),
         ]

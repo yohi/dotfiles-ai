@@ -105,14 +105,15 @@ def test_version_upgrade_retains_options(profile):
     current = json.loads(path.read_text())
     current["plugins"][0]["options"]["debug"] = True
     path.write_text(json.dumps(current))
-    manifest[tui.SECTION]["plugins"][tui.HERDR]["version"] = "2.2.0-alpha.1"
+    # Synthetic version exercises prerelease pin reconciliation independently of releases.
+    manifest[tui.SECTION]["plugins"][tui.HERDR]["version"] = "99.0.0-alpha.1"
     tui.sync(home, manifest=manifest, write=True)
     assert json.loads(path.read_text())["plugins"][0] == {
-        "package": "@yohi/herdr-opencode-child-panes@2.2.0-alpha.1", "options": {"debug": True},
+        "package": _pin(manifest, tui.HERDR), "options": {"debug": True},
     }
 
 
-@pytest.mark.parametrize("version", ["latest", "^2.1.0", "2.x", "2.1.0 || 3.0.0", "file:/tmp/plugin", 1])
+@pytest.mark.parametrize("version", ["latest", "^1.0.0", "1.x", "1.0.0 || 2.0.0", "file:/tmp/plugin", 1])
 def test_non_exact_manifest_pin_refused(profile, version):
     home, manifest, path = profile
     manifest[tui.SECTION]["plugins"][tui.HERDR]["version"] = version
@@ -129,8 +130,8 @@ def test_non_exact_manifest_pin_refused(profile, version):
     {"plugins": ["/elsewhere/opencode-tui-compact"]},
     {"plugins": ["@yohi/sibyl@latest"]},
     {"plugins": ["@yohi/sibyl/tui"]},
-    {"plugins": ["@yohi/sibyl@3.0.0", "@yohi/sibyl@3.0.1"]},
-    {"plugins": ["@yohi/herdr-opencode-child-panes@2.0.0", "@yohi/herdr-opencode-child-panes@2.1.0"]},
+    {"plugins": ["@yohi/sibyl@0.0.0", "@yohi/sibyl@0.0.1"]},
+    {"plugins": ["@yohi/herdr-opencode-child-panes@0.0.0", "@yohi/herdr-opencode-child-panes@0.0.1"]},
     {"plugins": [42]},
     {"plugins": {}},
 ])
@@ -146,7 +147,7 @@ def test_conflicts_preserve_original(profile, bad):
 def test_mixed_legacy_and_registry_duplicate_refused(profile):
     home, manifest, path = profile
     path.write_text(json.dumps({"plugins": [
-        str(home / "program/private/opencode-tui-compact"), "@yohi/opencode-tui-compact@0.1.0",
+        str(home / "program/private/opencode-tui-compact"), _pin(manifest, tui.COMPACT),
     ]}))
     before = path.read_bytes()
     with pytest.raises(RuntimeError, match="duplicate managed"):
@@ -157,7 +158,7 @@ def test_mixed_legacy_and_registry_duplicate_refused(profile):
 def test_sibyl_exact_pin_upgrade_does_not_duplicate(profile):
     home, manifest, path = profile
     path.write_text(json.dumps({"plugins": [
-        {"package": "@yohi/sibyl@3.0.0", "options": {"observer": {"showLatestText": True}}},
+        {"package": "@yohi/sibyl@0.0.0", "options": {"observer": {"showLatestText": True}}},
     ]}))
     tui.sync(home, manifest=manifest, write=True)
     plugins = json.loads(path.read_text())["plugins"]
