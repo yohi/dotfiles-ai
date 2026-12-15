@@ -15,6 +15,26 @@ import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'host/opencode2/sync_apm.py'
 sys.path.insert(0, str(SCRIPT.parent))
+
+
+def _package_pin(package_name: str) -> str:
+    manifest_path = SCRIPT.parents[2] / 'apm.yml'
+    manifest = yaml.safe_load(manifest_path.read_text(encoding='utf-8'))
+    packages = [
+        entry.get('package') if isinstance(entry, dict) else entry
+        for entry in manifest['plugin']
+    ]
+    matches = [
+        package
+        for package in packages
+        if isinstance(package, str)
+        and package.rpartition('@')[0] == package_name
+    ]
+    if len(matches) != 1:
+        raise AssertionError(f'expected one {package_name} pin in {manifest_path}')
+    return matches[0]
+
+
 MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
@@ -206,14 +226,14 @@ class APMHostV2Tests(unittest.TestCase):
         obj = json.loads(self.config.read_text())
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.8.0',
+            {'package': _package_pin('@yohi/justice'),
              'options': {'presets': {'enabled': True, 'disabled': []},
                          'delegation': {'enabled': True, 'roles': {
                              'implementer': ['implementer', 'mechanical', 'complex-implementer'],
                              'task-reviewer': 'reviewer', 'final-reviewer': 'architect',
                          }}}},
             '@slkiser/opencode-quota@6.3.0',
-            '@yohi/freedom@0.2.0',
+            _package_pin('@yohi/freedom'),
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -526,14 +546,14 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = [
             'superpowers@git+https://github.com/obra/superpowers.git#v7.0.2',
-            {'package': '@yohi/justice@6.8.0',
+            {'package': _package_pin('@yohi/justice'),
              'options': {'presets': {'enabled': True, 'disabled': []},
                          'delegation': {'enabled': True, 'roles': {
                              'implementer': ['implementer', 'mechanical', 'complex-implementer'],
                              'task-reviewer': 'reviewer', 'final-reviewer': 'architect',
                          }}}},
             '@slkiser/opencode-quota@6.3.0',
-            '@yohi/freedom@0.2.0',
+            _package_pin('@yohi/freedom'),
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
