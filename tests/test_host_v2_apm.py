@@ -234,6 +234,7 @@ class APMHostV2Tests(unittest.TestCase):
                          }}}},
             '@slkiser/opencode-quota@6.3.0',
             _package_pin('@yohi/freedom'),
+            _package_pin('@yohi/akane'),
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -399,6 +400,19 @@ class APMHostV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'exactly one'):
             project(manifest)
 
+    def test_akane_requires_explicit_host_selection(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        pin = _package_pin('@yohi/akane')
+        selection = {'enabled': True, 'allowlist': ['akane']}
+        manifest = {'x-host-v2-plugins': selection, 'plugin': [pin, '@yohi/sibyl@3.0.1']}
+        self.assertEqual(project(manifest), [pin])
+        selection['enabled'] = False
+        self.assertEqual(project(manifest), [])
+        selection['enabled'] = True
+        manifest['plugin'].remove(pin)
+        with self.assertRaisesRegex(RuntimeError, 'exactly one'):
+            project(manifest)
+
     def test_missing_host_v2_plugin_selection_projects_none(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
         self.assertEqual(project_plugins({
@@ -554,6 +568,7 @@ class APMHostV2Tests(unittest.TestCase):
                          }}}},
             '@slkiser/opencode-quota@6.3.0',
             _package_pin('@yohi/freedom'),
+            _package_pin('@yohi/akane'),
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 

@@ -199,7 +199,7 @@ Map through `apm.yml`; the Justice package pin stays in the existing
 ```yaml
 x-host-v2-plugins:
   enabled: true
-  allowlist: [superpowers, justice, opencode-quota, freedom]
+  allowlist: [superpowers, justice, opencode-quota, freedom, akane]
   justice_presets:
     enabled: true
     disabled: []
@@ -313,6 +313,19 @@ the isolated OC2 Sandbox or relax plugin/permission gates to load it.
 
 Upstream: https://github.com/yohi/freedom/releases/tag/v0.2.0
 
+## Host V2 Akane and Sibyl
+
+Akane is selected as a Host server plugin using the existing exact package
+pin in `plugin`. Sibyl is selected independently as a native TUI plugin
+using `x-host-v2-tui-plugins`; do not register it on the server or use
+the removed Akane TUI entry. Sandbox artifact pins are unchanged.
+Akane uses its upstream defaults (including watchdog recovery Ping);
+Sibyl enables the observer but hides model/provider and message/reasoning
+text. Actual watchdog behavior, the shared state contract and combined
+Host 2.5.1 compatibility remain unverified. Remove Akane from the Host
+allowlist to opt out of its automatic intervention; removing Sibyl alone
+does not stop the server watchdog. Check package access before syncing.
+
 ## Host V2 Native TUI plugins
 
 `x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI selection.
@@ -328,7 +341,9 @@ package authentication outside this repository; never put credentials in
 
 ```bash
 npm view @yohi/herdr-opencode-child-panes@2.1.0 version --registry=https://npm.pkg.github.com
-npm view @yohi/opencode-tui-compact@0.1.0 version --registry=https://npm.pkg.github.com
+npm view @yohi/opencode-tui-compact@0.2.0-alpha.1 version --registry=https://npm.pkg.github.com
+npm view @yohi/sibyl@3.0.1 version --registry=https://npm.pkg.github.com
+npm view @yohi/akane@3.0.1 version --registry=https://npm.pkg.github.com
 make check-host-tui
 make sync-host-tui
 ```
@@ -342,7 +357,7 @@ dependency or tarball integrity guarantee.
 The writer preserves unrelated CLI keys, plugin entries and unspecified
 options. Explicit SSOT options win. It migrates the exact two old checkout
 paths and the old Herdr 2.1.0 installation path without deleting any local
-files; exact versioned references to the two managed package identities
+files; exact versioned references to the three managed package identities
 are updated to the current pins. Duplicates or unmanaged alternative
 references, invalid JSON and symlinked config paths are refused.
 `enabled: false` removes only these managed entries; absent selection is a
@@ -361,10 +376,11 @@ Herdr ownership checks. The standard Host launcher uses native local shared
 service discovery by default; standalone invocations remain outside the Herdr
 management profile. Actual pane management still requires the separately
 authorized registered local-service Root TUI environment and its existing authentication
-opt-in. The two plugins are registered assuming OpenCode 2.4.2 compatibility
-for this integration; their current source version gates/profile contracts
-still target 2.3.2. No 2.4.2 or 2.5.1 runtime acceptance is claimed and this sync does
-not bypass those checks. The older V1/legacy assets are not modified.
+opt-in. Compact 0.2.0-alpha.1 includes an OpenCode 2.5.1 compatibility
+candidate, not a runtime certification. Sibyl and Akane were developed
+against OpenCode 2.1.4. No combined 2.5.1 runtime acceptance is claimed
+and this sync does not bypass upstream checks. The older V1/legacy
+assets are not modified.
 
 ## Host V2 model settings (SSOT-driven)
 

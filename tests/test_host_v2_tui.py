@@ -21,6 +21,11 @@ def profile(tmp_path):
     return home, manifest, path
 
 
+def _pin(manifest, name):
+    version = manifest[tui.SECTION]["plugins"][name]["version"]
+    return f"@yohi/{name}@{version}"
+
+
 def test_check_apply_idempotent_and_disabled(profile):
     home, manifest, path = profile
     current = {"theme": "system", "plugins": ["other", {"package": "custom", "options": {"x": 1}}]}
@@ -32,10 +37,18 @@ def test_check_apply_idempotent_and_disabled(profile):
     actual = json.loads(path.read_text())
     assert actual["theme"] == current["theme"]
     assert actual["plugins"][:2] == current["plugins"]
-    assert len(actual["plugins"]) == 4
-    assert actual["plugins"][2]["package"] == "@yohi/herdr-opencode-child-panes@2.1.0"
-    assert actual["plugins"][3]["package"] == "@yohi/opencode-tui-compact@0.1.0"
+    assert len(actual["plugins"]) == 5
+    assert actual["plugins"][2]["package"] == _pin(manifest, tui.HERDR)
+    assert actual["plugins"][3]["package"] == _pin(manifest, tui.COMPACT)
     assert actual["plugins"][3]["options"]["adaptiveComposer"] is True
+    assert actual["plugins"][4] == {
+        "package": _pin(manifest, tui.SIBYL),
+        "options": {"observer": {
+            "enabled": True, "maxVisibleSubagents": 8,
+            "showModel": False, "showProvider": False,
+            "showLatestText": False, "showReasoningSummary": False,
+        }},
+    }
     before = path.read_bytes()
     assert tui.sync(home, write=True, manifest=manifest).startswith("UNCHANGED")
     assert path.read_bytes() == before
@@ -47,7 +60,7 @@ def test_check_apply_idempotent_and_disabled(profile):
 def test_fresh_host_needs_no_checkout_or_installer(profile):
     home, manifest, path = profile
     assert tui.sync(home, manifest=manifest, write=True).startswith("APPLIED")
-    assert len(json.loads(path.read_text())["plugins"]) == 2
+    assert len(json.loads(path.read_text())["plugins"]) == 3
     assert not (home / "program").exists()
     assert not (home / ".local/share/opencode-v2/tui-plugins").exists()
 
@@ -67,9 +80,9 @@ def test_migrate_installed_herdr_and_compact_checkout(profile):
     tui.sync(home, manifest=manifest, write=True)
     actual = json.loads(path.read_text())
     assert actual["plugins"][0] == {
-        "package": "@yohi/herdr-opencode-child-panes@2.1.0", "options": {"debug": True},
+        "package": _pin(manifest, tui.HERDR), "options": {"debug": True},
     }
-    assert actual["plugins"][1]["package"] == "@yohi/opencode-tui-compact@0.1.0"
+    assert actual["plugins"][1]["package"] == _pin(manifest, tui.COMPACT)
     assert actual["plugins"][1]["options"]["mode"] == "comfortable"
     assert actual["plugins"][1]["options"]["debug"] is True
     assert actual["theme"] == "system"
@@ -82,7 +95,7 @@ def test_migrate_previous_herdr_checkout(profile):
     path.write_text(json.dumps({"plugins": [{"package": old, "options": {"debug": True}}]}))
     tui.sync(home, manifest=manifest, write=True)
     assert json.loads(path.read_text())["plugins"][0] == {
-        "package": "@yohi/herdr-opencode-child-panes@2.1.0", "options": {"debug": True},
+        "package": _pin(manifest, tui.HERDR), "options": {"debug": True},
     }
 
 
@@ -114,6 +127,9 @@ def test_non_exact_manifest_pin_refused(profile, version):
     {"plugins": ["@yohi/herdr-opencode-child-panes@latest"]},
     {"plugins": ["@yohi/opencode-tui-compact"]},
     {"plugins": ["/elsewhere/opencode-tui-compact"]},
+    {"plugins": ["@yohi/sibyl@latest"]},
+    {"plugins": ["@yohi/sibyl/tui"]},
+    {"plugins": ["@yohi/sibyl@3.0.0", "@yohi/sibyl@3.0.1"]},
     {"plugins": ["@yohi/herdr-opencode-child-panes@2.0.0", "@yohi/herdr-opencode-child-panes@2.1.0"]},
     {"plugins": [42]},
     {"plugins": {}},
@@ -136,6 +152,20 @@ def test_mixed_legacy_and_registry_duplicate_refused(profile):
     with pytest.raises(RuntimeError, match="duplicate managed"):
         tui.sync(home, manifest=manifest, write=True)
     assert path.read_bytes() == before
+
+
+def test_sibyl_exact_pin_upgrade_does_not_duplicate(profile):
+    home, manifest, path = profile
+    path.write_text(json.dumps({"plugins": [
+        {"package": "@yohi/sibyl@3.0.0", "options": {"observer": {"showLatestText": True}}},
+    ]}))
+    tui.sync(home, manifest=manifest, write=True)
+    plugins = json.loads(path.read_text())["plugins"]
+    assert len(plugins) == 3
+    assert plugins[0] == {
+        "package": _pin(manifest, tui.SIBYL),
+        "options": manifest[tui.SECTION]["plugins"][tui.SIBYL]["options"],
+    }
 
 
 def test_symlink_and_duplicate_keys_refused(profile):

@@ -908,6 +908,7 @@ class TestHostNativeRender:
                          }}}},
             "@slkiser/opencode-quota@6.3.0",
             _package_pin(manifest, "@yohi/freedom"),
+            _package_pin(manifest, "@yohi/akane"),
         ]
 
     def test_freedom_host_selection_does_not_change_sandbox_render(self) -> None:
@@ -915,9 +916,21 @@ class TestHostNativeRender:
         manifest = mod.load_manifest(MANIFEST)
         baseline = mod.render_opencode_config(manifest, "sandbox")
         freedom = _package_pin(manifest, "@yohi/freedom")
-        assert mod.render_opencode_config(manifest, "host")["plugins"][-1] == freedom
+        assert freedom in mod.render_opencode_config(manifest, "host")["plugins"]
         manifest["x-host-v2-plugins"]["allowlist"].remove("freedom")
         assert freedom not in mod.render_opencode_config(manifest, "host")["plugins"]
+        assert mod.render_opencode_config(manifest, "sandbox") == baseline
+
+    def test_akane_host_selection_does_not_change_sandbox_render(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        baseline = mod.render_opencode_config(manifest, "sandbox")
+        akane = _package_pin(manifest, "@yohi/akane")
+        plugins = mod.render_opencode_config(manifest, "host")["plugins"]
+        assert akane in plugins
+        assert not any("@yohi/sibyl" in str(plugin) for plugin in plugins)
+        manifest["x-host-v2-plugins"]["allowlist"].remove("akane")
+        assert akane not in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
     def test_justice_preset_options_do_not_change_sandbox_render(self) -> None:

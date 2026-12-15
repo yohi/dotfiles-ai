@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile the two explicitly selected Host V2 TUI plugins in cli.json."""
+"""Reconcile the explicitly selected Host V2 TUI plugins in cli.json."""
 from __future__ import annotations
 
 import argparse
@@ -22,7 +22,8 @@ SECTION = "x-host-v2-tui-plugins"
 CONFIG = ".config/opencode-v2/opencode/cli.json"
 HERDR = "herdr-opencode-child-panes"
 COMPACT = "opencode-tui-compact"
-NAMES = (HERDR, COMPACT)
+SIBYL = "sibyl"
+NAMES = (HERDR, COMPACT, SIBYL)
 NUMBER = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 
