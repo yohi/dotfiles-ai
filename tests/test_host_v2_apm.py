@@ -418,12 +418,13 @@ class APMHostV2Tests(unittest.TestCase):
     def test_aegis_requires_explicit_host_selection(self):
         project = runpy.run_path(str(SCRIPT))['project_host_plugins']
         declarations = ['@yohi/aegis@0.1.0', _package_pin('@yohi/justice')]
+        selection: dict[str, object] = {'enabled': True, 'allowlist': ['aegis']}
         manifest = {
-            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['aegis']},
+            'x-host-v2-plugins': selection,
             'plugin': declarations,
         }
         self.assertEqual(project(manifest), ['@yohi/aegis@0.1.0'])
-        manifest['x-host-v2-plugins']['allowlist'] = ['justice']
+        selection['allowlist'] = ['justice']
         self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
 
     def test_aegis_requires_exactly_one_apm_declaration(self):
