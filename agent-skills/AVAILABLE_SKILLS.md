@@ -32,6 +32,21 @@ Each skill contains step-by-step instructions, templates, and scripts.
 
 <available_skills>
 <skill>
+  <name>agent-compass</name>
+  <description>Retrieve evidence-linked best practices for the current or specified LLM model, coding-agent harness and adopted workflow framework. Use for explicit model/harness guidance or tasks needing tailored planning, implementation, prompting, context management, reasoning, tool calling, verification, runtime configuration or migration. Apply relevant advice only within the authorized task; never automatically change permissions or persistent settings.</description>
+  <location>.agents/skills/agent-compass/SKILL.md</location>
+</skill>
+<skill>
+  <name>agent-compass-agents-md</name>
+  <description>Design, improve or audit AGENTS.md and equivalent project instruction files using scoped Agent Compass guidance, draft bundles and lexical audit findings. Use for explicit instruction-file tasks, not routine implementation or general model questions. Preserve existing safety requirements and do not overwrite or apply changes without authorization.</description>
+  <location>.agents/skills/agent-compass-agents-md/SKILL.md</location>
+</skill>
+<skill>
+  <name>agent-compass-model-selection</name>
+  <description>Select evidence-supported LLM model candidates for a task using the Agent Compass model-selection registry and deterministic gate. Use for model choice or task delegation; never invent suitability, rankings, costs or compatibility and never switch models automatically.</description>
+  <location>.agents/skills/agent-compass-model-selection/SKILL.md</location>
+</skill>
+<skill>
   <name>agent-driven-setup</name>
   <description>Introduces an Agent-driven setup framework into a GitHub or local repository. Use whenever the user wants to make a repository installable or developable by an AI coding agent from a short paste prompt, add an AI setup handoff to README, make an existing installer Agent-friendly, or redesign onboarding for Agent consumption. Do not use for one-shot "set up this repo on my machine" requests, generic CI/quality-only improvements, temporary-credential-only tasks, or unrelated HR/organization onboarding.</description>
   <location>.agents/skills/agent-driven-setup/SKILL.md</location>
@@ -230,6 +245,11 @@ Each skill contains step-by-step instructions, templates, and scripts.
   <name>requesting-code-review</name>
   <description>Use when completing tasks, implementing major features, or before merging to verify work meets requirements</description>
   <location>.agents/skills/requesting-code-review/SKILL.md</location>
+</skill>
+<skill>
+  <name>shared-ci-cd</name>
+  <description>Inspect a Git repository and plan, generate, or verify adoption of yohi/.github shared GitHub Actions workflows. Use for CI/CD migration, new caller workflows, or updating pinned common workflow references; preserve repository-specific tests and deployment controls.</description>
+  <location>.agents/skills/shared-ci-cd/SKILL.md</location>
 </skill>
 <skill>
   <name>skill-creator</name>
