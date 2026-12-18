@@ -1954,6 +1954,52 @@ dependencies:
     source: LICENSE
     hash: sha256:6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7
 - repo_url: yohi/agent-skills
+  name: superpowers-review-gate
+  host: github.com
+  resolved_commit: 95566a3822c54845d9de08b364fd869eea7734df
+  version: unknown
+  virtual_path: skills/superpowers-review-gate
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/superpowers-review-gate
+  - .agents/skills/superpowers-review-gate/LICENSE
+  - .agents/skills/superpowers-review-gate/SKILL.md
+  - .agents/skills/superpowers-review-gate/assets/output-template.md
+  - .agents/skills/superpowers-review-gate/evals/evals.json
+  - .agents/skills/superpowers-review-gate/evals/files/eval1/2026-12-10-notes-markdown-export-design.md
+  - .agents/skills/superpowers-review-gate/evals/files/eval1/2026-12-11-notes-markdown-export.md
+  - .agents/skills/superpowers-review-gate/evals/files/eval2/2026-12-12-quiet-flag-design.md
+  - .agents/skills/superpowers-review-gate/evals/files/eval2/conversation-excerpt.md
+  - .agents/skills/superpowers-review-gate/evals/files/eval3/2026-12-14-notes-show-design.md
+  - .agents/skills/superpowers-review-gate/evals/files/eval3/2026-12-15-notes-show.md
+  - .agents/skills/superpowers-review-gate/references/design-checklist.md
+  - .agents/skills/superpowers-review-gate/references/github-diff.md
+  - .agents/skills/superpowers-review-gate/references/plan-checklist.md
+  - .agents/skills/superpowers-review-gate/references/re-review-and-loop-control.md
+  - .agents/skills/superpowers-review-gate/scripts/fetch-branch-diff.sh
+  deployed_file_hashes:
+    .agents/skills/superpowers-review-gate/LICENSE: sha256:6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7
+    .agents/skills/superpowers-review-gate/SKILL.md: sha256:0fe84602a37342915fc9cc380ff3f31271b32ab9ab2fa60b158ac8d06e548aab
+    .agents/skills/superpowers-review-gate/assets/output-template.md: sha256:6c76d7ceec1d9bc523f609cdae9fa95fb1147421aa5a0a15c3c576177344cf51
+    .agents/skills/superpowers-review-gate/evals/evals.json: sha256:b8ca81686b512e34f68e717c7115aae1a7337d00eb3ea6470d1c7fa1bf7974f2
+    .agents/skills/superpowers-review-gate/evals/files/eval1/2026-12-10-notes-markdown-export-design.md: sha256:f53cf3fb393db5a5f0b96d934efb05ca714ee24d6ef4befb9fd7dcb894f2a88d
+    .agents/skills/superpowers-review-gate/evals/files/eval1/2026-12-11-notes-markdown-export.md: sha256:91578d4c3bce92306b46e65b9734252a74b46af11a5258df87d72cb594612911
+    .agents/skills/superpowers-review-gate/evals/files/eval2/2026-12-12-quiet-flag-design.md: sha256:89c760f0fc0238385c66e91c647e721dfe502f1e572da77873192ab1008cabe2
+    .agents/skills/superpowers-review-gate/evals/files/eval2/conversation-excerpt.md: sha256:852b121b561195ddce8c8ea8127333dc91075edaf920cce2dfd8340abb5a36f3
+    .agents/skills/superpowers-review-gate/evals/files/eval3/2026-12-14-notes-show-design.md: sha256:916339901e5daa64df97b07a7fbee2bbdc838be87368ff8dd73a0edb0f6d72b5
+    .agents/skills/superpowers-review-gate/evals/files/eval3/2026-12-15-notes-show.md: sha256:e5ac8757df190a0bd2caae2b3295884a6ca40a8a20980a512329b5c6ecdc617c
+    .agents/skills/superpowers-review-gate/references/design-checklist.md: sha256:d2b1c67d73f83b53578f5de54a398d67793dab0fa66909712bb58a99cad132c2
+    .agents/skills/superpowers-review-gate/references/github-diff.md: sha256:f057f1267ac1167e0747d99d16359376342eee38bcac36694b192a468f4f9cf0
+    .agents/skills/superpowers-review-gate/references/plan-checklist.md: sha256:c7976300492f5612ffb246e423db2340e99ea8f1a1c42bc77fb8ebe33b68e0e9
+    .agents/skills/superpowers-review-gate/references/re-review-and-loop-control.md: sha256:0828554ca6a53f4b6a6aa8a4a5bc477f555b00b6d8aff000471102e1b0055a7a
+    .agents/skills/superpowers-review-gate/scripts/fetch-branch-diff.sh: sha256:49cef78a787c82ce4b7140a86b86b43190a7104154f02407a10c7fcf6394fb87
+  content_hash: sha256:966ee6e7375d2839bac771db233a25557767b28fdad642aeccede6383fcabe45
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7
+- repo_url: yohi/agent-skills
   name: temporary-credential-agent
   host: github.com
   resolved_commit: 2062ea4c08efcaff4fee0b2ca243195af6bed836
