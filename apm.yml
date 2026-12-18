@@ -176,6 +176,7 @@ dependencies:
     - yohi/agent-skills//skills/github-release-packages
     - yohi/agent-skills//skills/temporary-credential-agent
     - yohi/agent-skills//skills/agent-driven-setup
+    - yohi/agent-skills//skills/superpowers-review-gate
     - yohi/chronos-graph//agent-assets/skills/chronos-memory-recall#v3.3.1
     - yohi/chronos-graph//agent-assets/skills/chronos-memory-save#v3.3.1
     - yohi/nexus//skills/code-search#v3.0.0
