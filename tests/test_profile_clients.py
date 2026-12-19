@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -352,12 +353,20 @@ def test_shared_project_replay_one_install(tmp_path, monkeypatch, capsys, compil
     assert "private-token" not in log
 
 
-def test_shared_project_replay_cleans_apm_home_after_failure(tmp_path, monkeypatch):
+def test_shared_project_replay_cleans_apm_home_after_failure(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify a failed replay removes its temporary APM home."""
     source = _fixture_source(tmp_path)
     apm_homes = []
 
-    def fail(command, **kwargs):
-        apm_homes.append(kwargs["env"]["APM_HOME"])
+    def fail(
+            command: Sequence[str], *, cwd: Path,
+            env: dict[str, str] | None, stdin: int, timeout: float,
+    ) -> profile_clients.ProcessResult:
+        """Return a failed process result for the mocked replay."""
+        assert cwd == source
+        assert env is not None
+        apm_homes.append(env["APM_HOME"])
         return profile_clients.ProcessResult(command, 1, b"", b"")
 
     monkeypatch.setattr(profile_clients.subprocess, "run", fail)

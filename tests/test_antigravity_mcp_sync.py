@@ -243,6 +243,7 @@ def test_frozen_replay_deploys_only_the_verified_staged_artifact(
 
 
 def test_frozen_replay_uses_temporary_apm_home(tmp_path: Path) -> None:
+    """Verify replay removes its temporary APM home without altering user state."""
     fixture = ReplayFixture(tmp_path)
     user_apm_home = tmp_path / "user-apm"
     user_apm_home.mkdir()
