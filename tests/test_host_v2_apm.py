@@ -223,7 +223,8 @@ class APMHostV2Tests(unittest.TestCase):
             self.assertTrue((self.config.parent / name).is_symlink())
         self.assertEqual((self.config.parent/'AGENTS.md').read_text(), 'instructions')
 
-    def test_staged_replay_uses_temporary_apm_home(self):
+    def test_staged_replay_uses_temporary_apm_home(self) -> None:
+        """Verify install and compile share a temporary APM home."""
         user_apm_home = self.home / '.apm'
         user_apm_home.mkdir()
         sentinel = user_apm_home / 'config.json'

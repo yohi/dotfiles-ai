@@ -10,6 +10,7 @@ from apm_runtime import isolated_apm_env
 
 
 def test_isolated_apm_env_overrides_only_the_scoped_apm_home() -> None:
+    """Verify normal exit scopes APM_HOME and preserves the caller's environment."""
     base_env = {
         "APM_HOME": "/user/apm-state",
         "KEEP_ME": "unchanged",
@@ -29,6 +30,7 @@ def test_isolated_apm_env_overrides_only_the_scoped_apm_home() -> None:
 
 
 def test_isolated_apm_env_cleans_up_after_exception() -> None:
+    """Verify exceptional exit removes the temporary APM directory."""
     isolated_home: Path | None = None
 
     with pytest.raises(RuntimeError, match="stop replay"):

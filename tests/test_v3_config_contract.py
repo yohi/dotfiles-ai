@@ -605,7 +605,9 @@ def test_apply_validates_host_stage_before_refreshing_shared_skills(
         lambda *_args, **_kwargs: ({}, {}, {}, [], {}, "manifest", []))
     monkeypatch.setattr(sync_apm, "stage_apm_source", lambda *_args: None)
 
-    def run_fake_apm(command, *, cwd, env, check):
+    def run_fake_apm(
+            command: list[str], *, cwd: Path, env: dict[str, str], check: bool,
+    ) -> subprocess.CompletedProcess[bytes]:
         stage = Path(cwd)
         (stage / stage_skills["file"]).parent.mkdir(parents=True, exist_ok=True)
         (stage / stage_skills["file"]).write_text(
