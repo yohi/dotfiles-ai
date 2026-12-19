@@ -41,6 +41,9 @@ args = sys.argv[1:]
 if args == ['--version']:
     print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 0.40.0'))
     sys.exit()
+if os.environ.get('FAKE_APM_HOME_LOG') and args[0] in {'install', 'compile'}:
+    with open(os.environ['FAKE_APM_HOME_LOG'], 'a', encoding='utf-8') as stream:
+        stream.write(json.dumps({'command': args[0], 'apm_home': os.environ.get('APM_HOME')}) + '\\n')
 if os.environ.get('FAKE_APM_FAIL') == args[0]:
     sys.exit(25)
 root = pathlib.Path(args[args.index('--root')+1])
@@ -219,6 +222,32 @@ class APMHostV2Tests(unittest.TestCase):
         for name in ['AGENTS.md','skills','commands']:
             self.assertTrue((self.config.parent / name).is_symlink())
         self.assertEqual((self.config.parent/'AGENTS.md').read_text(), 'instructions')
+
+    def test_staged_replay_uses_temporary_apm_home(self):
+        user_apm_home = self.home / '.apm'
+        user_apm_home.mkdir()
+        sentinel = user_apm_home / 'config.json'
+        sentinel.write_text('{"user-state":"preserve"}', encoding='utf-8')
+        log = Path(self.tmp.name) / 'apm-home-log.jsonl'
+
+        result = self.run_cli(
+            '--apply',
+            env={
+                **self.env,
+                'APM_HOME': str(user_apm_home),
+                'FAKE_APM_HOME_LOG': str(log),
+            },
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()]
+        self.assertEqual([call['command'] for call in calls], ['install', 'compile'])
+        apm_homes = {call['apm_home'] for call in calls}
+        self.assertEqual(len(apm_homes), 1)
+        temporary_home = Path(apm_homes.pop())
+        self.assertNotEqual(temporary_home, user_apm_home)
+        self.assertFalse(temporary_home.exists())
+        self.assertEqual(sentinel.read_text(encoding='utf-8'), '{"user-state":"preserve"}')
 
     def test_initial_apply_projects_only_x_host_v2_plugins(self):
         result = self.run_cli('--apply')

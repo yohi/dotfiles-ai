@@ -267,6 +267,11 @@ Each skill contains step-by-step instructions, templates, and scripts.
   <location>.agents/skills/subagent-driven-development/SKILL.md</location>
 </skill>
 <skill>
+  <name>superpowers-review-gate</name>
+  <description>Reviews design specs produced by the superpowers brainstorming skill and implementation plans produced by writing-plans before any implementation starts, and returns findings as a Japanese, documentation-only remediation prompt another agent can apply directly. Use when the user asks to review, gate-check or judge implementation readiness of a design doc, spec, implementation plan, docs/superpowers/specs or docs/superpowers/plans file, or a GitHub branch URL containing them, including re-reviews of earlier findings. Triggers include "設計書をレビュー", "実装計画をレビュー", "実装着手前チェック", "spec と plan の整合性", "Review Gate". Does not implement, edit documents, or approve gates.</description>
+  <location>.agents/skills/superpowers-review-gate/SKILL.md</location>
+</skill>
+<skill>
   <name>systematic-debugging</name>
   <description>Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes</description>
   <location>.agents/skills/systematic-debugging/SKILL.md</location>

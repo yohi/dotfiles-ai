@@ -25,8 +25,9 @@ from typing import Any
 import toml
 import yaml
 
-from profile_resolver import ProfileError, RuntimeProfile, native_mcp_identity, project_mcp, resolve_profile
+from apm_runtime import isolated_apm_env
 from profile_process import ProcessResult, run_bounded
+from profile_resolver import ProfileError, RuntimeProfile, native_mcp_identity, project_mcp, resolve_profile
 from profile_stage import MAX_LOCK, lock_inventory, read_regular
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -323,15 +324,16 @@ def replay_project_stage(stage: Path, command: str, *, with_codex: bool, compile
         native = stage / CODEX_CONFIG
         native.parent.mkdir(parents=True, exist_ok=True)
         native.write_text("[mcp_servers]\n", encoding="utf-8")
-    run_replay_step(
-        command, ["install", "--frozen", "--root", str(stage), "--target", targets],
-        stage, f"{targets}: install",
-    )
-    if compile_host:
+    with isolated_apm_env() as environment:
         run_replay_step(
-            command, ["compile", "--root", str(stage), "--target", "opencode"],
-            stage, "opencode: compile",
+            command, ["install", "--frozen", "--root", str(stage), "--target", targets],
+            stage, f"{targets}: install", env=environment,
         )
+        if compile_host:
+            run_replay_step(
+                command, ["compile", "--root", str(stage), "--target", "opencode"],
+                stage, "opencode: compile", env=environment,
+            )
     if read_regular(stage, Path(APM_LOCK), MAX_LOCK) != lock_bytes:
         raise ProfileError("shared project replay modified the common lock")
 
@@ -542,7 +544,10 @@ def _replay_target(
         if target == "codex":
             native.write_text("[mcp_servers]\n", encoding="utf-8")
         progress(f"{target}: stage", "PASS", time.monotonic() - started)
-        run_replay_step(command, args, metadata, f"{target}: install", env=os.environ.copy())
+        with isolated_apm_env() as environment:
+            run_replay_step(
+                command, args, metadata, f"{target}: install", env=environment,
+            )
         if read_regular(metadata, Path(APM_LOCK), MAX_LOCK) != lock_bytes:
             raise ProfileError(f"{target}: isolated replay modified the common lock")
         return _read_native_candidate(root, native, target, expected)

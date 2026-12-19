@@ -34,6 +34,8 @@ import tempfile
 from pathlib import Path
 from typing import NoReturn
 
+from apm_runtime import isolated_apm_env
+
 REPO_DEFAULT = Path(__file__).resolve().parents[1]
 MANIFEST = "apm.yml"
 LOCK = "apm.lock.yaml"
@@ -229,9 +231,10 @@ def _sync_locked(repo: Path) -> int:
         command = [*apm, "install", "--frozen", "--only", "mcp",
                    "--target", "antigravity", "--root", str(stage)]
         lock_fd = int(os.environ["DOTFILES_V3_LOCK_FD"])
-        result = subprocess.run(command, cwd=stage, text=True,
-                                capture_output=True, check=False,
-                                pass_fds=(lock_fd,))
+        with isolated_apm_env() as environment:
+            result = subprocess.run(command, cwd=stage, text=True,
+                                    capture_output=True, check=False,
+                                    pass_fds=(lock_fd,), env=environment)
         if result.stdout:
             sys.stdout.write(result.stdout)
         # APM 0.40 may omit environment-dependent servers on success.

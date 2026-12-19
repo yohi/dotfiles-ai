@@ -21,6 +21,7 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ANTIGRAVITY_MK = PROJECT_ROOT / "_mk" / "antigravity.mk"
 RUNNER_PATH = PROJECT_ROOT / "_scripts" / "sync_antigravity_mcp.py"
+sys.path.insert(0, str(PROJECT_ROOT / "_scripts"))
 FAKE_PROJECT_CONFIG = (
     b'{\n  "mcpServers": {\n'
     b'    "codegraph": {"command": "codegraph", "args": ["serve", "--mcp"]},\n'
@@ -32,7 +33,7 @@ FAKE_APM = '''#!/usr/bin/env python3
 import hashlib, json, os, pathlib, sys
 args = sys.argv[1:]
 trace = pathlib.Path(os.environ["FAKE_ANTIGRAVITY_TRACE"])
-record = {"argv": args}
+record = {"argv": args, "apm_home": os.environ.get("APM_HOME")}
 def finish(code):
     trace.write_text(json.dumps(record))
     sys.exit(code)
@@ -150,7 +151,7 @@ def test_setup_fallback_names_the_frozen_replay_not_a_compile_assumption() -> No
 # example), so the fixture strips them before applying its own overrides.
 _HARNESS_VARS = (
     "APM_COMMAND", "ANTIGRAVITY_MCP_REPO", "ANTIGRAVITY_APM_ROOT",
-    "HOST_V2_APM_BIN", "FAKE_ANTIGRAVITY_TRACE", "FAKE_MCP_CONFIG",
+    "HOST_V2_APM_BIN", "APM_HOME", "FAKE_ANTIGRAVITY_TRACE", "FAKE_MCP_CONFIG",
     "FAKE_MCP_WARNING",
 )
 
@@ -239,6 +240,29 @@ def test_frozen_replay_deploys_only_the_verified_staged_artifact(
         "the deployed MCP config must be readable only by its owner")
     assert unrelated.read_text(encoding="utf-8") == "foreign", (
         "deployment must not alter unrelated files")
+
+
+def test_frozen_replay_uses_temporary_apm_home(tmp_path: Path) -> None:
+    fixture = ReplayFixture(tmp_path)
+    user_apm_home = tmp_path / "user-apm"
+    user_apm_home.mkdir()
+    sentinel = user_apm_home / "config.json"
+    sentinel.write_text('{"user-state":"preserve"}', encoding="utf-8")
+    test_home = tmp_path / "test-home"
+    test_home.mkdir()
+
+    result = fixture.run({
+        **fixture.env,
+        "HOME": str(test_home),
+        "APM_HOME": str(user_apm_home),
+    })
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    record = json.loads(fixture.trace.read_text(encoding="utf-8"))
+    isolated_home = Path(record["apm_home"])
+    assert isolated_home != user_apm_home
+    assert not isolated_home.exists()
+    assert sentinel.read_text(encoding="utf-8") == '{"user-state":"preserve"}'
 
 
 def test_successful_replay_preserves_upstream_skip_warning(tmp_path: Path) -> None:
