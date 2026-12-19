@@ -80,7 +80,8 @@ def test_migrate_installed_herdr_and_compact_checkout(profile):
     tui.sync(home, manifest=manifest, write=True)
     actual = json.loads(path.read_text())
     assert actual["plugins"][0] == {
-        "package": _pin(manifest, tui.HERDR), "options": {"debug": True},
+        "package": _pin(manifest, tui.HERDR),
+        "options": {"childPanes": {"enabled": True, "maxPanes": 4}, "debug": True},
     }
     assert actual["plugins"][1]["package"] == _pin(manifest, tui.COMPACT)
     assert actual["plugins"][1]["options"]["mode"] == "comfortable"
@@ -95,7 +96,8 @@ def test_migrate_previous_herdr_checkout(profile):
     path.write_text(json.dumps({"plugins": [{"package": old, "options": {"debug": True}}]}))
     tui.sync(home, manifest=manifest, write=True)
     assert json.loads(path.read_text())["plugins"][0] == {
-        "package": _pin(manifest, tui.HERDR), "options": {"debug": True},
+        "package": _pin(manifest, tui.HERDR),
+        "options": {"childPanes": {"enabled": True, "maxPanes": 4}, "debug": True},
     }
 
 
@@ -109,7 +111,8 @@ def test_version_upgrade_retains_options(profile):
     manifest[tui.SECTION]["plugins"][tui.HERDR]["version"] = "99.0.0-alpha.1"
     tui.sync(home, manifest=manifest, write=True)
     assert json.loads(path.read_text())["plugins"][0] == {
-        "package": _pin(manifest, tui.HERDR), "options": {"debug": True},
+        "package": _pin(manifest, tui.HERDR),
+        "options": {"childPanes": {"enabled": True, "maxPanes": 4}, "debug": True},
     }
 
 
