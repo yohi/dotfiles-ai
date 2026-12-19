@@ -122,6 +122,11 @@ def test_project_replay_hydrates_complete_frozen_stage(tmp_path, monkeypatch, ta
     source = _fixture_source(tmp_path)
     lock = (source / "apm.lock.yaml").read_bytes()
     calls = []
+    user_apm_home = tmp_path / "user-apm"
+    user_apm_home.mkdir()
+    sentinel = user_apm_home / "config.json"
+    sentinel.write_text('{"user-state":"preserve"}', encoding="utf-8")
+    monkeypatch.setenv("APM_HOME", str(user_apm_home))
 
     def run(command, *, cwd, **kwargs):
         if command[0] == "git":
@@ -138,7 +143,8 @@ def test_project_replay_hydrates_complete_frozen_stage(tmp_path, monkeypatch, ta
             (cwd / ".codex/config.toml").write_text('[mcp_servers.codegraph]\ncommand = "fixture"\n')
         else:
             (cwd / ".agents/mcp_config.json").write_text('{"mcpServers":{"codegraph":{"command":"fixture"}}}')
-        calls.append(cwd)
+        calls.append((cwd, kwargs.get("env")))
+        assert kwargs.get("env") is not None
         return profile_clients.ProcessResult(command, 0, b"", b"")
 
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
@@ -146,7 +152,13 @@ def test_project_replay_hydrates_complete_frozen_stage(tmp_path, monkeypatch, ta
     rows = profile_clients._replay_target(source, target, "fixture-apm", frozenset({"codegraph"}), lock)
     assert rows == {"codegraph": {"command": "fixture"}}
     assert len(calls) == 1
-    assert not calls[0].exists()
+    stage, environment = calls[0]
+    assert not stage.exists()
+    assert environment is not None
+    assert environment["APM_HOME"] != str(user_apm_home)
+    isolated_home = Path(environment["APM_HOME"])
+    assert not isolated_home.exists()
+    assert sentinel.read_text(encoding="utf-8") == '{"user-state":"preserve"}'
     assert (source / "apm.lock.yaml").read_bytes() == lock
 
 
@@ -302,9 +314,14 @@ def test_replay_timeout_is_classified_without_child_output(monkeypatch, tmp_path
 def test_shared_project_replay_one_install(tmp_path, monkeypatch, capsys, compile_host):
     source = _fixture_source(tmp_path)
     calls = []
+    user_apm_home = tmp_path / "user-apm"
+    user_apm_home.mkdir()
+    sentinel = user_apm_home / "config.json"
+    sentinel.write_text('{"user-state":"preserve"}', encoding="utf-8")
+    monkeypatch.setenv("APM_HOME", str(user_apm_home))
 
     def run(command, *, cwd, **kwargs):
-        calls.append(command)
+        calls.append((command, kwargs.get("env")))
         assert cwd == source
         assert "--root" in command
         if command[1] == "install":
@@ -317,7 +334,15 @@ def test_shared_project_replay_one_install(tmp_path, monkeypatch, capsys, compil
     monkeypatch.setattr(profile_clients.subprocess, "run", run)
     monkeypatch.setattr(profile_clients, "run_bounded", run)
     profile_clients.replay_project_stage(source, "fixture-apm", with_codex=True, compile_host=compile_host)
-    assert [command[1] for command in calls] == (["install", "compile"] if compile_host else ["install"])
+    assert [command[1] for command, _ in calls] == (
+        ["install", "compile"] if compile_host else ["install"])
+    environments = [env for _, env in calls]
+    assert all(env is not None for env in environments)
+    apm_homes = [env["APM_HOME"] for env in environments if env is not None]
+    assert len(set(apm_homes)) == 1
+    assert apm_homes[0] != str(user_apm_home)
+    assert not Path(apm_homes[0]).exists()
+    assert sentinel.read_text(encoding="utf-8") == '{"user-state":"preserve"}'
     assert profile_clients._shared_codex_candidate(source, frozenset({"codegraph"})) == {
         "codegraph": {"command": "fixture"},
     }
@@ -325,6 +350,25 @@ def test_shared_project_replay_one_install(tmp_path, monkeypatch, capsys, compil
     assert "PROFILE_PROGRESS: opencode,codex: install START" in log
     assert "PROFILE_PROGRESS: opencode,codex: install PASS" in log
     assert "private-token" not in log
+
+
+def test_shared_project_replay_cleans_apm_home_after_failure(tmp_path, monkeypatch):
+    source = _fixture_source(tmp_path)
+    apm_homes = []
+
+    def fail(command, **kwargs):
+        apm_homes.append(kwargs["env"]["APM_HOME"])
+        return profile_clients.ProcessResult(command, 1, b"", b"")
+
+    monkeypatch.setattr(profile_clients.subprocess, "run", fail)
+    monkeypatch.setattr(profile_clients, "run_bounded", fail)
+
+    with pytest.raises(ProfileError, match="isolated frozen MCP replay failed"):
+        profile_clients.replay_project_stage(
+            source, "fixture-apm", with_codex=True, compile_host=False)
+
+    assert len(apm_homes) == 1
+    assert not Path(apm_homes[0]).exists()
 
 
 def test_shared_project_replay_rejects_lock_drift(tmp_path, monkeypatch):

@@ -24,6 +24,7 @@ import time
 from typing import Any, Callable, NoReturn, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
+from apm_runtime import isolated_apm_env  # noqa: E402
 from profile_process import run_bounded  # noqa: E402
 from v3_apply_lock import apply_lock
 
@@ -831,10 +832,11 @@ def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None
 
             replay_project_stage(stage, apm, with_codex=True, compile_host=True)
         else:
-            for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
-                         ["compile", "--root", str(stage), "--target", "opencode"]):
-                # Preserve the legacy writer's exact invocation contract.
-                subprocess.run([apm, *args], cwd=stage, check=True)
+            with isolated_apm_env() as environment:
+                for args in (["install", "--frozen", "--root", str(stage), "--target", "opencode"],
+                             ["compile", "--root", str(stage), "--target", "opencode"]):
+                    # Preserve the legacy writer's exact invocation contract.
+                    subprocess.run([apm, *args], cwd=stage, env=environment, check=True)
         normalize_host_v2_stage(stage)
         stage_shared_commands(stage)
         client_plans = []
