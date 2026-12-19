@@ -1,6 +1,6 @@
 // vim: ft=jsonc
 // Managed Justice source. Runtime profile sync renders opencode/justice.jsonc.
-// Edit this source only; all availability remains UNKNOWN until verified.
+// Edit this source only; availability is owner-declared and does not guarantee quota.
 // OpenCode Go / Command Code GOAT routes are disabled by owner request.
 // To restore, reconcile aliases, role chains and policy together, including JSON commas.
 // The generated Global configuration is profile-specific; do not edit it in Model Manager.
@@ -673,27 +673,27 @@
       },
       "openai/gpt-6-luna": {
         "billingRef": "chatgpt-plus",
-        "availability": "UNKNOWN"
+        "availability": "AVAILABLE"
       },
       "openai/gpt-6.2-sol": {
         "billingRef": "chatgpt-plus",
-        "availability": "UNKNOWN"
+        "availability": "AVAILABLE"
       },
       "claude-agent/sonnet": {
         "billingRef": "claude-pro",
-        "availability": "UNKNOWN"
+        "availability": "AVAILABLE"
       },
       "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code": {
         "billingRef": "ollama-cloud-pro-legacy",
-        "availability": "UNKNOWN"
+        "availability": "AVAILABLE"
       },
       "cloudflare-ai-gateway-custom/custom-ollama-cloud/glm-5.3-flash": {
         "billingRef": "ollama-cloud-pro-legacy",
-        "availability": "UNKNOWN"
+        "availability": "AVAILABLE"
       },
       "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash": {
         "billingRef": "ollama-cloud-pro-legacy",
-        "availability": "UNKNOWN"
+        "availability": "AVAILABLE"
       }
       // "cloudflare-ai-gateway-custom/custom-opencode-go/kimi-k2.7-code": {
         // "billingRef": "opencode-go",

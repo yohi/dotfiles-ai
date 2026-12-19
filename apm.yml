@@ -53,7 +53,13 @@ x-host-v2-service-port: 49376
 ## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true
-  allowlist: [superpowers, justice, opencode-quota, freedom, akane, aegis]
+  allowlist: 
+    - superpowers
+    - justice
+    - opencode-quota
+    - freedom
+    - akane
+    - aegis
   # Explicit Host-only opt-in; package pin remains in plugin below.
   justice_presets:
     enabled: true
@@ -71,8 +77,11 @@ x-host-v2-tui-plugins:
   enabled: true
   plugins:
     herdr-opencode-child-panes:
-      version: "2.1.0"
-      options: {}
+      version: "2.4.0"
+      options:
+        childPanes:
+          enabled: true
+          maxPanes: 4
     opencode-tui-compact:
       # Compatibility candidate for OpenCode 2.5.1; runtime acceptance pending.
       version: "0.2.0-alpha.1"
@@ -83,7 +92,7 @@ x-host-v2-tui-plugins:
         adaptiveComposer: true
         statusColors: true
     sibyl:
-      version: "3.0.1"
+      version: "3.0.2"
       options:
         observer:
           enabled: true
@@ -106,7 +115,7 @@ x-oc2-phase4:
       sha512: 3c42e0df8bcc595db9139ae34552cfc184521fb948d4fdb80561d44760159badace7057a54999857de70e14ac078be063f4fca350681b6922ee74519590fb82b
     sibyl:
       package: "@yohi/sibyl"
-      version: "3.0.1"
+      version: "3.0.2"
       repository: "yohi/sibyl"
       commit: e0249482701159bcd5a556fe06faae11dd41f66e
       acquisition: source-build
@@ -167,6 +176,7 @@ dependencies:
     - yohi/agent-skills//skills/github-release-packages
     - yohi/agent-skills//skills/temporary-credential-agent
     - yohi/agent-skills//skills/agent-driven-setup
+    - yohi/agent-skills//skills/superpowers-review-gate
     - yohi/chronos-graph//agent-assets/skills/chronos-memory-recall#v3.3.1
     - yohi/chronos-graph//agent-assets/skills/chronos-memory-save#v3.3.1
     - yohi/nexus//skills/code-search#v3.0.0
@@ -341,17 +351,17 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.8.0"
+  - "@yohi/justice@6.11.0"
   # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
-  - "@yohi/freedom@0.2.0"
+  - "@yohi/freedom@0.7.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.3.0"
   - "@yohi/akane@3.0.1"
-  - "@yohi/aegis@0.1.0"
+  - "@yohi/aegis@0.4.0"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
   # - "./plugins/herdr-opencode-child-panes/index.js"
-  - "@yohi/herdr-opencode-child-panes@2.0.0"
+  - "@yohi/herdr-opencode-child-panes@2.4.0"
 
 disabled_providers: []
 
