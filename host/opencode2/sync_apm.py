@@ -143,13 +143,6 @@ def _valid_aegis_audit(value: object) -> bool:
             and value["path"] == "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl")
 
 
-def _valid_aegis_options(value: object) -> bool:
-    return (isinstance(value, dict) and set(value) == {"config"}
-            and isinstance(value["config"], dict)
-            and set(value["config"]) == {"audit"}
-            and _valid_aegis_audit(value["config"]["audit"]))
-
-
 def _valid_host_plugin(entry: object) -> bool:
     if isinstance(entry, str):
         return bool(entry)
@@ -157,17 +150,16 @@ def _valid_host_plugin(entry: object) -> bool:
         return False
     package = entry["package"]
     options = entry["options"]
+    if not isinstance(package, str) or not package or not isinstance(options, dict):
+        return False
     justice = HOST_V2_PLUGIN_PACKAGE_NAMES["justice"]
-    if isinstance(package, str) and (package == justice or package.startswith(f"{justice}@")):
+    if package == justice or package.startswith(f"{justice}@"):
         return _valid_justice_options(options)
-    aegis = HOST_V2_PLUGIN_PACKAGE_NAMES["aegis"]
-    if isinstance(package, str) and (package == aegis or package.startswith(f"{aegis}@")):
-        return _valid_aegis_options(options)
-    return False
+    return True
 
 
 def valid_host_plugin_list(value: object) -> bool:
-    """Accept legacy strings and only the explicitly supported Justice entry."""
+    """Accept legacy strings and {package, options} plugin entries."""
     return isinstance(value, list) and all(_valid_host_plugin(entry) for entry in value)
 
 

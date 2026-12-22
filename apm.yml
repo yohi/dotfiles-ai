@@ -105,6 +105,9 @@ x-host-v2-tui-plugins:
           showProvider: false
           showLatestText: false
           showReasoningSummary: false
+    opencode-agent-graph:
+      version: "0.2.1"
+      options: {}
 
 x-oc2-phase4:
   enabled: true
@@ -204,7 +207,7 @@ dependencies:
   # MCP Servers
   mcp:
 
-    - "com.atlassian/atlassian-mcp-server"
+    # - "com.atlassian/atlassian-mcp-server"
 
     # Cloudflare Portal mappings. MCP enablement and native passthrough
     # options are owned by APM (enabled, codemode, etc.).
@@ -355,16 +358,17 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.11.0"
+  - "@yohi/justice@6.12.0"
   # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
   - "@yohi/freedom@0.7.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
-  - "@slkiser/opencode-quota@6.3.0"
+  - "@slkiser/opencode-quota@6.6.0"
   - "@yohi/akane@3.0.1"
   # Explicitly enable Aegis HTTP audit logging (disabled by default).
   - "@yohi/aegis@0.5.0"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
+  - "@yohi/opencode-agent-graph@0.2.1"
   # - "./plugins/herdr-opencode-child-panes/index.js"
   - "@yohi/herdr-opencode-child-panes@2.4.0"
 
@@ -720,7 +724,7 @@ x-runtime-profiles:
       enabled:
         - cf-mcp-portal
         - cf-mcp-portal-work
-        - com.atlassian/atlassian-mcp-server
+        # - com.atlassian/atlassian-mcp-server
         - aws-mcp
         - codegraph
         - skillport
