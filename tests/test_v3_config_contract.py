@@ -911,8 +911,37 @@ class TestHostNativeRender:
             _package_pin(manifest, "@slkiser/opencode-quota"),
             _package_pin(manifest, "@yohi/freedom"),
             _package_pin(manifest, "@yohi/akane"),
-            _package_pin(manifest, "@yohi/aegis"),
+            {
+                "package": _package_pin(manifest, "@yohi/aegis"),
+                "options": {
+                    "config": {
+                        "audit": {
+                            "enabled": True,
+                            "path": "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl",
+                        },
+                    },
+                },
+            },
         ]
+
+    def test_aegis_latest_release_is_enabled_for_host_audit(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+
+        assert "aegis" in manifest["x-host-v2-plugins"]["allowlist"]
+        assert _package_pin(manifest, "@yohi/aegis") == "@yohi/aegis@0.5.0"
+        plugins = mod.render_opencode_config(manifest, "host")["plugins"]
+        assert {
+            "package": _package_pin(manifest, "@yohi/aegis"),
+            "options": {
+                "config": {
+                    "audit": {
+                        "enabled": True,
+                        "path": "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl",
+                    },
+                },
+            },
+        } in plugins
 
     def test_freedom_host_selection_does_not_change_sandbox_render(self) -> None:
         mod = _module()

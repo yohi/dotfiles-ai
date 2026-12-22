@@ -137,6 +137,19 @@ def _valid_justice_options(value: object) -> bool:
             and ("delegation" not in value or _valid_justice_delegation(value["delegation"])))
 
 
+def _valid_aegis_audit(value: object) -> bool:
+    return (isinstance(value, dict) and set(value) == {"enabled", "path"}
+            and value["enabled"] is True
+            and value["path"] == "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl")
+
+
+def _valid_aegis_options(value: object) -> bool:
+    return (isinstance(value, dict) and set(value) == {"config"}
+            and isinstance(value["config"], dict)
+            and set(value["config"]) == {"audit"}
+            and _valid_aegis_audit(value["config"]["audit"]))
+
+
 def _valid_host_plugin(entry: object) -> bool:
     if isinstance(entry, str):
         return bool(entry)
@@ -145,9 +158,12 @@ def _valid_host_plugin(entry: object) -> bool:
     package = entry["package"]
     options = entry["options"]
     justice = HOST_V2_PLUGIN_PACKAGE_NAMES["justice"]
-    return (isinstance(package, str)
-            and (package == justice or package.startswith(f"{justice}@"))
-            and _valid_justice_options(options))
+    if isinstance(package, str) and (package == justice or package.startswith(f"{justice}@")):
+        return _valid_justice_options(options)
+    aegis = HOST_V2_PLUGIN_PACKAGE_NAMES["aegis"]
+    if isinstance(package, str) and (package == aegis or package.startswith(f"{aegis}@")):
+        return _valid_aegis_options(options)
+    return False
 
 
 def valid_host_plugin_list(value: object) -> bool:
@@ -160,13 +176,16 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
         return None
     selection = source["x-host-v2-plugins"]
     required = {"enabled", "allowlist"}
+    optional = {"justice_presets", "justice_delegation", "aegis_audit"}
     if (not isinstance(selection, dict)
-            or not required <= set(selection) <= required | {"justice_presets", "justice_delegation"}):
+            or not required <= set(selection) <= required | optional):
         stop("x-host-v2-plugins fields are invalid")
     if "justice_presets" in selection and not _valid_justice_presets(selection["justice_presets"]):
         stop("x-host-v2-plugins.justice_presets is invalid")
     if "justice_delegation" in selection and not _valid_justice_delegation(selection["justice_delegation"]):
         stop("x-host-v2-plugins.justice_delegation is invalid")
+    if "aegis_audit" in selection and not _valid_aegis_audit(selection["aegis_audit"]):
+        stop("x-host-v2-plugins.aegis_audit is invalid")
     enabled = selection["enabled"]
     allowlist = selection["allowlist"]
     if type(enabled) is not bool:
@@ -178,6 +197,10 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     unsupported = set(allowlist) - HOST_V2_PLUGIN_IDS
     if unsupported:
         stop(f"unsupported Host V2 plugin candidate(s): {sorted(unsupported)}")
+    if "aegis" in allowlist and "aegis_audit" not in selection:
+        stop("x-host-v2-plugins.aegis_audit is required when aegis is enabled")
+    if "aegis" not in allowlist and "aegis_audit" in selection:
+        stop("x-host-v2-plugins.aegis_audit requires aegis in the allowlist")
     if enabled and not allowlist:
         stop("enabled Host V2 plugin selection must include at least one plugin")
     return enabled, allowlist
@@ -204,6 +227,8 @@ def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[Hos
                 source_key = f"justice_{key}"
                 if source_key in selection:
                     options[key] = deepcopy(selection[source_key])
+        elif plugin_id == "aegis":
+            options["config"] = {"audit": deepcopy(selection["aegis_audit"])}
         if options:
             projected.append({"package": matches[0], "options": options})
         else:

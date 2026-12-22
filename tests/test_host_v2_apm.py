@@ -265,7 +265,13 @@ class APMHostV2Tests(unittest.TestCase):
             _package_pin('@slkiser/opencode-quota'),
             _package_pin('@yohi/freedom'),
             _package_pin('@yohi/akane'),
-            '@yohi/aegis@0.4.0',
+            {
+                'package': '@yohi/aegis@0.5.0',
+                'options': {'config': {'audit': {
+                    'enabled': True,
+                    'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+                }}},
+            },
         ]
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
@@ -448,22 +454,61 @@ class APMHostV2Tests(unittest.TestCase):
     def test_aegis_requires_explicit_host_selection(self):
         project = runpy.run_path(str(SCRIPT))['project_host_plugins']
         declarations = ['@yohi/aegis@0.4.0', _package_pin('@yohi/justice')]
-        selection: dict[str, object] = {'enabled': True, 'allowlist': ['aegis']}
+        audit = {
+            'enabled': True,
+            'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+        }
+        selection: dict[str, object] = {
+            'enabled': True, 'allowlist': ['aegis'], 'aegis_audit': audit,
+        }
         manifest = {
             'x-host-v2-plugins': selection,
             'plugin': declarations,
         }
-        self.assertEqual(project(manifest), ['@yohi/aegis@0.4.0'])
+        self.assertEqual(project(manifest), [{
+            'package': '@yohi/aegis@0.4.0',
+            'options': {'config': {'audit': audit}},
+        }])
         selection['allowlist'] = ['justice']
+        selection.pop('aegis_audit')
         self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
 
     def test_aegis_requires_exactly_one_apm_declaration(self):
         project = runpy.run_path(str(SCRIPT))['project_host_plugins']
-        selection = {'x-host-v2-plugins': {'enabled': True, 'allowlist': ['aegis']}}
+        selection = {'x-host-v2-plugins': {
+            'enabled': True,
+            'allowlist': ['aegis'],
+            'aegis_audit': {
+                'enabled': True,
+                'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+            },
+        }}
         for declarations in ([], ['@yohi/aegis@0.4.0', '@yohi/aegis@0.4.0']):
             with self.subTest(declarations=declarations):
                 with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
                     project({**selection, 'plugin': declarations})
+
+    def test_aegis_host_selection_requires_and_projects_audit_config(self):
+        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        package = '@yohi/aegis@0.5.0'
+        audit = {
+            'enabled': True,
+            'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+        }
+        selection: dict[str, object] = {
+            'enabled': True,
+            'allowlist': ['aegis'],
+            'aegis_audit': audit,
+        }
+        manifest = {'x-host-v2-plugins': selection, 'plugin': [package]}
+
+        self.assertEqual(project(manifest), [{
+            'package': package,
+            'options': {'config': {'audit': audit}},
+        }])
+        selection.pop('aegis_audit')
+        with self.assertRaisesRegex(RuntimeError, 'aegis_audit'):
+            project(manifest)
 
     def test_missing_host_v2_plugin_selection_projects_none(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
@@ -621,7 +666,13 @@ class APMHostV2Tests(unittest.TestCase):
             _package_pin('@slkiser/opencode-quota'),
             _package_pin('@yohi/freedom'),
             _package_pin('@yohi/akane'),
-            '@yohi/aegis@0.4.0',
+            {
+                'package': '@yohi/aegis@0.5.0',
+                'options': {'config': {'audit': {
+                    'enabled': True,
+                    'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+                }}},
+            },
         ]
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
