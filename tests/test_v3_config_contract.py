@@ -906,7 +906,7 @@ class TestHostNativeRender:
              "options": {"presets": {"enabled": True, "disabled": []},
                          "delegation": {"enabled": True, "roles": {
                              "implementer": ["implementer", "mechanical", "complex-implementer"],
-                             "task-reviewer": "reviewer", "final-reviewer": "architect",
+                             "task-reviewer": "reviewer", "final-reviewer": "final-reviewer",
                          }}}},
             _package_pin(manifest, "@slkiser/opencode-quota"),
             _package_pin(manifest, "@yohi/freedom"),

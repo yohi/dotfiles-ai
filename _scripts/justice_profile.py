@@ -13,18 +13,21 @@ MAX_JUSTICE = 256 * 1024
 # Request IDs are shared across environments; Freedom only supplies execution roles.
 ROLE_AGENTS = {
     "controller": "general",
-    "architect": "freedom/andrew",
-    "planner": "general",
+    "architect": "freedom/athrun",
+    "planner": "freedom/lacus",
     "plan-reviewer": "freedom/andrew",
     "implementer": "freedom/kira",
     "complex-implementer": "freedom/kira",
-    "debugger": "freedom/kira",
+    "debugger": "freedom/mu",
     "reviewer": "freedom/andrew",
     "spec-reviewer": "freedom/andrew",
     "explorer": "freedom/meyrin",
     "librarian": "explore",
     "mechanical": "freedom/kira",
     "writer": "general",
+    "requirements": "freedom/cagalli",
+    "final-reviewer": "freedom/andrew",
+    "evidence-research": "freedom/erica",
 }
 AGENT_DEFAULTS = {
     "general": "controller",
@@ -32,6 +35,11 @@ AGENT_DEFAULTS = {
     "freedom/andrew": "reviewer",
     "freedom/meyrin": "explorer",
     "explore": "librarian",
+    "freedom/athrun": "architect",
+    "freedom/lacus": "planner",
+    "freedom/mu": "debugger",
+    "freedom/cagalli": "requirements",
+    "freedom/erica": "evidence-research",
 }
 
 

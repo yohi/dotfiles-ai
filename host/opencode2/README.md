@@ -208,11 +208,11 @@ x-host-v2-plugins:
     roles:
       implementer: [implementer, mechanical, complex-implementer]
       task-reviewer: reviewer
-      final-reviewer: architect
+      final-reviewer: final-reviewer
 ```
 
 Only the allowlisted Justice entry is rendered as a native
-`{"package": "@yohi/justice@6.10.0", "options": {"presets": ..., "delegation": ...}}` object.
+`{"package": "@yohi/justice@6.13.0", "options": {"presets": ..., "delegation": ...}}` object.
 Other entries remain strings, and the APM dependency projection, Sandbox
 and TUI plugin selection are unchanged. Set `enabled: false` under either
 `justice_presets` or `justice_delegation` to opt out independently without
@@ -250,11 +250,40 @@ Project Justice files may override guidance inside the Global policy;
 the upstream loader independently reads them, so verify the effective
 configuration in the real host. Do not treat Justice as an OS sandbox.
 
-Controller/planner/writer use general; implementation/debugging/mechanical
-use freedom/kira; architecture/review use freedom/andrew; exploration uses
-freedom/meyrin; external research stays on explore. Freedom agents are
-required for these bindings; missing agents or unresolved candidates must
-not be reported as successful S4 guidance. Controller has no fallback.
+The generated profile binds 16 Request IDs (the Justice 6.13.0 maximum) to
+Native agents. Each Request has its own Category and candidate chain.
+
+| Request ID | Native Agent | Candidate chain alias |
+| --- | --- | --- |
+| `controller` | `general` | `controller-model` |
+| `architect` | `freedom/athrun` | `architecture` |
+| `planner` | `freedom/lacus` | `planning` |
+| `plan-reviewer` | `freedom/andrew` | `plan-review` |
+| `implementer` | `freedom/kira` | `coding` |
+| `complex-implementer` | `freedom/kira` | `complex-coding` |
+| `debugger` | `freedom/mu` | `debugging` |
+| `reviewer` | `freedom/andrew` | `review` |
+| `spec-reviewer` | `freedom/andrew` | `spec-review` |
+| `explorer` | `freedom/meyrin` | `exploration` |
+| `librarian` | `explore` | `library-research` |
+| `mechanical` | `freedom/kira` | `mechanical` |
+| `writer` | `general` | `writing` |
+| `requirements` | `freedom/cagalli` | `spec-review` |
+| `final-reviewer` | `freedom/andrew` | `architecture` |
+| `evidence-research` | `freedom/erica` | `library-research` |
+
+Lacus proposes plans and Mu diagnoses failures; neither writes files or runs
+commands, so the parent delegates actual changes to Kira. Erica evaluates
+supplied sources only and has no web or MCP access; external research stays
+on `librarian`. Not every agent is a mandatory step.
+
+For Justice to pick a subagent model, enable both S4 Advisory and S4 Routing
+for the session, omit an explicit model, and start the `subagent` description
+with the marker, for example `[justice:architect] Evaluate the design`.
+A model named by the owner always takes precedence.
+Freedom agents are required for these bindings; missing agents or unresolved
+candidates must not be reported as successful S4 guidance. Controller has no
+fallback.
 Actual native agent IDs, co-load/hook order, project override behavior,
 S4 activation and model routes are not yet proven on OpenCode 2.5.1.
 Do not enable Session Preparation or handoff (upstream G3 failed).
@@ -296,13 +325,15 @@ The reason codes intentionally exclude configuration values and credentials.
 
 ## Host V2 Freedom Agent Library
 
-Freedom `@yohi/freedom@0.2.0` is selected only for Host V2, after the
+Freedom `@yohi/freedom@0.7.0` is selected only for Host V2, after the
 existing server plugins, with OpenCode `2.5.1` (the upstream supported host).
 Use the canonical managed plugin list, not `opencode plugin add`.
-It registers `freedom/kira`, `freedom/andrew`, and `freedom/meyrin`
-with `mode: all`: each is eligible for direct Primary Agent selection and
-Native Subagent delegation, subject to the host's permissions.
-Kira shell commands still require approval; Andrew and Meyrin remain read-only.
+It registers eight agents (`freedom/kira`, `andrew`, `meyrin`, `lacus`,
+`cagalli`, `athrun`, `mu`, `erica`) with `mode: all`: each is eligible for
+direct Primary Agent selection and Native Subagent delegation, subject to the
+host's permissions.
+Only Kira may edit, and its shell commands still require approval; the other
+seven are read-only. None may delegate further or fetch from the web.
 Session Preparation and handoff are not enabled (upstream G3 failed).
 No fixed model is configured; the active profile's provider policy remains
 in force. Read-only roles are not an OS sandbox. Later hooks can override
@@ -311,7 +342,7 @@ The GitHub Packages artifact and actual Host V2 / TUI compatibility have
 not been validated by these configuration tests. Do not add Freedom to
 the isolated OC2 Sandbox or relax plugin/permission gates to load it.
 
-Upstream: https://github.com/yohi/freedom/releases/tag/v0.2.0
+Upstream: https://github.com/yohi/freedom/releases/tag/v0.7.0
 
 ## Host V2 Akane and Sibyl
 

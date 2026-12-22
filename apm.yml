@@ -70,7 +70,7 @@ x-host-v2-plugins:
     roles:
       implementer: [implementer, mechanical, complex-implementer]
       task-reviewer: reviewer
-      final-reviewer: architect
+      final-reviewer: final-reviewer
   # Aegis disables audit logging by default; require a writable, private log.
   aegis_audit:
     enabled: true

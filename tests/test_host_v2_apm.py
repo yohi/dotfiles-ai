@@ -260,7 +260,7 @@ class APMHostV2Tests(unittest.TestCase):
              'options': {'presets': {'enabled': True, 'disabled': []},
                          'delegation': {'enabled': True, 'roles': {
                              'implementer': ['implementer', 'mechanical', 'complex-implementer'],
-                             'task-reviewer': 'reviewer', 'final-reviewer': 'architect',
+                             'task-reviewer': 'reviewer', 'final-reviewer': 'final-reviewer',
                          }}}},
             _package_pin('@slkiser/opencode-quota'),
             _package_pin('@yohi/freedom'),
@@ -661,7 +661,7 @@ class APMHostV2Tests(unittest.TestCase):
              'options': {'presets': {'enabled': True, 'disabled': []},
                          'delegation': {'enabled': True, 'roles': {
                              'implementer': ['implementer', 'mechanical', 'complex-implementer'],
-                             'task-reviewer': 'reviewer', 'final-reviewer': 'architect',
+                             'task-reviewer': 'reviewer', 'final-reviewer': 'final-reviewer',
                          }}}},
             _package_pin('@slkiser/opencode-quota'),
             _package_pin('@yohi/freedom'),
