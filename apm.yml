@@ -351,6 +351,9 @@ dependencies:
         - "-y"
         - "@yohi/nexus@3.0.0"
         - "http-bridge"
+      # Direct tools, not Code Mode: Freedom's built-in agent profiles deny
+      # `execute`, so x-freedom-permission-v3 allow rules need this.
+      codemode: false
       env:
         LOG_LEVEL: "ERROR"
         GITHUB_TOKEN: "${env:GITHUB_TOKEN}"

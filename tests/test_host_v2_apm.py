@@ -69,6 +69,7 @@ def _freedom_v3_dependencies(*, nexus_pin: str = '@yohi/nexus@3.0.0') -> dict:
             'name': 'nexus',
             'command': 'npx',
             'args': ['-y', nexus_pin, 'http-bridge'],
+            'codemode': False,
         }],
     }
 
@@ -450,6 +451,29 @@ class APMHostV2Tests(unittest.TestCase):
         }
         with self.assertRaisesRegex(RuntimeError, 'Nexus 3.0.0'):
             project_plugins(manifest, runtime_profile='personal')
+
+    def test_freedom_v3_enabled_requires_direct_nexus_tools(self):
+        # The built-in Freedom profiles deny `execute`, so Code Mode MCP
+        # tools would be unreachable no matter what the policy allows.
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        for codemode in (None, True, 0):
+            dependencies = _freedom_v3_dependencies()
+            if codemode is None:
+                del dependencies['mcp'][0]['codemode']
+            else:
+                dependencies['mcp'][0]['codemode'] = codemode
+            manifest = {
+                'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+                'x-freedom-permission-v3': {
+                    'enabled': True,
+                    'policy': _freedom_v3_policy(),
+                },
+                'dependencies': dependencies,
+                'plugin': [_package_pin('@yohi/freedom')],
+            }
+            with self.subTest(codemode=codemode), self.assertRaisesRegex(
+                    RuntimeError, 'codemode: false'):
+                project_plugins(manifest, runtime_profile='personal')
 
     def test_freedom_v3_rejects_colliding_nexus_server_declarations(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']

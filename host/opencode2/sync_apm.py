@@ -210,6 +210,10 @@ def _validate_freedom_nexus_binding(source: dict) -> None:
     if (server.get("command") != "npx"
             or server.get("args") != ["-y", FREEDOM_NEXUS_APM_PACKAGE, "http-bridge"]):
         stop(f"{FREEDOM_PERMISSION_V3_KEY} requires the pinned Nexus 3.0.0 APM contract")
+    # The built-in Freedom profiles deny `execute`, so Code Mode MCP tools are
+    # unreachable. Only direct tools make the allow rules effective.
+    if server.get("codemode") is not False:
+        stop(f"{FREEDOM_PERMISSION_V3_KEY} requires codemode: false on the Nexus server")
 
 
 def _freedom_permission_v3(source: dict) -> tuple[bool, dict[str, object] | None]:

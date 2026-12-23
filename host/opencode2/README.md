@@ -358,6 +358,12 @@ the other seven agents retain their built-in read-only profiles. Only
 The policy does not add Native rules, Shell access, Code Mode, WebSearch,
 WebFetch, Session Preparation, or handoff.
 
+The Nexus server in `apm.yml` sets `codemode: false`, and enabling the
+policy requires it. The built-in Freedom profiles deny `execute`, so Code Mode
+MCP tools would be unreachable despite the allow rules. This is a server-wide
+setting: Nexus tools are direct tools for Personal and Work and for every
+agent, whether or not the policy is enabled.
+
 This configuration projection does not itself prove effective runtime
 permissions. Host/Plugin ordering and simultaneous Justice/Aegis loading
 remain separate runtime checks. Do not enable the policy in the normal

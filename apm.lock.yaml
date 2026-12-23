@@ -9666,6 +9666,7 @@ mcp_configs:
     registry: false
     command: npx
     title: Nexus
+    codemode: false
     timeout: 60000
     standalone: true
   skillport:
