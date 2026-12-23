@@ -467,7 +467,9 @@ def _x_opencode_sections(manifest: dict) -> dict:
     return section
 
 
-def _render_host(manifest: dict) -> dict:
+def _render_host(
+    manifest: dict, *, runtime_profile: str | None = None,
+) -> dict:
     """Render the Host V2 model/policy/plugin selection from the v3 SSOT."""
     models = _load_sync_models()
     apm = _load_sync_apm()
@@ -541,7 +543,8 @@ def _render_host(manifest: dict) -> dict:
             "Host V2 provider catalog scope changed; explicit owner decision required")
 
     try:
-        plugins = apm.project_host_plugins(manifest)
+        plugins = apm.project_host_plugins(
+            manifest, runtime_profile=runtime_profile)
     except RuntimeError as exc:
         raise ConfigContractError(str(exc)) from exc
     # project_host_plugins validates the sole Host V2 selection in
@@ -622,7 +625,9 @@ def _render_sandbox(manifest: dict) -> dict:
     return cast("dict", config)
 
 
-def render_opencode_config(manifest: dict, target: str) -> dict:
+def render_opencode_config(
+    manifest: dict, target: str, *, runtime_profile: str | None = None,
+) -> dict:
     """Render the native OpenCode V2 selection for ``host`` or ``sandbox``.
 
     Pure function: no MCP definitions are generated, nothing is written, and
@@ -631,8 +636,10 @@ def render_opencode_config(manifest: dict, target: str) -> dict:
     if not isinstance(manifest, dict):
         raise ConfigContractError("manifest must be a parsed manifest mapping")
     if target == "host":
-        rendered = _render_host(manifest)
+        rendered = _render_host(manifest, runtime_profile=runtime_profile)
     elif target == "sandbox":
+        if runtime_profile is not None:
+            raise ConfigContractError("runtime profile applies only to Host rendering")
         rendered = _render_sandbox(manifest)
     else:
         raise ConfigContractError(f"unsupported render target: {target}")
@@ -649,10 +656,11 @@ def render_profile_host_config(manifest: dict, profile_name: str) -> dict:
     """
     from profile_resolver import project_host_models, resolve_profile
 
-    base = render_opencode_config(manifest, "host")
     native_ids = frozenset(manifest["x-opencode"]["host"]["native_providers"])
     candidates: dict[str, dict[str, Any]] = {}
     for name in ("personal", "work"):
+        base = render_opencode_config(
+            manifest, "host", runtime_profile=name)
         candidate = project_host_models(base, resolve_profile(manifest, name), native_ids)
         validate_config(candidate)
         candidates[name] = candidate

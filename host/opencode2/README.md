@@ -296,22 +296,31 @@ The reason codes intentionally exclude configuration values and credentials.
 
 ## Host V2 Freedom Agent Library
 
-Freedom `@yohi/freedom@0.2.0` is selected only for Host V2, after the
-existing server plugins, with OpenCode `2.5.1` (the upstream supported host).
-Use the canonical managed plugin list, not `opencode plugin add`.
-It registers `freedom/kira`, `freedom/andrew`, and `freedom/meyrin`
-with `mode: all`: each is eligible for direct Primary Agent selection and
-Native Subagent delegation, subject to the host's permissions.
-Kira shell commands still require approval; Andrew and Meyrin remain read-only.
-Session Preparation and handoff are not enabled (upstream G3 failed).
-No fixed model is configured; the active profile's provider policy remains
-in force. Read-only roles are not an OS sandbox. Later hooks can override
-the guard, so actual co-load and permission behavior must be tested.
-The GitHub Packages artifact and actual Host V2 / TUI compatibility have
-not been validated by these configuration tests. Do not add Freedom to
-the isolated OC2 Sandbox or relax plugin/permission gates to load it.
+Freedom `@yohi/freedom@0.7.0` is selected only for Host V2, after the
+existing server plugins, with OpenCode `2.5.1`. Use the canonical managed
+plugin list, not `opencode plugin add`. Permission Architecture v3 is
+configured through the Freedom-only `x-freedom-permission-v3` block in
+`apm.yml`; its `enabled` value is `false` by default. With it disabled, or
+for the Work runtime, the projected Freedom entry remains the legacy package
+string and no `options.policy` is added.
 
-Upstream: https://github.com/yohi/freedom/releases/tag/v0.2.0
+When explicitly enabled for Personal, the single Host V2 writer projects the
+strict v3 policy to Freedom. Kira retains the built-in implementer profile;
+the other seven agents retain their built-in read-only profiles. Only
+`freedom/kira`, `freedom/andrew`, `freedom/meyrin`, `freedom/athrun`, and
+`freedom/mu` receive exact Nexus 3.0.0 MCP rules for `semantic_search`,
+`grep_search`, `hybrid_search`, `get_context`, `get_file_outline`,
+`get_symbol_source`, `get_symbol_context`, and `index_status`. LSP navigation,
+`reindex`, unknown tools, and other MCP namespaces are not allowlisted.
+The policy does not add Native rules, Shell access, Code Mode, WebSearch,
+WebFetch, Session Preparation, or handoff.
+
+This configuration projection does not itself prove effective runtime
+permissions. Host/Plugin ordering and simultaneous Justice/Aegis loading
+remain separate runtime checks. Do not enable the policy in the normal
+runtime as part of an isolated test.
+
+Upstream: https://github.com/yohi/freedom/releases/tag/v0.7.0
 
 ## Host V2 Akane and Sibyl
 

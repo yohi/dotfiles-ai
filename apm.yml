@@ -72,6 +72,66 @@ x-host-v2-plugins:
       task-reviewer: reviewer
       final-reviewer: architect
 
+# Freedom Permission v3 is projected only for an explicitly enabled Personal
+# runtime. Keep the fixed policy here; disabled means the legacy Plugin string.
+x-freedom-permission-v3:
+  enabled: false
+  policy:
+    version: 3
+    profiles: {}
+    observe: false
+    agents:
+      freedom/kira:
+        mcp:
+          - {server: nexus, tool: semantic_search, effect: allow}
+          - {server: nexus, tool: grep_search, effect: allow}
+          - {server: nexus, tool: hybrid_search, effect: allow}
+          - {server: nexus, tool: get_context, effect: allow}
+          - {server: nexus, tool: get_file_outline, effect: allow}
+          - {server: nexus, tool: get_symbol_source, effect: allow}
+          - {server: nexus, tool: get_symbol_context, effect: allow}
+          - {server: nexus, tool: index_status, effect: allow}
+      freedom/andrew:
+        mcp:
+          - {server: nexus, tool: semantic_search, effect: allow}
+          - {server: nexus, tool: grep_search, effect: allow}
+          - {server: nexus, tool: hybrid_search, effect: allow}
+          - {server: nexus, tool: get_context, effect: allow}
+          - {server: nexus, tool: get_file_outline, effect: allow}
+          - {server: nexus, tool: get_symbol_source, effect: allow}
+          - {server: nexus, tool: get_symbol_context, effect: allow}
+          - {server: nexus, tool: index_status, effect: allow}
+      freedom/meyrin:
+        mcp:
+          - {server: nexus, tool: semantic_search, effect: allow}
+          - {server: nexus, tool: grep_search, effect: allow}
+          - {server: nexus, tool: hybrid_search, effect: allow}
+          - {server: nexus, tool: get_context, effect: allow}
+          - {server: nexus, tool: get_file_outline, effect: allow}
+          - {server: nexus, tool: get_symbol_source, effect: allow}
+          - {server: nexus, tool: get_symbol_context, effect: allow}
+          - {server: nexus, tool: index_status, effect: allow}
+      freedom/athrun:
+        mcp:
+          - {server: nexus, tool: semantic_search, effect: allow}
+          - {server: nexus, tool: grep_search, effect: allow}
+          - {server: nexus, tool: hybrid_search, effect: allow}
+          - {server: nexus, tool: get_context, effect: allow}
+          - {server: nexus, tool: get_file_outline, effect: allow}
+          - {server: nexus, tool: get_symbol_source, effect: allow}
+          - {server: nexus, tool: get_symbol_context, effect: allow}
+          - {server: nexus, tool: index_status, effect: allow}
+      freedom/mu:
+        mcp:
+          - {server: nexus, tool: semantic_search, effect: allow}
+          - {server: nexus, tool: grep_search, effect: allow}
+          - {server: nexus, tool: hybrid_search, effect: allow}
+          - {server: nexus, tool: get_context, effect: allow}
+          - {server: nexus, tool: get_file_outline, effect: allow}
+          - {server: nexus, tool: get_symbol_source, effect: allow}
+          - {server: nexus, tool: get_symbol_context, effect: allow}
+          - {server: nexus, tool: index_status, effect: allow}
+
 # Host native TUI only. Exact published versions; the CLI resolves packages.
 x-host-v2-tui-plugins:
   enabled: true

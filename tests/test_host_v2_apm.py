@@ -35,6 +35,44 @@ def _package_pin(package_name: str) -> str:
     return matches[0]
 
 
+def _freedom_v3_policy() -> dict:
+    tools = (
+        'semantic_search',
+        'grep_search',
+        'hybrid_search',
+        'get_context',
+        'get_file_outline',
+        'get_symbol_source',
+        'get_symbol_context',
+        'index_status',
+    )
+    agents = ('kira', 'andrew', 'meyrin', 'athrun', 'mu')
+    return {
+        'version': 3,
+        'observe': False,
+        'profiles': {},
+        'agents': {
+            f'freedom/{agent}': {
+                'mcp': [
+                    {'server': 'nexus', 'tool': tool, 'effect': 'allow'}
+                    for tool in tools
+                ],
+            }
+            for agent in agents
+        },
+    }
+
+
+def _freedom_v3_dependencies(*, nexus_pin: str = '@yohi/nexus@3.0.0') -> dict:
+    return {
+        'mcp': [{
+            'name': 'nexus',
+            'command': 'npx',
+            'args': ['-y', nexus_pin, 'http-bridge'],
+        }],
+    }
+
+
 MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
@@ -290,6 +328,153 @@ class APMHostV2Tests(unittest.TestCase):
             _package_pin('superpowers'),
             _package_pin('@yohi/justice'),
         ])
+
+    def test_freedom_v3_policy_projects_only_for_personal_profile(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        freedom = _package_pin('@yohi/freedom')
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-freedom-permission-v3': {
+                'enabled': True,
+                'policy': _freedom_v3_policy(),
+            },
+            'dependencies': _freedom_v3_dependencies(),
+            'plugin': [freedom],
+        }
+
+        personal = project_plugins(manifest, runtime_profile='personal')
+        work = project_plugins(manifest, runtime_profile='work')
+
+        self.assertEqual(personal, [{
+            'package': freedom,
+            'options': {'policy': _freedom_v3_policy()},
+        }])
+        self.assertEqual(work, [freedom])
+
+    def test_freedom_v3_disabled_preserves_legacy_plugin_string(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        freedom = _package_pin('@yohi/freedom')
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-freedom-permission-v3': {
+                'enabled': False,
+                'policy': _freedom_v3_policy(),
+            },
+            'dependencies': _freedom_v3_dependencies(),
+            'plugin': [freedom],
+        }
+
+        self.assertEqual(
+            project_plugins(manifest, runtime_profile='personal'), [freedom])
+
+    def test_freedom_v3_policy_rejects_unapproved_shapes(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        invalid_policies = []
+
+        policy = _freedom_v3_policy()
+        policy['version'] = True
+        invalid_policies.append(policy)
+
+        policy = _freedom_v3_policy()
+        policy['rules'] = [{'action': '*', 'resource': '*', 'effect': 'allow'}]
+        invalid_policies.append(policy)
+
+        policy = _freedom_v3_policy()
+        policy['agents']['freedom/cagalli'] = {'mcp': []}
+        invalid_policies.append(policy)
+
+        for field, value in (
+            ('server', 'other-server'),
+            ('tool', 'reindex'),
+            ('effect', 'ask'),
+        ):
+            policy = _freedom_v3_policy()
+            policy['agents']['freedom/kira']['mcp'][0][field] = value
+            invalid_policies.append(policy)
+
+        for tool in (
+            'get_definition',
+            'get_references',
+            'get_implementations',
+            'unknown_nexus_tool',
+        ):
+            policy = _freedom_v3_policy()
+            policy['agents']['freedom/kira']['mcp'][0]['tool'] = tool
+            invalid_policies.append(policy)
+
+        for policy in invalid_policies:
+            manifest = {
+                'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+                'x-freedom-permission-v3': {'enabled': True, 'policy': policy},
+                'dependencies': _freedom_v3_dependencies(),
+                'plugin': [_package_pin('@yohi/freedom')],
+            }
+            with self.subTest(policy=policy), self.assertRaisesRegex(
+                    RuntimeError, 'x-freedom-permission-v3'):
+                project_plugins(manifest, runtime_profile='personal')
+
+    def test_freedom_v3_rejects_null_policy_even_when_disabled(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-freedom-permission-v3': {'enabled': False, 'policy': None},
+            'dependencies': _freedom_v3_dependencies(),
+            'plugin': [_package_pin('@yohi/freedom')],
+        }
+        with self.assertRaisesRegex(RuntimeError, 'x-freedom-permission-v3.policy'):
+            project_plugins(manifest, runtime_profile='personal')
+
+    def test_freedom_v3_rejects_nexus_pin_mismatch(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-freedom-permission-v3': {
+                'enabled': True,
+                'policy': _freedom_v3_policy(),
+            },
+            'dependencies': _freedom_v3_dependencies(
+                nexus_pin='@yohi/nexus@2.6.0'),
+            'plugin': [_package_pin('@yohi/freedom')],
+        }
+        with self.assertRaisesRegex(RuntimeError, 'Nexus 3.0.0'):
+            project_plugins(manifest, runtime_profile='personal')
+
+    def test_freedom_v3_rejects_colliding_nexus_server_declarations(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        dependencies = _freedom_v3_dependencies()
+        dependencies['mcp'].append({
+            'name': 'nexus',
+            'command': 'npx',
+            'args': ['-y', '@yohi/nexus@3.0.0', 'http-bridge'],
+        })
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-freedom-permission-v3': {
+                'enabled': True,
+                'policy': _freedom_v3_policy(),
+            },
+            'dependencies': dependencies,
+            'plugin': [_package_pin('@yohi/freedom')],
+        }
+        with self.assertRaisesRegex(RuntimeError, 'namespace is missing or colliding'):
+            project_plugins(manifest, runtime_profile='personal')
+
+    def test_freedom_v3_host_plugin_validation_is_specific(self):
+        validate = runpy.run_path(str(SCRIPT))['valid_host_plugin_list']
+        freedom = _package_pin('@yohi/freedom')
+        valid = {
+            'package': freedom,
+            'options': {'policy': _freedom_v3_policy()},
+        }
+        self.assertTrue(validate([valid]))
+        self.assertFalse(validate([{
+            'package': freedom,
+            'options': {'policy': _freedom_v3_policy(), 'extra': True},
+        }]))
+        self.assertFalse(validate([{
+            'package': '@yohi/freedom-evil@0.7.0',
+            'options': {'policy': _freedom_v3_policy()},
+        }]))
 
     def test_justice_preset_projection_is_host_only_and_opt_in(self):
         project = runpy.run_path(str(SCRIPT))['project_host_plugins']
