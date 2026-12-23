@@ -36,6 +36,7 @@ def _package_pin(package_name: str) -> str:
 
 
 def _freedom_v3_policy() -> dict:
+    """Build the complete approved v3 policy: Nexus allow rules per agent."""
     tools = (
         'semantic_search',
         'grep_search',
@@ -64,6 +65,7 @@ def _freedom_v3_policy() -> dict:
 
 
 def _freedom_v3_dependencies(*, nexus_pin: str = '@yohi/nexus@3.0.0') -> dict:
+    """Build APM dependencies with the direct-tool Nexus declaration."""
     return {
         'mcp': [{
             'name': 'nexus',

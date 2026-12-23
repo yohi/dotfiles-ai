@@ -194,6 +194,13 @@ def _valid_freedom_policy(value: object) -> bool:
 
 
 def _validate_freedom_nexus_binding(source: dict) -> None:
+    """Require the Nexus declaration that the v3 allow rules depend on.
+
+    ``dependencies.mcp`` must be a list holding one server named exactly
+    ``nexus``, with no other name that normalizes to that namespace. Its
+    command and args must match the pinned contract, and ``codemode`` must be
+    ``False``. Any violation raises ``RuntimeError`` through ``stop``.
+    """
     dependencies = source.get("dependencies")
     servers = dependencies.get("mcp") if isinstance(dependencies, dict) else None
     if not isinstance(servers, list):
