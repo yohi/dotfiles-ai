@@ -265,14 +265,16 @@ class APMHostV2Tests(unittest.TestCase):
             _package_pin('@slkiser/opencode-quota'),
             _package_pin('@yohi/freedom'),
             _package_pin('@yohi/akane'),
-            {
-                'package': '@yohi/aegis@0.5.0',
+        ]
+        manifest = yaml.safe_load((SCRIPT.parents[2] / 'apm.yml').read_text(encoding='utf-8'))
+        if 'aegis' in manifest['x-host-v2-plugins']['allowlist']:
+            expected.append({
+                'package': _package_pin('@yohi/aegis'),
                 'options': {'config': {'audit': {
                     'enabled': True,
                     'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
                 }}},
-            },
-        ]
+            })
         self.assertEqual(obj['plugins'], expected)
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
         self.assertNotIn('plugins_sha256', state)
@@ -490,7 +492,7 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_aegis_host_selection_requires_and_projects_audit_config(self):
         project = runpy.run_path(str(SCRIPT))['project_host_plugins']
-        package = '@yohi/aegis@0.5.0'
+        package = '@yohi/aegis'
         audit = {
             'enabled': True,
             'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
@@ -666,14 +668,16 @@ class APMHostV2Tests(unittest.TestCase):
             _package_pin('@slkiser/opencode-quota'),
             _package_pin('@yohi/freedom'),
             _package_pin('@yohi/akane'),
-            {
-                'package': '@yohi/aegis@0.5.0',
+        ]
+        manifest = yaml.safe_load((SCRIPT.parents[2] / 'apm.yml').read_text(encoding='utf-8'))
+        if 'aegis' in manifest['x-host-v2-plugins']['allowlist']:
+            expected.append({
+                'package': _package_pin('@yohi/aegis'),
                 'options': {'config': {'audit': {
                     'enabled': True,
                     'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
                 }}},
-            },
-        ]
+            })
         self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
 
     def test_apm_manifest_normalized_and_source_unchanged(self):

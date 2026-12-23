@@ -153,6 +153,8 @@ def _valid_host_plugin(entry: object) -> bool:
     if not isinstance(package, str) or not package or not isinstance(options, dict):
         return False
     justice = HOST_V2_PLUGIN_PACKAGE_NAMES["justice"]
+    if package.startswith(f"{justice}-"):
+        return False
     if package == justice or package.startswith(f"{justice}@"):
         return _valid_justice_options(options)
     return True

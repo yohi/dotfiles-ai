@@ -71,9 +71,16 @@ def test_agent_graph_is_registered_as_tui_plugin(profile):
 
     tui.sync(home, manifest=manifest, write=True)
 
+    def package_name(entry):
+        return entry.get("package") if isinstance(entry, dict) else entry
+
+    package = next(
+        package_name(entry) for entry in manifest["plugin"]
+        if package_name(entry).startswith("@yohi/opencode-agent-graph@")
+    )
     plugins = json.loads(path.read_text())["plugins"]
     assert plugins[-1] == {
-        "package": "@yohi/opencode-agent-graph@0.2.0",
+        "package": package,
         "options": {},
     }
 

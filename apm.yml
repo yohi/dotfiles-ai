@@ -59,7 +59,7 @@ x-host-v2-plugins:
     - opencode-quota
     - freedom
     - akane
-    - aegis
+    # - aegis
   # Explicit Host-only opt-in; package pin remains in plugin below.
   justice_presets:
     enabled: true
@@ -72,9 +72,9 @@ x-host-v2-plugins:
       task-reviewer: reviewer
       final-reviewer: final-reviewer
   # Aegis disables audit logging by default; require a writable, private log.
-  aegis_audit:
-    enabled: true
-    path: "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl"
+  # aegis_audit:
+  #   enabled: true
+  #   path: "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl"
 
 # Host native TUI only. Exact published versions; the CLI resolves packages.
 x-host-v2-tui-plugins:
@@ -106,7 +106,7 @@ x-host-v2-tui-plugins:
           showLatestText: false
           showReasoningSummary: false
     opencode-agent-graph:
-      version: "0.2.1"
+      version: "0.3.0"
       options: {}
 
 x-oc2-phase4:
@@ -365,10 +365,10 @@ plugin:
   - "@slkiser/opencode-quota@6.6.0"
   - "@yohi/akane@3.0.1"
   # Explicitly enable Aegis HTTP audit logging (disabled by default).
-  - "@yohi/aegis@0.6.0"
+  # - "@yohi/aegis@0.6.0"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
-  - "@yohi/opencode-agent-graph@0.2.1"
+  - "@yohi/opencode-agent-graph@0.3.0"
   # - "./plugins/herdr-opencode-child-panes/index.js"
   - "@yohi/herdr-opencode-child-panes@2.4.0"
 
