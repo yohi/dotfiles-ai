@@ -35,6 +35,31 @@ def _package_pin(package_name: str) -> str:
     return matches[0]
 
 
+def _expected_projected_plugins() -> list[object]:
+    expected: list[object] = [
+        _package_pin('superpowers'),
+        {'package': _package_pin('@yohi/justice'),
+         'options': {'presets': {'enabled': True, 'disabled': []},
+                     'delegation': {'enabled': True, 'roles': {
+                         'implementer': ['implementer', 'mechanical', 'complex-implementer'],
+                         'task-reviewer': 'reviewer', 'final-reviewer': 'final-reviewer',
+                     }}}},
+        _package_pin('@slkiser/opencode-quota'),
+        _package_pin('@yohi/freedom'),
+        _package_pin('@yohi/akane'),
+    ]
+    manifest = yaml.safe_load((SCRIPT.parents[2] / 'apm.yml').read_text(encoding='utf-8'))
+    if 'aegis' in manifest['x-host-v2-plugins']['allowlist']:
+        expected.append({
+            'package': _package_pin('@yohi/aegis'),
+            'options': {'config': {'audit': {
+                'enabled': True,
+                'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+            }}},
+        })
+    return expected
+
+
 MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
@@ -254,28 +279,7 @@ class APMHostV2Tests(unittest.TestCase):
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         obj = json.loads(self.config.read_text())
-        expected = [
-            _package_pin('superpowers'),
-            {'package': _package_pin('@yohi/justice'),
-             'options': {'presets': {'enabled': True, 'disabled': []},
-                         'delegation': {'enabled': True, 'roles': {
-                             'implementer': ['implementer', 'mechanical', 'complex-implementer'],
-                             'task-reviewer': 'reviewer', 'final-reviewer': 'final-reviewer',
-                         }}}},
-            _package_pin('@slkiser/opencode-quota'),
-            _package_pin('@yohi/freedom'),
-            _package_pin('@yohi/akane'),
-        ]
-        manifest = yaml.safe_load((SCRIPT.parents[2] / 'apm.yml').read_text(encoding='utf-8'))
-        if 'aegis' in manifest['x-host-v2-plugins']['allowlist']:
-            expected.append({
-                'package': _package_pin('@yohi/aegis'),
-                'options': {'config': {'audit': {
-                    'enabled': True,
-                    'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
-                }}},
-            })
-        self.assertEqual(obj['plugins'], expected)
+        self.assertEqual(obj['plugins'], _expected_projected_plugins())
         state = json.loads((self.config.parent / 'apm-host-sync-state.json').read_text())
         self.assertNotIn('plugins_sha256', state)
         self.assertNotIn('mcp_sha256', state)
@@ -657,28 +661,10 @@ class APMHostV2Tests(unittest.TestCase):
         state_file.write_text(json.dumps(state))
         result = self.run_cli('--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
-        expected = [
-            _package_pin('superpowers'),
-            {'package': _package_pin('@yohi/justice'),
-             'options': {'presets': {'enabled': True, 'disabled': []},
-                         'delegation': {'enabled': True, 'roles': {
-                             'implementer': ['implementer', 'mechanical', 'complex-implementer'],
-                             'task-reviewer': 'reviewer', 'final-reviewer': 'final-reviewer',
-                         }}}},
-            _package_pin('@slkiser/opencode-quota'),
-            _package_pin('@yohi/freedom'),
-            _package_pin('@yohi/akane'),
-        ]
-        manifest = yaml.safe_load((SCRIPT.parents[2] / 'apm.yml').read_text(encoding='utf-8'))
-        if 'aegis' in manifest['x-host-v2-plugins']['allowlist']:
-            expected.append({
-                'package': _package_pin('@yohi/aegis'),
-                'options': {'config': {'audit': {
-                    'enabled': True,
-                    'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
-                }}},
-            })
-        self.assertEqual(json.loads(self.config.read_text())['plugins'], expected)
+        self.assertEqual(
+            json.loads(self.config.read_text())['plugins'],
+            _expected_projected_plugins(),
+        )
 
     def test_apm_manifest_normalized_and_source_unchanged(self):
         original = (SCRIPT.parents[2] / 'apm.yml').read_bytes()

@@ -159,10 +159,9 @@ EXPECTED_AGENTS = {
 }
 
 
-def test_eight_freedom_agents_and_request_model_candidates():
+def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
     import runpy
-    import sys
-    sys.path.insert(0, str(ROOT / "_scripts"))
+    monkeypatch.syspath_prepend(str(ROOT / "_scripts"))
     from justice_profile import render_justice
     from profile_resolver import resolve_profile
     contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))

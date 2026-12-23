@@ -165,6 +165,24 @@ def valid_host_plugin_list(value: object) -> bool:
     return isinstance(value, list) and all(_valid_host_plugin(entry) for entry in value)
 
 
+def _validate_plugin_options(selection: dict) -> None:
+    validators = (
+        ("justice_presets", _valid_justice_presets),
+        ("justice_delegation", _valid_justice_delegation),
+        ("aegis_audit", _valid_aegis_audit),
+    )
+    for name, validator in validators:
+        if name in selection and not validator(selection[name]):
+            stop(f"x-host-v2-plugins.{name} is invalid")
+
+
+def _validate_aegis_selection(selection: dict, allowlist: list[str]) -> None:
+    if "aegis" in allowlist and "aegis_audit" not in selection:
+        stop("x-host-v2-plugins.aegis_audit is required when aegis is enabled")
+    if "aegis" not in allowlist and "aegis_audit" in selection:
+        stop("x-host-v2-plugins.aegis_audit requires aegis in the allowlist")
+
+
 def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     if "x-host-v2-plugins" not in source:
         return None
@@ -174,12 +192,7 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     if (not isinstance(selection, dict)
             or not required <= set(selection) <= required | optional):
         stop("x-host-v2-plugins fields are invalid")
-    if "justice_presets" in selection and not _valid_justice_presets(selection["justice_presets"]):
-        stop("x-host-v2-plugins.justice_presets is invalid")
-    if "justice_delegation" in selection and not _valid_justice_delegation(selection["justice_delegation"]):
-        stop("x-host-v2-plugins.justice_delegation is invalid")
-    if "aegis_audit" in selection and not _valid_aegis_audit(selection["aegis_audit"]):
-        stop("x-host-v2-plugins.aegis_audit is invalid")
+    _validate_plugin_options(selection)
     enabled = selection["enabled"]
     allowlist = selection["allowlist"]
     if type(enabled) is not bool:
@@ -191,10 +204,7 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     unsupported = set(allowlist) - HOST_V2_PLUGIN_IDS
     if unsupported:
         stop(f"unsupported Host V2 plugin candidate(s): {sorted(unsupported)}")
-    if "aegis" in allowlist and "aegis_audit" not in selection:
-        stop("x-host-v2-plugins.aegis_audit is required when aegis is enabled")
-    if "aegis" not in allowlist and "aegis_audit" in selection:
-        stop("x-host-v2-plugins.aegis_audit requires aegis in the allowlist")
+    _validate_aegis_selection(selection, allowlist)
     if enabled and not allowlist:
         stop("enabled Host V2 plugin selection must include at least one plugin")
     return enabled, allowlist
