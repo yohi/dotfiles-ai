@@ -342,6 +342,37 @@ The GitHub Packages artifact and actual Host V2 / TUI compatibility have
 not been validated by these configuration tests. Do not add Freedom to
 the isolated OC2 Sandbox or relax plugin/permission gates to load it.
 
+Permission Architecture v3 is configured through the Freedom-only
+`x-freedom-permission-v3` block in `apm.yml`; its `enabled` value is `false`
+by default. With it disabled, or for the Work runtime, the projected Freedom
+entry remains the legacy package string and no `options.policy` is added.
+
+When explicitly enabled for Personal, the single Host V2 writer projects the
+strict v3 policy to Freedom. Kira retains the built-in implementer profile;
+the other seven agents retain their built-in read-only profiles. Only
+`freedom/kira`, `freedom/andrew`, `freedom/meyrin`, `freedom/athrun`, and
+`freedom/mu` receive exact Nexus 3.0.0 MCP rules for `semantic_search`,
+`grep_search`, `hybrid_search`, `get_context`, `get_file_outline`,
+`get_symbol_source`, `get_symbol_context`, and `index_status`. LSP navigation,
+`reindex`, unknown tools, and other MCP namespaces are not allowlisted.
+The policy does not add Native rules, Shell access, Code Mode, WebSearch,
+WebFetch, Session Preparation, or handoff.
+
+The Nexus server in `apm.yml` sets `codemode: false`, and enabling the
+policy requires it. The built-in Freedom profiles deny `execute`, so Code Mode
+MCP tools would be unreachable despite the allow rules. This is a server-wide
+setting: Nexus tools are direct tools for Personal and Work and for every
+agent, whether or not the policy is enabled.
+
+The Nexus 3.0.0 binding is checked only while the policy is enabled. Entries
+already deployed by an earlier Freedom pin or tool list do not block the next
+sync; the rendered entry replaces them.
+
+This configuration projection does not itself prove effective runtime
+permissions. Host/Plugin ordering and simultaneous Justice/Aegis loading
+remain separate runtime checks. Do not enable the policy in the normal
+runtime as part of an isolated test.
+
 Upstream: https://github.com/yohi/freedom/releases/tag/v0.7.0
 
 ## Host V2 Akane and Sibyl

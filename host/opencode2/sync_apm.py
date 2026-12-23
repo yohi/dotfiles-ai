@@ -50,6 +50,27 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
     "aegis": "@yohi/aegis",
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
+FREEDOM_PERMISSION_V3_KEY = "x-freedom-permission-v3"
+FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.7.0"
+FREEDOM_NEXUS_APM_PACKAGE = "@yohi/nexus@3.0.0"
+FREEDOM_DEPLOYED_PIN = re.compile(r"@yohi/freedom@\d+\.\d+\.\d+")
+FREEDOM_NEXUS_AGENT_IDS = frozenset({
+    "freedom/kira",
+    "freedom/andrew",
+    "freedom/meyrin",
+    "freedom/athrun",
+    "freedom/mu",
+})
+FREEDOM_NEXUS_TOOL_IDS = frozenset({
+    "semantic_search",
+    "grep_search",
+    "hybrid_search",
+    "get_context",
+    "get_file_outline",
+    "get_symbol_source",
+    "get_symbol_context",
+    "index_status",
+})
 HostPlugin = str | dict[str, object]
 APM_SOURCE_FILE = "apm.yml"
 APM_LOCK_FILE = "apm.lock.yaml"
@@ -137,6 +158,109 @@ def _valid_justice_options(value: object) -> bool:
             and ("delegation" not in value or _valid_justice_delegation(value["delegation"])))
 
 
+def _valid_freedom_policy(value: object) -> bool:
+    """Accept only the fixed v3 Nexus read/diagnostic policy."""
+    if (not isinstance(value, dict)
+            or set(value) != {"version", "profiles", "agents", "observe"}
+            or type(value["version"]) is not int
+            or value["version"] != 3
+            or not isinstance(value["profiles"], dict)
+            or value["profiles"]
+            or type(value["observe"]) is not bool
+            or value["observe"]):
+        return False
+    agents = value["agents"]
+    if not isinstance(agents, dict) or set(agents) != FREEDOM_NEXUS_AGENT_IDS:
+        return False
+    for agent, override in agents.items():
+        if not isinstance(override, dict) or set(override) != {"mcp"}:
+            return False
+        rules = override["mcp"]
+        if not isinstance(rules, list) or len(rules) != len(FREEDOM_NEXUS_TOOL_IDS):
+            return False
+        tools: list[str] = []
+        for rule in rules:
+            if (not isinstance(rule, dict)
+                    or set(rule) != {"server", "tool", "effect"}
+                    or rule["server"] != "nexus"
+                    or rule["effect"] != "allow"
+                    or not isinstance(rule["tool"], str)
+                    or rule["tool"] not in FREEDOM_NEXUS_TOOL_IDS):
+                return False
+            tools.append(rule["tool"])
+        if set(tools) != FREEDOM_NEXUS_TOOL_IDS or len(set(tools)) != len(tools):
+            return False
+    return True
+
+
+def _validate_freedom_nexus_binding(source: dict) -> None:
+    """Require the Nexus declaration that the v3 allow rules depend on.
+
+    ``dependencies.mcp`` must be a list holding one server named exactly
+    ``nexus``, with no other name that normalizes to that namespace. Its
+    command and args must match the pinned contract, and ``codemode`` must be
+    ``False``. Any violation raises ``RuntimeError`` through ``stop``.
+    """
+    dependencies = source.get("dependencies")
+    servers = dependencies.get("mcp") if isinstance(dependencies, dict) else None
+    if not isinstance(servers, list):
+        stop(f"{FREEDOM_PERMISSION_V3_KEY} requires APM dependencies.mcp")
+    normalized_nexus = [
+        entry for entry in servers
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+        and re.sub(r"[^a-zA-Z0-9_-]", "_", entry["name"]) == "nexus"
+    ]
+    nexus = [entry for entry in servers
+             if isinstance(entry, dict) and entry.get("name") == "nexus"]
+    if len(normalized_nexus) != 1 or len(nexus) != 1:
+        stop(f"{FREEDOM_PERMISSION_V3_KEY} Nexus namespace is missing or colliding")
+    server = nexus[0]
+    if (server.get("command") != "npx"
+            or server.get("args") != ["-y", FREEDOM_NEXUS_APM_PACKAGE, "http-bridge"]):
+        stop(f"{FREEDOM_PERMISSION_V3_KEY} requires the pinned Nexus 3.0.0 APM contract")
+    # The built-in Freedom profiles deny `execute`, so Code Mode MCP tools are
+    # unreachable. Only direct tools make the allow rules effective.
+    if server.get("codemode") is not False:
+        stop(f"{FREEDOM_PERMISSION_V3_KEY} requires codemode: false on the Nexus server")
+
+
+def _freedom_permission_v3(source: dict) -> tuple[bool, dict[str, object] | None]:
+    """Validate the Freedom-only SSOT block and return its policy if enabled."""
+    if FREEDOM_PERMISSION_V3_KEY not in source:
+        return False, None
+    selection = source[FREEDOM_PERMISSION_V3_KEY]
+    if (not isinstance(selection, dict)
+            or not {"enabled"} <= set(selection) <= {"enabled", "policy"}
+            or type(selection["enabled"]) is not bool):
+        stop(f"{FREEDOM_PERMISSION_V3_KEY} fields are invalid")
+    enabled = selection["enabled"]
+    policy = None
+    if "policy" in selection:
+        candidate = selection["policy"]
+        if not _valid_freedom_policy(candidate):
+            stop(f"{FREEDOM_PERMISSION_V3_KEY}.policy is invalid")
+        policy = cast(dict[str, object], candidate)
+    if enabled:
+        if policy is None:
+            stop(f"{FREEDOM_PERMISSION_V3_KEY}.policy is required when enabled")
+        _validate_freedom_nexus_binding(source)
+    return enabled, policy
+
+
+def _valid_deployed_freedom(package: str, options: dict) -> bool:
+    """Accept the shape of a Freedom entry written by this or an earlier SSOT.
+
+    This also validates the live config that the next sync replaces, so it must
+    not depend on the current pin or tool list. The projection from apm.yml is
+    where the policy content is enforced.
+    """
+    policy = options.get("policy")
+    return (FREEDOM_DEPLOYED_PIN.fullmatch(package) is not None
+            and set(options) == {"policy"}
+            and isinstance(policy, dict)
+            and type(policy.get("version")) is int)
+
+
 def _valid_aegis_audit(value: object) -> bool:
     return (isinstance(value, dict) and set(value) == {"enabled", "path"}
             and value["enabled"] is True
@@ -153,10 +277,13 @@ def _valid_host_plugin(entry: object) -> bool:
     if not isinstance(package, str) or not package or not isinstance(options, dict):
         return False
     justice = HOST_V2_PLUGIN_PACKAGE_NAMES["justice"]
-    if package.startswith(f"{justice}-"):
+    freedom = HOST_V2_PLUGIN_PACKAGE_NAMES["freedom"]
+    if package.startswith((f"{justice}-", f"{freedom}-")):
         return False
     if package == justice or package.startswith(f"{justice}@"):
         return _valid_justice_options(options)
+    if package == freedom or package.startswith(f"{freedom}@"):
+        return _valid_deployed_freedom(package, options)
     return True
 
 
@@ -210,7 +337,10 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     return enabled, allowlist
 
 
-def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[HostPlugin]:
+def _project_plugin_declarations(
+    source: dict, allowlist: list[str], *,
+    freedom_policy: dict[str, object] | None = None,
+) -> list[HostPlugin]:
     declarations = source.get("plugin")
     if (not isinstance(declarations, list)
             or any(not isinstance(item, str) or not item for item in declarations)):
@@ -233,6 +363,10 @@ def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[Hos
                     options[key] = deepcopy(selection[source_key])
         elif plugin_id == "aegis":
             options["config"] = {"audit": deepcopy(selection["aegis_audit"])}
+        elif plugin_id == "freedom" and freedom_policy is not None:
+            if matches[0] != FREEDOM_PERMISSION_V3_PACKAGE:
+                stop("Freedom Permission v3 requires the pinned @yohi/freedom@0.7.0 package")
+            options["policy"] = deepcopy(freedom_policy)
         if options:
             projected.append({"package": matches[0], "options": options})
         else:
@@ -240,15 +374,27 @@ def _project_plugin_declarations(source: dict, allowlist: list[str]) -> list[Hos
     return projected
 
 
-def project_host_plugins(source: dict) -> list[HostPlugin]:
+def project_host_plugins(
+    source: dict, *, runtime_profile: str | None = None,
+) -> list[HostPlugin]:
     """Project only explicitly enabled, allowlisted Host V2 plugins."""
+    if runtime_profile not in (None, "personal", "work"):
+        stop("Host V2 runtime profile is invalid")
+    freedom_enabled, freedom_policy = _freedom_permission_v3(source)
     selection = _plugin_selection(source)
     if selection is None:
+        if freedom_enabled:
+            stop(f"{FREEDOM_PERMISSION_V3_KEY} requires Host V2 Freedom selection")
         return []
     enabled, allowlist = selection
     if not enabled:
+        if freedom_enabled:
+            stop(f"{FREEDOM_PERMISSION_V3_KEY} requires enabled Host V2 plugin selection")
         return []
-    return _project_plugin_declarations(source, allowlist)
+    if freedom_enabled and "freedom" not in allowlist:
+        stop(f"{FREEDOM_PERMISSION_V3_KEY} requires Freedom in the Host V2 allowlist")
+    policy = freedom_policy if freedom_enabled and runtime_profile == "personal" else None
+    return _project_plugin_declarations(source, allowlist, freedom_policy=policy)
 
 
 def read_object(path: Path, *, root: Path) -> dict:
@@ -344,10 +490,13 @@ def _validate_apm_manifest_metadata(parsed: dict) -> tuple[list, dict | None]:
     return targets, executables
 
 
-def prepare_apm_manifest(*, complete_locked_sources: bool = False) -> tuple[dict, str, list[HostPlugin]]:
+def prepare_apm_manifest(
+    *, complete_locked_sources: bool = False,
+    runtime_profile: str | None = None,
+) -> tuple[dict, str, list[HostPlugin]]:
     """Project only APM-owned fields out of the anchor-bearing source SSOT."""
     parsed = _load_apm_source()
-    host_plugins = project_host_plugins(parsed)
+    host_plugins = project_host_plugins(parsed, runtime_profile=runtime_profile)
     dependencies = parsed["dependencies"]
     packages, servers = dependencies.get("apm"), dependencies.get("mcp")
     if not isinstance(packages, list) or not isinstance(servers, list):
@@ -741,6 +890,7 @@ def validate_receipt(
 
 def preflight(
     home: Path, *, allow_missing_config: bool = False,
+    runtime_profile: str | None = None,
 ) -> tuple[dict, dict, dict, list[HostPlugin], dict, str, list[HostPlugin]]:
     """Run the Host V2 ownership, adapter, and SSOT checks.
 
@@ -790,7 +940,8 @@ def preflight(
             stop(f"V2 MCP server structure is invalid: {name}")
     for name in ("skills", "commands", AGENTS_FILE):
         destination_ok(private / name, prior, name)
-    manifest, rendered, host_plugins = prepare_apm_manifest()
+    manifest, rendered, host_plugins = prepare_apm_manifest(
+        runtime_profile=runtime_profile)
     return config, mcp, servers, plugins, manifest, rendered, host_plugins
 
 
@@ -840,9 +991,11 @@ def apply(apm: str, home: Path, version: str, runtime_profile: str | None = None
 
     require_writer_profile(home, runtime_profile)
     print(sync_native_tui(home))
-    _, _, _, _, _, rendered, _ = preflight(home, allow_missing_config=True)
+    _, _, _, _, _, rendered, _ = preflight(
+        home, allow_missing_config=True, runtime_profile=runtime_profile)
     if runtime_profile is not None:
-        _, rendered, _ = prepare_apm_manifest(complete_locked_sources=True)
+        _, rendered, _ = prepare_apm_manifest(
+            complete_locked_sources=True, runtime_profile=runtime_profile)
     previously_managed = _runtime_skill_ownership()
     previously_managed.update(_previous_snapshot_skill_names(home))
 

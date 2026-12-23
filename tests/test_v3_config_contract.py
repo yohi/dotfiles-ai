@@ -952,6 +952,36 @@ class TestHostNativeRender:
         assert freedom not in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
+    def test_freedom_permission_v3_is_personal_only_and_default_off(self) -> None:
+        """Verify v3 defaults off and only projects policy options for Personal."""
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        selection = manifest["x-freedom-permission-v3"]
+        freedom = _package_pin(manifest, "@yohi/freedom")
+
+        assert selection["enabled"] is False
+        default_personal = mod.render_profile_host_config(manifest, "personal")
+        default_work = mod.render_profile_host_config(manifest, "work")
+        assert freedom in default_personal["plugins"]
+        assert freedom in default_work["plugins"]
+
+        selection["enabled"] = True
+        personal = mod.render_profile_host_config(manifest, "personal")
+        work = mod.render_profile_host_config(manifest, "work")
+        freedom_options = next(
+            item for item in personal["plugins"]
+            if isinstance(item, dict) and item.get("package") == freedom
+        )
+        assert freedom_options == {
+            "package": freedom,
+            "options": {"policy": selection["policy"]},
+        }
+        assert freedom in work["plugins"]
+        assert not any(
+            isinstance(item, dict) and item.get("package") == freedom
+            for item in work["plugins"]
+        )
+
     def test_akane_host_selection_does_not_change_sandbox_render(self) -> None:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
