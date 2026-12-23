@@ -953,6 +953,7 @@ class TestHostNativeRender:
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
     def test_freedom_permission_v3_is_personal_only_and_default_off(self) -> None:
+        """Verify v3 defaults off and only projects policy options for Personal."""
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
         selection = manifest["x-freedom-permission-v3"]
