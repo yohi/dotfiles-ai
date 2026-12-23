@@ -475,6 +475,46 @@ class APMHostV2Tests(unittest.TestCase):
                     RuntimeError, 'codemode: false'):
                 project_plugins(manifest, runtime_profile='personal')
 
+    def test_freedom_v3_disabled_does_not_bind_the_nexus_declaration(self):
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        freedom = _package_pin('@yohi/freedom')
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-freedom-permission-v3': {
+                'enabled': False,
+                'policy': _freedom_v3_policy(),
+            },
+            'dependencies': _freedom_v3_dependencies(
+                nexus_pin='@yohi/nexus@3.0.1'),
+            'plugin': [freedom],
+        }
+
+        self.assertEqual(
+            project_plugins(manifest, runtime_profile='personal'), [freedom])
+
+    def test_freedom_v3_previously_deployed_entry_survives_upgrades(self):
+        # Preflight validates the live config before replacing it, so an entry
+        # written by an earlier pin or tool list must not block the next sync.
+        validate = runpy.run_path(str(SCRIPT))['valid_host_plugin_list']
+        policy = _freedom_v3_policy()
+        del policy['agents']['freedom/mu']
+
+        self.assertTrue(validate([{
+            'package': '@yohi/freedom@0.6.9',
+            'options': {'policy': policy},
+        }]))
+        for package, options in (
+            ('@yohi/freedom@latest', {'policy': policy}),
+            ('@yohi/freedom', {'policy': policy}),
+            (_package_pin('@yohi/freedom'), {'policy': None}),
+            (_package_pin('@yohi/freedom'), {'policy': {}}),
+            (_package_pin('@yohi/freedom'), {'permissions': {}}),
+        ):
+            with self.subTest(package=package, options=options):
+                self.assertFalse(validate([{
+                    'package': package, 'options': options,
+                }]))
+
     def test_freedom_v3_rejects_colliding_nexus_server_declarations(self):
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
         dependencies = _freedom_v3_dependencies()

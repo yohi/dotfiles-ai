@@ -364,6 +364,10 @@ MCP tools would be unreachable despite the allow rules. This is a server-wide
 setting: Nexus tools are direct tools for Personal and Work and for every
 agent, whether or not the policy is enabled.
 
+The Nexus 3.0.0 binding is checked only while the policy is enabled. Entries
+already deployed by an earlier Freedom pin or tool list do not block the next
+sync; the rendered entry replaces them.
+
 This configuration projection does not itself prove effective runtime
 permissions. Host/Plugin ordering and simultaneous Justice/Aegis loading
 remain separate runtime checks. Do not enable the policy in the normal

@@ -53,6 +53,7 @@ HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 FREEDOM_PERMISSION_V3_KEY = "x-freedom-permission-v3"
 FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.7.0"
 FREEDOM_NEXUS_APM_PACKAGE = "@yohi/nexus@3.0.0"
+FREEDOM_DEPLOYED_PIN = re.compile(r"@yohi/freedom@\d+\.\d+\.\d+")
 FREEDOM_NEXUS_AGENT_IDS = frozenset({
     "freedom/kira",
     "freedom/andrew",
@@ -232,10 +233,25 @@ def _freedom_permission_v3(source: dict) -> tuple[bool, dict[str, object] | None
         if not _valid_freedom_policy(candidate):
             stop(f"{FREEDOM_PERMISSION_V3_KEY}.policy is invalid")
         policy = cast(dict[str, object], candidate)
+    if enabled:
+        if policy is None:
+            stop(f"{FREEDOM_PERMISSION_V3_KEY}.policy is required when enabled")
         _validate_freedom_nexus_binding(source)
-    if enabled and policy is None:
-        stop(f"{FREEDOM_PERMISSION_V3_KEY}.policy is required when enabled")
     return enabled, policy
+
+
+def _valid_deployed_freedom(package: str, options: dict) -> bool:
+    """Accept the shape of a Freedom entry written by this or an earlier SSOT.
+
+    This also validates the live config that the next sync replaces, so it must
+    not depend on the current pin or tool list. The projection from apm.yml is
+    where the policy content is enforced.
+    """
+    policy = options.get("policy")
+    return (FREEDOM_DEPLOYED_PIN.fullmatch(package) is not None
+            and set(options) == {"policy"}
+            and isinstance(policy, dict)
+            and type(policy.get("version")) is int)
 
 
 def _valid_aegis_audit(value: object) -> bool:
@@ -260,9 +276,7 @@ def _valid_host_plugin(entry: object) -> bool:
     if package == justice or package.startswith(f"{justice}@"):
         return _valid_justice_options(options)
     if package == freedom or package.startswith(f"{freedom}@"):
-        return (package == FREEDOM_PERMISSION_V3_PACKAGE
-                and set(options) == {"policy"}
-                and _valid_freedom_policy(options["policy"]))
+        return _valid_deployed_freedom(package, options)
     return True
 
 
