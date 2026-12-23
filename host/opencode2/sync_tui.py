@@ -23,7 +23,8 @@ CONFIG = ".config/opencode-v2/opencode/cli.json"
 HERDR = "herdr-opencode-child-panes"
 COMPACT = "opencode-tui-compact"
 SIBYL = "sibyl"
-NAMES = (HERDR, COMPACT, SIBYL)
+AGENT_GRAPH = "opencode-agent-graph"
+NAMES = (HERDR, COMPACT, SIBYL, AGENT_GRAPH)
 NUMBER = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 

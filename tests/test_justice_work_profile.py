@@ -123,6 +123,7 @@ def test_projected_justice_profiles_and_freedom_bindings():
             "task-reviewer": "freedom/andrew",
             "final-reviewer": "freedom/andrew",
         }
+        assert delegation["roles"]["final-reviewer"] == "final-reviewer"
         for role, agent in expected.items():
             ids = delegation["roles"].get(role, role)
             ids = [ids] if isinstance(ids, str) else ids
@@ -136,6 +137,69 @@ def test_projected_justice_profiles_and_freedom_bindings():
                         ["@yohi/freedom@"], ["@yohi/freedom"], [{"package": None}]):
             with pytest.raises(ProfileError, match="Freedom is required"):
                 render_justice(source, profile, {**host, "plugins": [*other_plugins, *invalid]})
+
+
+EXPECTED_AGENTS = {
+    "controller": "general",
+    "architect": "freedom/athrun",
+    "planner": "freedom/lacus",
+    "plan-reviewer": "freedom/andrew",
+    "implementer": "freedom/kira",
+    "complex-implementer": "freedom/kira",
+    "debugger": "freedom/mu",
+    "reviewer": "freedom/andrew",
+    "spec-reviewer": "freedom/andrew",
+    "explorer": "freedom/meyrin",
+    "librarian": "explore",
+    "mechanical": "freedom/kira",
+    "writer": "general",
+    "requirements": "freedom/cagalli",
+    "final-reviewer": "freedom/andrew",
+    "evidence-research": "freedom/erica",
+}
+
+
+def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
+    import runpy
+    monkeypatch.syspath_prepend(str(ROOT / "_scripts"))
+    from justice_profile import render_justice
+    from profile_resolver import resolve_profile
+    contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
+    manifest = contract["load_manifest"](ROOT / "apm.yml")
+    source = (ROOT / "opencode/justice.source.jsonc").read_bytes()
+    kimi, glm, deepseek = (
+        "cloudflare-ai-gateway-custom/custom-ollama-cloud/" + name
+        for name in ("kimi-k2.7-code", "glm-5.3-flash", "deepseek-v4.1-flash"))
+    sonnet, sol, luna = "claude-agent/sonnet", "openai/gpt-6.2-sol", "openai/gpt-6-luna"
+    first = {
+        "controller": sonnet, "architect": sol, "planner": kimi, "plan-reviewer": sol,
+        "implementer": kimi, "complex-implementer": luna, "debugger": luna,
+        "reviewer": sol, "spec-reviewer": sonnet, "explorer": glm, "librarian": deepseek,
+        "mechanical": glm, "writer": kimi, "requirements": sonnet,
+        "final-reviewer": sol, "evidence-research": deepseek,
+    }
+    for name in ("personal", "work"):
+        host = contract["render_profile_host_config"](manifest, name)
+        result = json.loads(render_justice(source, resolve_profile(manifest, name), host))
+        requests = result["requests"]
+        assert {key: value["agent"] for key, value in requests.items()} == EXPECTED_AGENTS
+        assert len({a for a in EXPECTED_AGENTS.values() if a.startswith("freedom/")}) == 8
+        assert set(result["agents"]) == set(EXPECTED_AGENTS.values())
+        assert len({value["category"] for value in requests.values()}) == len(requests) == 16
+
+        def chain(request_id):
+            spec = result["categories"][requests[request_id]["category"]]
+            return spec["models"] if "models" in spec else [spec["model"]]
+
+        for new, reused in (("requirements", "spec-reviewer"), ("final-reviewer", "architect"),
+                            ("evidence-research", "librarian")):
+            assert chain(new) == chain(reused)
+            assert requests[new]["allowFallback"] is True
+        if name == "personal":
+            assert {request_id: chain(request_id)[0] for request_id in requests} == first
+        else:
+            assert all(model.startswith("amazon-bedrock/")
+                       for request_id in requests for model in chain(request_id))
 
 
 def test_disabled_personal_subscription_routes_absent():

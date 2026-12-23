@@ -37,7 +37,7 @@ def test_check_apply_idempotent_and_disabled(profile):
     actual = json.loads(path.read_text())
     assert actual["theme"] == current["theme"]
     assert actual["plugins"][:2] == current["plugins"]
-    assert len(actual["plugins"]) == 5
+    assert len(actual["plugins"]) == 6
     assert actual["plugins"][2]["package"] == _pin(manifest, tui.HERDR)
     assert actual["plugins"][3]["package"] == _pin(manifest, tui.COMPACT)
     assert actual["plugins"][3]["options"]["adaptiveComposer"] is True
@@ -60,9 +60,29 @@ def test_check_apply_idempotent_and_disabled(profile):
 def test_fresh_host_needs_no_checkout_or_installer(profile):
     home, manifest, path = profile
     assert tui.sync(home, manifest=manifest, write=True).startswith("APPLIED")
-    assert len(json.loads(path.read_text())["plugins"]) == 3
+    assert len(json.loads(path.read_text())["plugins"]) == 4
     assert not (home / "program").exists()
     assert not (home / ".local/share/opencode-v2/tui-plugins").exists()
+
+
+def test_agent_graph_is_registered_as_tui_plugin(profile):
+    home, manifest, path = profile
+    assert "opencode-agent-graph" not in manifest["x-host-v2-plugins"]["allowlist"]
+
+    tui.sync(home, manifest=manifest, write=True)
+
+    def package_name(entry):
+        return entry.get("package") if isinstance(entry, dict) else entry
+
+    package = next(
+        package_name(entry) for entry in manifest["plugin"]
+        if package_name(entry).startswith("@yohi/opencode-agent-graph@")
+    )
+    plugins = json.loads(path.read_text())["plugins"]
+    assert plugins[-1] == {
+        "package": package,
+        "options": {},
+    }
 
 
 def test_migrate_installed_herdr_and_compact_checkout(profile):
@@ -165,7 +185,7 @@ def test_sibyl_exact_pin_upgrade_does_not_duplicate(profile):
     ]}))
     tui.sync(home, manifest=manifest, write=True)
     plugins = json.loads(path.read_text())["plugins"]
-    assert len(plugins) == 3
+    assert len(plugins) == 4
     assert plugins[0] == {
         "package": _pin(manifest, tui.SIBYL),
         "options": manifest[tui.SECTION]["plugins"][tui.SIBYL]["options"],

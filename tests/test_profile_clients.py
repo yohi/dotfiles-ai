@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ROOT / "_scripts"))
 import profile_clients  # noqa: E402
 from profile_clients import plan_client, publish_client, replay_failure_reason  # noqa: E402
 from profile_resolver import ProfileError, project_mcp, resolve_profile  # noqa: E402
+from profile_stage import lock_inventory  # noqa: E402
 import yaml  # noqa: E402
 
 
@@ -89,12 +91,19 @@ def test_native_registry_key_preserved_through_client_switch(tmp_path, target):
     manifest = yaml.safe_load((ROOT / "apm.yml").read_text())
     personal = resolve_profile(manifest, "personal")
     work = resolve_profile(manifest, "work")
+    work_with_registry = replace(
+        work, mcp=work.mcp | {"com.atlassian/atlassian-mcp-server"},
+    )
     full = {"atlassian-mcp-server": {"url": "https://example.invalid/mcp"},
             "codegraph": {"command": "fixture"}}
     expected = frozenset({"com.atlassian/atlassian-mcp-server", "codegraph"})
     path = tmp_path / ("config.toml" if target == "codex" else "native.json")
     receipt = tmp_path / "receipt.json"
-    for profile, active in ((personal, {"codegraph"}), (work, set(full)), (personal, {"codegraph"})):
+    for profile, active in (
+        (personal, {"codegraph"}),
+        (work_with_registry, set(full)),
+        (personal, {"codegraph"}),
+    ):
         selected = project_mcp(full, profile, expected, native_disabled=False, target=target)
         publish_client(plan_client(target, path, None, receipt, full, selected))
         if target == "codex":
@@ -202,7 +211,19 @@ def test_all_client_replay_reports_independent_results(tmp_path, monkeypatch):
 
     monkeypatch.setattr(profile_clients, "_replay_target", replay)
     monkeypatch.setattr(profile_clients, "_shared_codex_candidate", codex)
-    with pytest.raises(ProfileError, match="passed: codex=8, antigravity=6") as err:
+    manifest = yaml.safe_load((ROOT / "apm.yml").read_text())
+    work = resolve_profile(manifest, "work")
+    inventories = lock_inventory(
+        yaml.safe_load((ROOT / "apm.lock.yaml").read_bytes()), manifest,
+    )
+    expected = {
+        "codex": len(work.mcp & inventories["codex"]),
+        "antigravity": len(work.mcp & inventories["antigravity"]),
+    }
+    with pytest.raises(
+        ProfileError,
+        match=f"passed: codex={expected['codex']}, antigravity={expected['antigravity']}",
+    ) as err:
         profile_clients.replay_client_candidates(source, "work", "fixture-apm")
     assert calls == ["codex", "claude", "antigravity"]
     assert "claude: UNRECORDED_TARGET_OWNERSHIP" in str(err.value)

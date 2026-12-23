@@ -184,8 +184,8 @@ def test_explicit_profile_requires_receipt(tmp_path, monkeypatch):
         require_writer_profile(tmp_path, "work")
 
 
-@pytest.mark.parametrize("name,active", [("personal", 6), ("work", 8)])
-def test_host_writer_projection_preserves_stage(tmp_path, name, active):
+@pytest.mark.parametrize("name", ["personal", "work"])
+def test_host_writer_projection_preserves_stage(tmp_path, name):
     contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
     manifest = contract["load_manifest"](ROOT / "apm.yml")
     lock_bytes = (ROOT / "apm.lock.yaml").read_bytes()
@@ -197,8 +197,9 @@ def test_host_writer_projection_preserves_stage(tmp_path, name, active):
         ROOT / "apm.yml", tmp_path, manifest, name, rows,
         contract["render_profile_host_config"],
     )
-    assert len([r for r in projected.values() if not r.get("disabled", False)]) == active
-    assert set(projected) == inventory & resolve_profile(manifest, name).mcp
+    selected = inventory & resolve_profile(manifest, name).mcp
+    assert len([r for r in projected.values() if not r.get("disabled", False)]) == len(selected)
+    assert set(projected) == selected
     assert json.dumps(rows, sort_keys=True) == original
     contract["validate_config"]({**rendered, "mcp": {"servers": projected}})
     assert (tmp_path / "apm.lock.yaml").read_bytes() == lock_bytes
@@ -231,7 +232,7 @@ def test_canonical_writer_switches_profile_without_changing_raw_stage(tmp_path, 
     monkeypatch.setattr("profile_deploy.read_profile_value", lambda root: None)
     monkeypatch.setattr("profile_deploy.require_profile_quiescence", lambda root: None)
     apm = contract["_load_sync_apm"]()
-    for index, (name, count) in enumerate((("personal", 6), ("work", 8), ("personal", 6))):
+    for index, name in enumerate(("personal", "work", "personal")):
         monkeypatch.setenv("DOTFILES_AI_PROFILE", name)
         write_receipt(home, {"profile": name, "status": "pending"})
         contract["_host_apply"](argparse.Namespace(
@@ -243,7 +244,7 @@ def test_canonical_writer_switches_profile_without_changing_raw_stage(tmp_path, 
         live = current["mcp"]["servers"]
         expected = inventory & resolve_profile(manifest, name).mcp
         assert set(live) == expected
-        assert len(live) == count
+        assert len(live) == len(expected)
         assert all(not row.get("disabled", False) for row in live.values())
         state_path = path.parent / apm.APM_STATE_FILE
         state = json.loads(state_path.read_text())
