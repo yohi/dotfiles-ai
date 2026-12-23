@@ -197,13 +197,10 @@ def _validate_freedom_nexus_binding(source: dict) -> None:
     servers = dependencies.get("mcp") if isinstance(dependencies, dict) else None
     if not isinstance(servers, list):
         stop(f"{FREEDOM_PERMISSION_V3_KEY} requires APM dependencies.mcp")
-    names = [
-        entry.get("name") for entry in servers
-        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
-    ]
     normalized_nexus = [
-        name for name in names
-        if re.sub(r"[^a-zA-Z0-9_-]", "_", name) == "nexus"
+        entry for entry in servers
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+        and re.sub(r"[^a-zA-Z0-9_-]", "_", entry["name"]) == "nexus"
     ]
     nexus = [entry for entry in servers
              if isinstance(entry, dict) and entry.get("name") == "nexus"]
