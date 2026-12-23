@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 import sys
@@ -59,7 +60,7 @@ def test_profile_matrix(manifest):
     work = resolve_profile(manifest, "work")
     assert personal.mcp == common | {"cf-mcp-portal-personal"}
     assert work.mcp == common | {
-        "cf-mcp-portal-work", "com.atlassian/atlassian-mcp-server", "aws-mcp",
+        "cf-mcp-portal-work", "aws-mcp",
     }
     assert personal.providers == {
         "openai", "claude-agent", "ollama-cloud", "opencode-go", "opencode",
@@ -138,9 +139,10 @@ def test_host_projection(manifest):
 def test_registry_native_alias_projection(manifest, name, native_disabled):
     personal = resolve_profile(manifest, "personal")
     work = resolve_profile(manifest, "work")
-    profile = resolve_profile(manifest, name)
-    inventory = personal.mcp | work.mcp
+    resolved = resolve_profile(manifest, name)
     logical = "com.atlassian/atlassian-mcp-server"
+    profile = replace(resolved, mcp=resolved.mcp | ({logical} if name == "work" else set()))
+    inventory = personal.mcp | work.mcp | {logical}
     native = "atlassian-mcp-server"
     rows = {key: {"type": "remote", "url": "https://example.invalid/mcp"}
             for key in inventory}

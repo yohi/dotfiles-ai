@@ -9554,7 +9554,6 @@ mcp_servers:
 - cf-mcp-portal-work
 - chronos-graph
 - codegraph
-- com.atlassian/atlassian-mcp-server
 - nexus
 - skillport
 mcp_configs:
@@ -9650,8 +9649,6 @@ mcp_configs:
     registry: false
     command: codegraph
     title: CodeGraph MCP
-  com.atlassian/atlassian-mcp-server:
-    name: com.atlassian/atlassian-mcp-server
   nexus:
     name: nexus
     transport: stdio
@@ -9688,7 +9685,6 @@ mcp_target_servers:
   - cf-mcp-portal-personal
   - cf-mcp-portal-work
   - codegraph
-  - com.atlassian/atlassian-mcp-server
   - skillport
   codex:
   - aws-mcp
@@ -9697,7 +9693,6 @@ mcp_target_servers:
   - cf-mcp-portal-work
   - chronos-graph
   - codegraph
-  - com.atlassian/atlassian-mcp-server
   - nexus
   - skillport
   opencode:
@@ -9707,6 +9702,5 @@ mcp_target_servers:
   - cf-mcp-portal-work
   - chronos-graph
   - codegraph
-  - com.atlassian/atlassian-mcp-server
   - nexus
   - skillport

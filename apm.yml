@@ -59,7 +59,7 @@ x-host-v2-plugins:
     - opencode-quota
     - freedom
     - akane
-    - aegis
+    # - aegis
   # Explicit Host-only opt-in; package pin remains in plugin below.
   justice_presets:
     enabled: true
@@ -70,7 +70,11 @@ x-host-v2-plugins:
     roles:
       implementer: [implementer, mechanical, complex-implementer]
       task-reviewer: reviewer
-      final-reviewer: architect
+      final-reviewer: final-reviewer
+  # Aegis disables audit logging by default; require a writable, private log.
+  # aegis_audit:
+  #   enabled: true
+  #   path: "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl"
 
 # Host native TUI only. Exact published versions; the CLI resolves packages.
 x-host-v2-tui-plugins:
@@ -101,6 +105,9 @@ x-host-v2-tui-plugins:
           showProvider: false
           showLatestText: false
           showReasoningSummary: false
+    opencode-agent-graph:
+      version: "0.3.0"
+      options: {}
 
 x-oc2-phase4:
   enabled: true
@@ -200,7 +207,7 @@ dependencies:
   # MCP Servers
   mcp:
 
-    - "com.atlassian/atlassian-mcp-server"
+    # - "com.atlassian/atlassian-mcp-server"
 
     # Cloudflare Portal mappings. MCP enablement and native passthrough
     # options are owned by APM (enabled, codemode, etc.).
@@ -351,15 +358,17 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.11.0"
+  - "@yohi/justice@6.13.0"
   # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
   - "@yohi/freedom@0.7.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
-  - "@slkiser/opencode-quota@6.3.0"
+  - "@slkiser/opencode-quota@6.6.0"
   - "@yohi/akane@3.0.1"
-  - "@yohi/aegis@0.4.0"
+  # Explicitly enable Aegis HTTP audit logging (disabled by default).
+  # - "@yohi/aegis@0.6.0"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
+  - "@yohi/opencode-agent-graph@0.3.0"
   # - "./plugins/herdr-opencode-child-panes/index.js"
   - "@yohi/herdr-opencode-child-panes@2.4.0"
 
@@ -715,7 +724,7 @@ x-runtime-profiles:
       enabled:
         - cf-mcp-portal
         - cf-mcp-portal-work
-        - com.atlassian/atlassian-mcp-server
+        # - com.atlassian/atlassian-mcp-server
         - aws-mcp
         - codegraph
         - skillport

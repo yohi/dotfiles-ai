@@ -64,7 +64,11 @@ def test_reject_nonliteral_profile(tmp_path, value):
 
 def test_target_inventory(manifest, lock):
     inventory = lock_inventory(lock, manifest)
-    assert len(inventory["opencode"]) == 9
+    expected = frozenset(
+        entry if isinstance(entry, str) else entry["name"]
+        for entry in manifest["dependencies"]["mcp"]
+    )
+    assert inventory["opencode"] == expected
     assert inventory["codex"] == inventory["opencode"]
     assert inventory["antigravity"] == inventory["opencode"] - {"nexus", "chronos-graph"}
     lock["mcp_target_servers"]["opencode"].pop()
@@ -117,8 +121,17 @@ def test_plan_no_deployment(tmp_path, monkeypatch):
     assert report["providers"] == ["amazon-bedrock"]
     assert report["status"] == "PLAN_ONLY"
     assert report["deployed"] is False
-    assert len(report["targets"]["opencode"]["enabled"]) == 8
-    assert len(report["targets"]["antigravity"]["enabled"]) == 6
+    manifest = yaml.safe_load((tmp_path / "apm.yml").read_text())
+    profile = resolve_profile(manifest, "work")
+    inventory = lock_inventory(
+        yaml.safe_load((tmp_path / "apm.lock.yaml").read_bytes()), manifest,
+    )
+    assert len(report["targets"]["opencode"]["enabled"]) == len(
+        profile.mcp & inventory["opencode"]
+    )
+    assert len(report["targets"]["antigravity"]["enabled"]) == len(
+        profile.mcp & inventory["antigravity"]
+    )
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()} == before
     assert os.environ["DOTFILES_AI_PROFILE"] == "work"
 
@@ -128,7 +141,8 @@ def test_isolated_frozen_host_replay(tmp_path, monkeypatch, manifest, lock, regi
     # Exercise the real stage builder with a fixture APM executable; no network.
     inventory = lock_inventory(lock, manifest)["opencode"]
     rows = {key: {"type": "local", "command": ["fixture"]} for key in inventory}
-    if registry_native:
+    logical = "com.atlassian/atlassian-mcp-server"
+    if registry_native and logical in rows:
         rows["atlassian-mcp-server"] = rows.pop("com.atlassian/atlassian-mcp-server")
     data = json.dumps({"mcp": {"servers": rows}})
     fake = tmp_path / "apm"
@@ -155,7 +169,7 @@ def test_isolated_frozen_host_replay(tmp_path, monkeypatch, manifest, lock, regi
     monkeypatch.setattr("profile_stage.read_profile_value", lambda root: None)
     report = replay_host()
     assert report["status"] == "FROZEN_HOST_CANDIDATE_CHECKED"
-    assert report["candidate_active_count"] == 8
+    assert report["candidate_active_count"] == len(resolve_profile(manifest, "work").mcp)
     assert report["deployed"] is False
     assert (ROOT / "apm.lock.yaml").read_bytes() == before
 
@@ -194,7 +208,12 @@ def test_all_client_smoke_uses_shared_project_and_skips_compile(tmp_path, monkey
     monkeypatch.setattr(profile_clients, "_replay_target", replay)
     report = replay_host(all_clients=True)
     assert report["status"] == "FROZEN_ALL_CLIENT_CANDIDATES_CHECKED"
-    assert report["client_mcp_counts"] == {"codex": 8, "claude": 8, "antigravity": 6}
+    work = resolve_profile(manifest, "work")
+    assert report["client_mcp_counts"] == {
+        "codex": len(work.mcp & inventories["codex"]),
+        "claude": len(work.mcp & inventories["opencode"]),
+        "antigravity": len(work.mcp & inventories["antigravity"]),
+    }
     assert report["deployed"] is False
 
 

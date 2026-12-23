@@ -143,14 +143,17 @@
         "review",
         "spec-review",
         "mechanical",
-        "writing"
+        "writing",
+        "requirements",
+        "final-review"
       ]
     },
     "explore": {
       "model": "@exploration",
       "categories": [
         "exploration",
-        "research"
+        "research",
+        "evidence-research"
       ]
     }
   },
@@ -206,6 +209,18 @@
     "writing": {
       "model": "@writing",
       "agent": "general"
+    },
+    "requirements": {
+      "model": "@spec-review",
+      "agent": "general"
+    },
+    "final-review": {
+      "model": "@architecture",
+      "agent": "general"
+    },
+    "evidence-research": {
+      "model": "@library-research",
+      "agent": "explore"
     }
   },
   "requests": {
@@ -272,6 +287,21 @@
     "writer": {
       "agent": "general",
       "category": "writing",
+      "allowFallback": true
+    },
+    "requirements": {
+      "agent": "general",
+      "category": "requirements",
+      "allowFallback": true
+    },
+    "final-reviewer": {
+      "agent": "general",
+      "category": "final-review",
+      "allowFallback": true
+    },
+    "evidence-research": {
+      "agent": "explore",
+      "category": "evidence-research",
       "allowFallback": true
     }
   },
@@ -743,7 +773,9 @@
           "review",
           "spec-review",
           "mechanical",
-          "writing"
+          "writing",
+          "requirements",
+          "final-review"
         ]
       },
       "explore": {
@@ -767,7 +799,8 @@
         ],
         "categories": [
           "exploration",
-          "research"
+          "research",
+          "evidence-research"
         ]
       }
     }

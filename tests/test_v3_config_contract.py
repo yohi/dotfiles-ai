@@ -900,19 +900,47 @@ class TestHostNativeRender:
         plugins = mod.render_opencode_config(manifest, "host")["plugins"]
         assert plugins == _host_plugins(mod, sync_apm_mod)
         # Host selection stays independent of Sandbox and native TUI-only pins.
-        assert plugins == [
+        expected = [
             _package_pin(manifest, "superpowers"),
             {"package": _package_pin(manifest, "@yohi/justice"),
              "options": {"presets": {"enabled": True, "disabled": []},
                          "delegation": {"enabled": True, "roles": {
                              "implementer": ["implementer", "mechanical", "complex-implementer"],
-                             "task-reviewer": "reviewer", "final-reviewer": "architect",
+                             "task-reviewer": "reviewer", "final-reviewer": "final-reviewer",
                          }}}},
             _package_pin(manifest, "@slkiser/opencode-quota"),
             _package_pin(manifest, "@yohi/freedom"),
             _package_pin(manifest, "@yohi/akane"),
-            _package_pin(manifest, "@yohi/aegis"),
         ]
+        if "aegis" in manifest["x-host-v2-plugins"]["allowlist"]:
+            expected.append({
+                "package": _package_pin(manifest, "@yohi/aegis"),
+                "options": {"config": {"audit": {
+                    "enabled": True,
+                    "path": "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl",
+                }}},
+            })
+        assert plugins == expected
+
+    def test_aegis_host_selection_uses_manifest_pin(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+
+        plugins = mod.render_opencode_config(manifest, "host")["plugins"]
+        aegis = [
+            plugin for plugin in plugins
+            if isinstance(plugin, dict) and plugin["package"].startswith("@yohi/aegis@")
+        ]
+        if "aegis" in manifest["x-host-v2-plugins"]["allowlist"]:
+            assert aegis == [{
+                "package": _package_pin(manifest, "@yohi/aegis"),
+                "options": {"config": {"audit": {
+                    "enabled": True,
+                    "path": "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl",
+                }}},
+            }]
+        else:
+            assert aegis == []
 
     def test_freedom_host_selection_does_not_change_sandbox_render(self) -> None:
         mod = _module()

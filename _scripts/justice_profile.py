@@ -11,27 +11,36 @@ ACTIVE = "justice.jsonc"
 MAX_JUSTICE = 256 * 1024
 
 # Request IDs are shared across environments; Freedom only supplies execution roles.
+ANDREW_AGENT = "freedom/andrew"
 ROLE_AGENTS = {
     "controller": "general",
-    "architect": "freedom/andrew",
-    "planner": "general",
-    "plan-reviewer": "freedom/andrew",
+    "architect": "freedom/athrun",
+    "planner": "freedom/lacus",
+    "plan-reviewer": ANDREW_AGENT,
     "implementer": "freedom/kira",
     "complex-implementer": "freedom/kira",
-    "debugger": "freedom/kira",
-    "reviewer": "freedom/andrew",
-    "spec-reviewer": "freedom/andrew",
+    "debugger": "freedom/mu",
+    "reviewer": ANDREW_AGENT,
+    "spec-reviewer": ANDREW_AGENT,
     "explorer": "freedom/meyrin",
     "librarian": "explore",
     "mechanical": "freedom/kira",
     "writer": "general",
+    "requirements": "freedom/cagalli",
+    "final-reviewer": ANDREW_AGENT,
+    "evidence-research": "freedom/erica",
 }
 AGENT_DEFAULTS = {
     "general": "controller",
     "freedom/kira": "implementer",
-    "freedom/andrew": "reviewer",
+    ANDREW_AGENT: "reviewer",
     "freedom/meyrin": "explorer",
     "explore": "librarian",
+    "freedom/athrun": "architect",
+    "freedom/lacus": "planner",
+    "freedom/mu": "debugger",
+    "freedom/cagalli": "requirements",
+    "freedom/erica": "evidence-research",
 }
 
 
