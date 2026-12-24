@@ -192,11 +192,11 @@ class APMHostV2Tests(unittest.TestCase):
         before = self.config.read_bytes()
         result = self.run_cli(
             '--apply',
-            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 0.40.0-rc.1'},
+            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 1.0.1-rc.1'},
         )
 
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('0.40.0-rc.1', result.stderr)
+        self.assertIn('1.0.1-rc.1', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse(
             (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
@@ -220,7 +220,7 @@ class APMHostV2Tests(unittest.TestCase):
             lambda command, **kwargs: subprocess.CompletedProcess(command, 0, '', ''),
         ), mock.patch.dict(os.environ, {'DOTFILES_V3_LOCK_FD': str(descriptor)}), \
                 mock.patch.dict(contract['_run_managed_writer'].__globals__, {'run_bounded': bounded}):
-            contract['_run_managed_writer'](stage, self.home, '0.40.0', 'personal')
+            contract['_run_managed_writer'](stage, self.home, '1.0.1', 'personal')
 
         self.assertEqual(len(calls), 1)
         command, kwargs = calls[0]
@@ -242,7 +242,7 @@ class APMHostV2Tests(unittest.TestCase):
         with mock.patch.dict(contract['_run_managed_writer'].__globals__,
                              {'run_bounded': bounded}):
             with self.assertRaises(RuntimeError) as captured:
-                contract['_run_managed_writer'](stage, self.home, '0.40.0', 'personal')
+                contract['_run_managed_writer'](stage, self.home, '1.0.1', 'personal')
 
         message = str(captured.exception)
         self.assertIn('exit=1', message)
