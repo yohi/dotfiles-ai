@@ -140,7 +140,6 @@ x-host-v2-tui-plugins:
   enabled: true
   plugins:
     herdr-opencode-child-panes:
-      version: "2.4.1"
       options:
         childPanes:
           enabled: true
@@ -155,7 +154,6 @@ x-host-v2-tui-plugins:
         adaptiveComposer: true
         statusColors: true
     sibyl:
-      version: "3.0.2"
       options:
         observer:
           enabled: true
@@ -165,7 +163,6 @@ x-host-v2-tui-plugins:
           showLatestText: false
           showReasoningSummary: false
     opencode-agent-graph:
-      version: "0.3.0"
       options: {}
 
 x-oc2-phase4:

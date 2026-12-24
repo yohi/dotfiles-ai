@@ -22,8 +22,14 @@ def profile(tmp_path):
 
 
 def _pin(manifest, name):
-    version = manifest[tui.SECTION]["plugins"][name]["version"]
-    return f"@yohi/{name}@{version}"
+    if name == tui.SIBYL:
+        artifact = manifest["x-oc2-phase4"]["artifacts"]["sibyl"]
+        return f"{artifact['package']}@{artifact['version']}"
+    if name == tui.COMPACT:
+        version = manifest[tui.SECTION]["plugins"][name]["version"]
+        return f"@yohi/{name}@{version}"
+    prefix = f"@yohi/{name}@"
+    return next(package for package in manifest["plugin"] if package.startswith(prefix))
 
 
 def test_check_apply_idempotent_and_disabled(profile):
@@ -71,9 +77,7 @@ def test_agent_graph_is_registered_as_tui_plugin(profile):
 
     tui.sync(home, manifest=manifest, write=True)
 
-    package = "@yohi/opencode-agent-graph@" + manifest[
-        "x-host-v2-tui-plugins"
-    ]["plugins"]["opencode-agent-graph"]["version"]
+    package = _pin(manifest, tui.AGENT_GRAPH)
     plugins = json.loads(path.read_text())["plugins"]
     assert plugins[-1] == {
         "package": package,
@@ -124,7 +128,11 @@ def test_version_upgrade_retains_options(profile):
     current["plugins"][0]["options"]["debug"] = True
     path.write_text(json.dumps(current))
     # Synthetic version exercises prerelease pin reconciliation independently of releases.
-    manifest[tui.SECTION]["plugins"][tui.HERDR]["version"] = "99.0.0-alpha.1"
+    manifest["plugin"] = [
+        f"@yohi/{tui.HERDR}@99.0.0-alpha.1"
+        if entry.startswith(f"@yohi/{tui.HERDR}@") else entry
+        for entry in manifest["plugin"]
+    ]
     tui.sync(home, manifest=manifest, write=True)
     assert json.loads(path.read_text())["plugins"][0] == {
         "package": _pin(manifest, tui.HERDR),
@@ -132,13 +140,54 @@ def test_version_upgrade_retains_options(profile):
     }
 
 
+def test_host_tui_versions_come_from_canonical_package_declarations(profile):
+    home, manifest, path = profile
+    manifest["plugin"] = [
+        "@yohi/opencode-agent-graph@99.0.0-alpha.1"
+        if entry.startswith("@yohi/opencode-agent-graph@") else entry
+        for entry in manifest["plugin"]
+    ]
+    manifest["x-oc2-phase4"]["artifacts"]["sibyl"]["version"] = "99.0.1"
+
+    tui.sync(home, manifest=manifest, write=True)
+
+    packages = [entry["package"] for entry in json.loads(path.read_text())["plugins"]]
+    assert "@yohi/opencode-agent-graph@99.0.0-alpha.1" in packages
+    assert "@yohi/sibyl@99.0.1" in packages
+
+
+@pytest.mark.parametrize("change", ["missing", "ambiguous"])
+def test_missing_or_ambiguous_plugin_version_is_refused(profile, change):
+    home, manifest, path = profile
+    manifest["plugin"] = [
+        entry for entry in manifest["plugin"]
+        if not entry.startswith(f"@yohi/{tui.HERDR}@")
+    ]
+    if change == "ambiguous":
+        manifest["plugin"].extend([
+            f"@yohi/{tui.HERDR}@2.4.0",
+            f"@yohi/{tui.HERDR}@2.4.1",
+        ])
+    path.write_text('{"plugins":["other"]}')
+    before = path.read_bytes()
+
+    with pytest.raises(RuntimeError, match="canonical.*version"):
+        tui.sync(home, manifest=manifest, write=True)
+
+    assert path.read_bytes() == before
+
+
 @pytest.mark.parametrize("version", ["latest", "^1.0.0", "1.x", "1.0.0 || 2.0.0", "file:/tmp/plugin", 1])
 def test_non_exact_manifest_pin_refused(profile, version):
     home, manifest, path = profile
-    manifest[tui.SECTION]["plugins"][tui.HERDR]["version"] = version
+    prefix = f"@yohi/{tui.HERDR}@"
+    manifest["plugin"] = [
+        f"{prefix}{version}" if entry.startswith(prefix) else entry
+        for entry in manifest["plugin"]
+    ]
     path.write_text('{"plugins":["other"]}')
     before = path.read_bytes()
-    with pytest.raises(RuntimeError, match="invalid Host TUI declaration"):
+    with pytest.raises(RuntimeError, match="invalid canonical plugin version"):
         tui.sync(home, manifest=manifest, write=True)
     assert path.read_bytes() == before
 
