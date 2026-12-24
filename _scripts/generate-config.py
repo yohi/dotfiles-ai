@@ -5,7 +5,7 @@ This module is the strict reader for the alias-free SSOT that the V3
 simplification (design §4.2/§4.3) introduces:
 
 - ``load_manifest(path)`` loads a regular file of at most 2 MiB with strict
-  YAML rules matching pinned APM 0.39.1 (req-mf-020(b), req-ext-001): YAML
+  YAML rules matching pinned APM 1.0.1 (req-mf-020(b), req-ext-001): YAML
   anchors/aliases are rejected, duplicate top-level keys are rejected, and
   unknown top-level keys are rejected (APM itself only warns; we fail closed).
 - ``read_versions(manifest)`` validates and returns the pinned tool versions
@@ -37,7 +37,7 @@ Exit codes (design §4.3): 0 success, 1 contract/IO violation, 2 usage error.
 Diagnostics never echo secret values, tokens, or raw configuration.
 
 References for the pinned APM behaviour are recorded in the v3 simplification
-design document (§4.2) against microsoft/apm v0.39.1.
+design document (§4.2) and verified against microsoft/apm v1.0.1.
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ EXIT_OK = 0
 EXIT_CONTRACT = 1
 EXIT_USAGE = 2
 
-# Top-level keys of the pinned APM 0.39.1 manifest schema
+# Top-level keys of the pinned APM 1.0.1 manifest schema
 # (src/apm_cli/models/apm_package.py::_KNOWN_TOP_LEVEL_KEYS, OpenAPM v0.1 §3).
 APM_STANDARD_KEYS = frozenset({
     "$schema", "name", "version", "description", "author", "license",
@@ -78,7 +78,7 @@ APM_STANDARD_KEYS = frozenset({
     "manifestVersion", "schemaVersion",
 })
 
-# Vendor extension predicate of pinned APM 0.39.1
+# Vendor extension predicate of pinned APM 1.0.1
 # (src/apm_cli/models/extension_keys.py, req-ext-001).
 _EXTENSION_KEY_RE = re.compile(r"^x-[a-z][a-z0-9-]*$")
 
@@ -135,7 +135,7 @@ def _reject_anchors(path: Path, text: str) -> None:
     """Refuse YAML anchors/aliases anywhere in the document (req-mf-020(b)).
 
     PyYAML expands aliases silently during safe_load, so the token stream is
-    scanned without building the document, matching pinned APM 0.39.1
+    scanned without building the document, matching pinned APM 1.0.1
     (models/manifest_io.py::reject_manifest_anchors).
     """
     import yaml  # lazy: the bootstrap path must never import PyYAML
@@ -155,7 +155,7 @@ def _reject_anchors(path: Path, text: str) -> None:
 def _reject_duplicate_top_keys(path: Path, text: str) -> None:
     """Refuse duplicate mapping keys at every manifest depth.
 
-    Mirrors pinned APM 0.39.1 (models/manifest_io.py
+    Mirrors pinned APM 1.0.1 (models/manifest_io.py
     ::reject_duplicate_manifest_keys); PyYAML alone keeps the last value.
     """
     import yaml  # lazy: see _reject_anchors
@@ -258,7 +258,7 @@ def read_versions(manifest: dict[str, Any]) -> dict[str, str]:
 
 # Accepted bootstrap form is a fixed scalar block:
 #   x-versions:
-#     apm: "0.39.1"
+#     apm: "1.0.1"
 #     opencode: "2.4.2"
 #     uv: "0.11.19"
 # Nothing else inside the block: no flow style, no anchors/aliases, no

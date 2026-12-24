@@ -86,7 +86,7 @@ Make command linker and cleaner no longer write/remove it.
 
 ## Microsoft APM (Host V2 only, opt-in)
 
-Microsoft APM **v0.40.0 exactly** is required (pinned by `apm.yml`; any other
+Microsoft APM **v1.0.1 exactly** is required (pinned by `apm.yml`; any other
 runtime version fails closed). Install or update it with `make install-apm`
 or `make update-apm`, and verify `apm --version`. Before deploying a version
 update, regenerate the lockfile with `make update-lock` from a clean checkout.
@@ -94,8 +94,9 @@ The command creates a temporary detached Git worktree, verifies frozen replay,
 and imports only the generated lockfile; commit it before syncing. APM 0.39.2 and later write lockfiles that older
 APM 0.37.0–0.39.1 cannot read; update all consumers together.
 APM 0.39.4 changed sibling-skill links and Gemini/Codex MCP environment
-references. APM 0.40.0 changes Claude user-scope MCP references, non-interactive
-registry variable resolution, and Antigravity project MCP eligibility.
+references. APM 0.40.0 introduced Claude user-scope MCP references,
+non-interactive registry variable resolution, and Antigravity project MCP
+eligibility; these behaviors remain in the fixes-only APM 1.0.1 release.
 Verify the frozen replay and affected MCP declarations before deployment.
 
 ```bash
@@ -156,12 +157,12 @@ opencode2 mcp list
   The CLI must already be installed on the Host and any per-project index
   must be initialized explicitly with `codegraph init`.
   Existing snapshots migrate to the official command through ordinary APM sync.
-- APM v0.40.0 real dependency-resolution and Host V2 live MCP/skill
+- APM v1.0.1 real dependency-resolution and Host V2 live MCP/skill
   recognition have not been verified by the offline mock tests. Treat the
   first `--apply` as live acceptance. The actual APM manifest may require
   explicit trust/approval for some MCP and package dependencies.
 
-APM release: https://github.com/microsoft/apm/releases/tag/v0.40.0
+APM release: https://github.com/microsoft/apm/releases/tag/v1.0.1
 
 ## Host V2 Quota plugin
 

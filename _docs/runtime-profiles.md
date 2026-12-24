@@ -86,8 +86,9 @@ the common lock and existing dependency pins remain unchanged.
 Fixed progress messages identify stage start/end and elapsed seconds without
 exposing raw APM logs. The all-client smoke runs independent
 candidates and reports passed counts and safe failure categories (never
-raw APM logs); any failure or inventory mismatch stops publication. APM 0.40.0 uses the short native key `atlassian-mcp-server`
-for the locked registry declaration `com.atlassian/atlassian-mcp-server`.
+raw APM logs); any failure or inventory mismatch stops publication. APM 1.0.1
+uses the short native key `atlassian-mcp-server` for the locked registry
+declaration `com.atlassian/atlassian-mcp-server` (introduced in 0.40.0).
 Profile validation uses this explicit identity mapping, retaining the native
 key and raw snapshot; missing IDs, duplicate aliases and unknown keys are
 rejected. Diagnostics include the target, missing/duplicate locked IDs and
