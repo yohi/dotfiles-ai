@@ -105,7 +105,7 @@ MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 if args == ['--version']:
-    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 0.40.0'))
+    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 1.0.1'))
     sys.exit()
 if os.environ.get('FAKE_APM_HOME_LOG') and args[0] in {'install', 'compile'}:
     with open(os.environ['FAKE_APM_HOME_LOG'], 'a', encoding='utf-8') as stream:
