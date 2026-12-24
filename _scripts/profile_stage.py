@@ -143,6 +143,8 @@ def lock_inventory(lock: dict[str, Any], manifest: dict[str, Any]) -> dict[str, 
     result = {}
     for target in TARGETS:
         rows = targets.get(target)
+        if rows is None and target == "antigravity":
+            rows = sorted(catalog - ANTIGRAVITY_EXCLUSIONS)
         if not isinstance(rows, list) or any(not isinstance(x, str) for x in rows):
             raise ProfileError("invalid locked target inventory")
         ids = frozenset(rows)
