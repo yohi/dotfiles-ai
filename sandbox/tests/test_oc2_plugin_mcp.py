@@ -124,7 +124,7 @@ class SuperpowersPluginResolverTest(unittest.TestCase):
             '---\nname: demo\n---\n', encoding='utf-8',
         )
         (self.plugin_dir / 'package.json').write_text(
-            '{"name":"superpowers","version":"6.4.2",'
+            '{"name":"superpowers","version":"7.0.2",'
             '"main":".opencode/plugins/superpowers.js"}\n',
             encoding='utf-8',
         )
@@ -316,7 +316,7 @@ class SuperpowersPluginResolverTest(unittest.TestCase):
             case ('remote', 'get-url', 'origin'):
                 return 'https://github.com/obra/superpowers.git'
             case ('rev-parse', 'HEAD'):
-                return '8ca22dba9a94f28898bbce59f2537ff4d87c747d'
+                return '22f0b463e7a5e579904dd6211a520321035526f7'
             case ('status', '--porcelain', '--untracked-files=all'):
                 return ''
             case ('ls-tree', '-r', '--name-only', 'HEAD'):
@@ -409,7 +409,7 @@ class SuperpowersPluginResolverTest(unittest.TestCase):
         )
         self.assertEqual(
             artifact.source_commit,
-            '8ca22dba9a94f28898bbce59f2537ff4d87c747d',
+            '22f0b463e7a5e579904dd6211a520321035526f7',
         )
         self.assertEqual(
             dict(artifact.tree_files),
@@ -487,7 +487,7 @@ class VerificationAssetBundleTest(unittest.TestCase):
             'index.js': b'export { default } from "./.opencode/plugins/superpowers.js";\n',
             '.opencode/plugins/superpowers.js': b'export default { id: "superpowers" };\n',
             'package.json': (
-                b'{"name":"superpowers","version":"6.4.2",'
+                b'{"name":"superpowers","version":"7.0.2",'
                 b'"main":".opencode/plugins/superpowers.js"}\n'
             ),
             'skills/using-superpowers/SKILL.md': b'---\nname: using-superpowers\n---\n',
@@ -548,7 +548,7 @@ class VerificationAssetBundleTest(unittest.TestCase):
             {oc2_assets.PLUGIN_PREFIX + item.path for item in self.artifact.files},
         )
         self.assertEqual(plugin_source['source'], 'obra/superpowers')
-        self.assertEqual(plugin_source['commit'], '8ca22dba9a94f28898bbce59f2537ff4d87c747d')
+        self.assertEqual(plugin_source['commit'], '22f0b463e7a5e579904dd6211a520321035526f7')
         self.assertEqual(
             plugin_source['source_path'],
             'verification-superpowers/' + oc2_assets.SUPERPOWERS_TREE_SHA256,
@@ -562,10 +562,10 @@ class VerificationAssetBundleTest(unittest.TestCase):
             files['plugins/superpowers/skills/using-superpowers/SKILL.md'],
             '---\nname: using-superpowers\n---\n',
         )
-        self.assertEqual(plugin_source['file_count'], 229)
+        self.assertEqual(plugin_source['file_count'], 236)
         self.assertEqual(
             plugin_source['tree_sha256'],
-            '19ba95fe50e96fb94d8260972cb50595ed31ada3f993e370b381a1e7718c5036',
+            '456b7ccd6c0490e88113d8470315c0daa8fc5ea59aa25f7362403d37c1adf810',
         )
         self.assertIn('mcp/oc2_local_mcp.py', files)
         self.assertEqual(native['plugins'], {'enabled': True, 'allowlist': ['superpowers']})

@@ -38,7 +38,7 @@ def asset_bundle() -> bytes:
         'plugins/akane/dist/index.js': b'import { Plugin } from "@opencode/plugin";',
         'plugins/sibyl/package.json': json.dumps({
             'name': '@yohi/sibyl',
-            'version': '3.0.1',
+            'version': '3.0.2',
             'type': 'module',
             'main': './dist/tui.js',
             'exports': {
@@ -56,7 +56,7 @@ def asset_bundle() -> bytes:
             'entrypoint': 'dist/index.js', 'files': ['package.json', 'dist/index.js'],
         },
         {
-            'id': 'sibyl', 'package': '@yohi/sibyl', 'version': '3.0.1',
+            'id': 'sibyl', 'package': '@yohi/sibyl', 'version': '3.0.2',
             'repository': 'yohi/sibyl', 'commit': 'e0249482701159bcd5a556fe06faae11dd41f66e',
             'acquisition': 'source-build', 'artifact_sha512': SIBYL_SHA512,
             'entrypoint': 'dist/tui.js', 'files': ['package.json', 'dist/tui.js'],

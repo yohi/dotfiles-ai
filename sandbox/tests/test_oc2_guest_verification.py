@@ -39,7 +39,7 @@ class VerificationGuestMaterializationTest(unittest.TestCase):
         files = {
             'index.js': b'export const plugin = true;\n',
             'package.json': (
-                b'{"name":"superpowers","version":"6.4.2",'
+                b'{"name":"superpowers","version":"7.0.2",'
                 b'"main":".opencode/plugins/superpowers.js"}\n'
             ),
             '.opencode/plugins/superpowers.js': b'export const entrypoint = true;\n',

@@ -28,7 +28,7 @@ PHASE4_BLOCK = b'''\nx-oc2-phase4:
       sha512: 3c42e0df8bcc595db9139ae34552cfc184521fb948d4fdb80561d44760159badace7057a54999857de70e14ac078be063f4fca350681b6922ee74519590fb82b
     sibyl:
       package: "@yohi/sibyl"
-      version: "3.0.1"
+      version: "3.0.2"
       repository: "yohi/sibyl"
       commit: e0249482701159bcd5a556fe06faae11dd41f66e
       acquisition: source-build
@@ -41,7 +41,7 @@ PHASE4_BLOCK = b'''\nx-oc2-phase4:
 def _superpowers_artifact() -> oc2_assets.PluginArtifact:
     contents = {
         'index.js': b'export default {}\n',
-        'package.json': b'{"name":"superpowers","version":"6.4.2"}\n',
+        'package.json': b'{"name":"superpowers","version":"7.0.2"}\n',
         '.opencode/plugins/superpowers.js': b'export default {}\n',
         'skills/demo/SKILL.md': b'---\nname: demo\n---\n',
     }

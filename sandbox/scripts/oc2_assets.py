@@ -37,7 +37,7 @@ from oc2_native import (
 
 SCHEMA = "dotfiles-ai/oc2-assets/v1"
 SOURCE_TO_TARGET = ASSET_SOURCE_TO_TARGET
-THEME_SOURCE = "opencode/tui.jsonc"
+THEME_SOURCE = "opencode/tui.json"
 THEME_TARGET = "theme.json"
 NATIVE_TARGET = "native/oc2-native.json"
 PLUGIN_PREFIX = "plugins/superpowers/"

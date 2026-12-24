@@ -23,6 +23,7 @@ from oc2_agent_native import (
     SUPERPOWERS_COMMIT,
     SUPERPOWERS_REF,
     SUPERPOWERS_REPOSITORY,
+    SUPERPOWERS_VERSION,
     build_native_payload as build_native_payload,
     parse_agent_name,
 )
@@ -218,7 +219,7 @@ def parse_superpowers_lock(raw: bytes) -> str:
         'host': 'github.com',
         'resolved_ref': SUPERPOWERS_REF,
         'resolved_commit': SUPERPOWERS_COMMIT,
-        'version': '6.4.2',
+        'version': SUPERPOWERS_VERSION,
         'package_type': 'marketplace_plugin',
     }
     for key, value in expected.items():
