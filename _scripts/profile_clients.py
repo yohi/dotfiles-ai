@@ -618,7 +618,7 @@ def prepare_clients(source: Path, home: Path, name: str, command: str) -> list[C
 
 
 def replay_client_candidates(source: Path, name: str, command: str) -> dict[str, int]:
-    """Real all-target candidate smoke without any destination or live writes."""
+    """Smoke-test supported native candidates without destination or live writes."""
     import runpy
 
     contract = runpy.run_path(str(ROOT / CONFIG_GENERATOR))
@@ -632,6 +632,8 @@ def replay_client_candidates(source: Path, name: str, command: str) -> dict[str,
     counts = {}
     failures: list[str] = []
     for target in CLIENT_KEYS:
+        if target in UNSUPPORTED_CLIENT_TARGETS:
+            continue
         try:
             rows = (_shared_codex_candidate(source, inventories[target]) if target == "codex"
                     else _replay_target(source, target, command, inventories[target], common))

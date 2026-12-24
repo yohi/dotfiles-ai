@@ -202,7 +202,7 @@ def test_all_client_smoke_uses_shared_project_and_skips_compile(tmp_path, monkey
     monkeypatch.setattr("profile_stage.read_profile_value", lambda root: None)
 
     def replay(_source, target, _command, expected, _lock):
-        assert target in {"claude", "antigravity"}
+        assert target == "claude"
         return {name: {"command": "fixture"} for name in expected}
 
     monkeypatch.setattr(profile_clients, "_replay_target", replay)
@@ -212,7 +212,6 @@ def test_all_client_smoke_uses_shared_project_and_skips_compile(tmp_path, monkey
     assert report["client_mcp_counts"] == {
         "codex": len(work.mcp & inventories["codex"]),
         "claude": len(work.mcp & inventories["opencode"]),
-        "antigravity": len(work.mcp & inventories["antigravity"]),
     }
     assert report["deployed"] is False
 

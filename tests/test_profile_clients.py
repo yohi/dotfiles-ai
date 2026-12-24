@@ -216,17 +216,15 @@ def test_all_client_replay_reports_independent_results(tmp_path, monkeypatch):
     inventories = lock_inventory(
         yaml.safe_load((ROOT / "apm.lock.yaml").read_bytes()), manifest,
     )
-    expected = {
-        "codex": len(work.mcp & inventories["codex"]),
-        "antigravity": len(work.mcp & inventories["antigravity"]),
-    }
+    expected = {"codex": len(work.mcp & inventories["codex"])}
     with pytest.raises(
         ProfileError,
-        match=f"passed: codex={expected['codex']}, antigravity={expected['antigravity']}",
+        match=f"passed: codex={expected['codex']}; claude: UNRECORDED_TARGET_OWNERSHIP",
     ) as err:
         profile_clients.replay_client_candidates(source, "work", "fixture-apm")
-    assert calls == ["codex", "claude", "antigravity"]
+    assert calls == ["codex", "claude"]
     assert "claude: UNRECORDED_TARGET_OWNERSHIP" in str(err.value)
+    assert "antigravity" not in str(err.value)
 
 
 def test_unclassified_failure_is_safe():
