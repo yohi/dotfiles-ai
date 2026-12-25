@@ -553,11 +553,18 @@ def _replay_target(
         return _read_native_candidate(root, native, target, expected)
 
 
+# APM 1.0.1 writes no .agents/mcp_config.json for antigravity (neither install
+# nor compile), so the Antigravity client is excluded from profile sync until an
+# APM version or generator that produces it is adopted. Its existing global
+# config and ownership receipt are left untouched.
+UNSUPPORTED_CLIENT_TARGETS = frozenset({"antigravity"})
+
+
 def configured_targets(home: Path) -> list[str]:
     result = ["codex"]
     if (home / ".claude").exists() or (home / CLAUDE_CONFIG).exists() or os.environ.get("CLAUDE_CONFIG_DIR"):
         result.append("claude")
-    if (home / ".gemini/antigravity-cli").exists():
+    if "antigravity" not in UNSUPPORTED_CLIENT_TARGETS and (home / ".gemini/antigravity-cli").exists():
         result.append("antigravity")
     return result
 
@@ -611,7 +618,7 @@ def prepare_clients(source: Path, home: Path, name: str, command: str) -> list[C
 
 
 def replay_client_candidates(source: Path, name: str, command: str) -> dict[str, int]:
-    """Real all-target candidate smoke without any destination or live writes."""
+    """Smoke-test supported native candidates without destination or live writes."""
     import runpy
 
     contract = runpy.run_path(str(ROOT / CONFIG_GENERATOR))
@@ -625,6 +632,8 @@ def replay_client_candidates(source: Path, name: str, command: str) -> dict[str,
     counts = {}
     failures: list[str] = []
     for target in CLIENT_KEYS:
+        if target in UNSUPPORTED_CLIENT_TARGETS:
+            continue
         try:
             rows = (_shared_codex_candidate(source, inventories[target]) if target == "codex"
                     else _replay_target(source, target, command, inventories[target], common))

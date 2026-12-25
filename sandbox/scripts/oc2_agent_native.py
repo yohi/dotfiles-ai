@@ -119,13 +119,13 @@ RUNTIME_THEMES: Final[frozenset[str]] = frozenset({
     'system', 'synthwave84', 'tokyonight', 'vercel', 'vesper', 'zenburn',
 })
 SUPERPOWERS_REPOSITORY: Final[str] = 'obra/superpowers'
-SUPERPOWERS_REF: Final[str] = 'v6.4.2'
-SUPERPOWERS_COMMIT: Final[str] = '8ca22dba9a94f28898bbce59f2537ff4d87c747d'
-SUPERPOWERS_VERSION: Final[str] = '6.4.2'
-SUPERPOWERS_FILE_COUNT: Final[int] = 229
-SUPERPOWERS_TOTAL_BYTES: Final[int] = 1_974_678
+SUPERPOWERS_REF: Final[str] = 'v7.0.2'
+SUPERPOWERS_COMMIT: Final[str] = '22f0b463e7a5e579904dd6211a520321035526f7'
+SUPERPOWERS_VERSION: Final[str] = '7.0.2'
+SUPERPOWERS_FILE_COUNT: Final[int] = 236
+SUPERPOWERS_TOTAL_BYTES: Final[int] = 1_600_920
 SUPERPOWERS_TREE_SHA256: Final[str] = (
-    '19ba95fe50e96fb94d8260972cb50595ed31ada3f993e370b381a1e7718c5036'
+    '456b7ccd6c0490e88113d8470315c0daa8fc5ea59aa25f7362403d37c1adf810'
 )
 SUPERPOWERS_SOURCE_PATH: Final[str] = 'verification-superpowers'
 SUPERPOWERS_TREE_PATH: Final[str] = (

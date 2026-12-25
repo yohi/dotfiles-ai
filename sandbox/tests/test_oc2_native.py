@@ -59,6 +59,13 @@ def apm_config(
 
 
 class NativeApmConfigTest(unittest.TestCase):
+    def test_theme_source_points_to_a_tracked_repository_asset(self) -> None:
+        """Ensure the configured TUI theme source exists in the repository."""
+        self.assertTrue(
+            (REPO / oc2_assets.THEME_SOURCE).is_file(),
+            f'missing tracked TUI theme source: {oc2_assets.THEME_SOURCE}',
+        )
+
     def test_repository_apm_declares_the_approved_native_selection(self) -> None:
         """Verify the repository APM selects the approved Native configuration."""
         config = oc2_native.parse_apm_native((REPO / 'apm.yml').read_bytes(), require_oc2_assets=True)
@@ -80,7 +87,7 @@ class NativeApmConfigTest(unittest.TestCase):
     def test_asset_manifest_carries_the_native_config_and_apm_identity(self):
         files = {
             'index.js': b'export default {}\n',
-            'package.json': b'{"name":"superpowers","version":"6.4.2"}\n',
+            'package.json': b'{"name":"superpowers","version":"7.0.2"}\n',
             '.opencode/plugins/superpowers.js': b'export default {}\n',
             'skills/demo/SKILL.md': b'---\nname: demo\n---\n',
         }

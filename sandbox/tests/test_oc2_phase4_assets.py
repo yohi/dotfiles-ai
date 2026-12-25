@@ -31,7 +31,7 @@ AKANE_PACKAGE = {
 }
 SIBYL_PACKAGE = {
     'name': '@yohi/sibyl',
-    'version': '3.0.1',
+    'version': '3.0.2',
     'type': 'module',
     'exports': {
         '.': {'import': './dist/index.js'},
@@ -123,7 +123,7 @@ x-oc2-phase4:
       sha512: {akane_sha}
     sibyl:
       package: "{sibyl_package}"
-      version: "3.0.1"
+      version: "3.0.2"
       repository: "{sibyl_repo}"
       commit: {sibyl_commit}
       acquisition: source-build

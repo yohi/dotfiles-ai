@@ -315,7 +315,7 @@ class LauncherFlowTests(unittest.TestCase):
         (self.repo / 'apm.lock.yaml').write_bytes((source_root / 'apm.lock.yaml').read_bytes())
         plugin_files = {
             'index.js': b'export default {}\n',
-            'package.json': b'{"name":"superpowers","version":"6.4.2"}\n',
+            'package.json': b'{"name":"superpowers","version":"7.0.2"}\n',
             '.opencode/plugins/superpowers.js': b'export default {}\n',
             'skills/demo/SKILL.md': b'---\nname: demo\n---\n',
         }

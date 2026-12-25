@@ -1,7 +1,6 @@
 name: dotfiles-ai
 version: 2.0.0
-description: AI Agent settings, skills, and unified MCP configuration for 
-  dotfiles
+description: AI Agent settings, skills, and unified MCP configuration for dotfiles
 
 x-oc2-assets:
   - global-rules/AGENTS.global.md
@@ -53,7 +52,7 @@ x-host-v2-service-port: 49376
 ## Host V2 native server plugin selection (separate from Sandbox).
 x-host-v2-plugins:
   enabled: true
-  allowlist: 
+  allowlist:
     - superpowers
     - justice
     - opencode-quota
@@ -141,7 +140,6 @@ x-host-v2-tui-plugins:
   enabled: true
   plugins:
     herdr-opencode-child-panes:
-      version: "2.4.0"
       options:
         childPanes:
           enabled: true
@@ -156,7 +154,6 @@ x-host-v2-tui-plugins:
         adaptiveComposer: true
         statusColors: true
     sibyl:
-      version: "3.0.2"
       options:
         observer:
           enabled: true
@@ -166,7 +163,6 @@ x-host-v2-tui-plugins:
           showLatestText: false
           showReasoningSummary: false
     opencode-agent-graph:
-      version: "0.3.0"
       options: {}
 
 x-oc2-phase4:
@@ -221,16 +217,20 @@ skills:
 # --------------------------------------------------------------------------
 executables:
   allow:
-    obra/superpowers#v7.0.2:
+    obra/superpowers:
       hooks:
-        hooks/hooks.json: "sha256:445b8e860bf0c10a497a6a4f72467b1ba6d25b0718208b145b47693ad063fe65"
+        hooks/hooks-cursor.json: sha256:bd81ca2c7d5b79901df5b390ffe49f28017d832b913eaca0a41443fffbc86e02
+        hooks/hooks.json: sha256:445b8e860bf0c10a497a6a4f72467b1ba6d25b0718208b145b47693ad063fe65
+      plugin: sha256:a22f553ad1d266051e152f32c1658628ea2e9d665c667f1fd682cb3cdc299ce5
 
 # APM Standard Dependencies
 dependencies:
   # Skills
   apm:
     # Keep the OpenCode native plugin ref below on this same release.
-    - obra/superpowers#v7.0.2
+    - git: https://github.com/obra/superpowers.git
+      ref: v7.0.2
+      targets: [opencode]
     - anthropics/skills
     - coderabbitai/skills
     - greptileai/skills//check-pr
@@ -421,19 +421,19 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.13.0"
+  - "@yohi/justice@6.14.0"
   # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
   - "@yohi/freedom@0.7.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.6.0"
   - "@yohi/akane@3.0.1"
   # Explicitly enable Aegis HTTP audit logging (disabled by default).
-  # - "@yohi/aegis@0.6.0"
+  # - "@yohi/aegis@0.8.0"
   - "@yohi/chronos-gate@1.1.0"
   - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
-  - "@yohi/opencode-agent-graph@0.3.0"
+  - "@yohi/opencode-agent-graph@0.6.0"
   # - "./plugins/herdr-opencode-child-panes/index.js"
-  - "@yohi/herdr-opencode-child-panes@2.4.0"
+  - "@yohi/herdr-opencode-child-panes@2.4.1"
 
 disabled_providers: []
 
@@ -744,7 +744,7 @@ opencode_v2:
 # project venv does not exist yet, so keep the fixed form below.
 # --------------------------------------------------------------------------
 x-versions:
-  apm: "0.40.0"
+  apm: "1.0.1"
   opencode: "2.5.1"
   uv: "0.11.19"
 

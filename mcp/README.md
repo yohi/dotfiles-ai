@@ -201,14 +201,17 @@ AWS接続、ロール引受け成功、実効的なNo-Writeはいずれも未検
   - `dependencies.mcp` に記載した全サーバーが APM の設定対象になります。
 - **対象ランタイム (`targets:`)**:
   - `opencode`, `codex` を同じ APM インストールで同期します。
-  - Antigravity は APM CLI の仕様上 explicit-only ターゲットのため、`apm compile --target antigravity` で明示的に生成されます。
+  - Antigravity は APM CLI の explicit-only ターゲットですが、APM 1.0.1 は
+    `apm compile --target antigravity` でも `.agents/mcp_config.json` を生成しません。
+    プロファイル同期も Antigravity の候補生成・設定同期を行わず、既存 MCP 設定を変更しません。
 - **`mcp/optional-servers.yaml`**:
   - 有効化していないサーバーの参照用カタログです。APM はこのファイルを読みません。
   - サーバーを有効化するときは、エントリを `apm.yml` に移してください。
 - **自動生成されるファイル**:
   - `make sync-mcp` は `apm.yml` の `targets:` にあるOpenCode、Codexを一括で更新します。
-  - APMプロジェクト出力はOpenCodeの `opencode.json`、Codexの
-    `.codex/config.toml`、Antigravity CLIの `.agents/mcp_config.json` です。
+  - APMプロジェクト出力はOpenCodeの `opencode.json` と Codexの
+    `.codex/config.toml` です。APM 1.0.1 は Antigravity の
+    `.agents/mcp_config.json` を生成しません。
   - `opencode/opencode.jsonc` は tracked の利用者設定資産（所有者編集）で、
     `apm.yml` からは生成しません。OpenCode V2 の生成・配備は
     `host/opencode2/sync_apm.py`（単一 writer）が APM snapshot 経由で実施します。
@@ -227,17 +230,16 @@ AWS接続、ロール引受け成功、実効的なNo-Writeはいずれも未検
   - Codexは `.codex/config.toml` を `~/.codex/config.toml` へリンクします。
     初回生成時は既存のグローバルCodex設定を土台として使い、通常ファイルは
     リンク前にバックアップします。
-  - Antigravity CLIは `.agents/mcp_config.json` を
-    `~/.gemini/antigravity-cli/mcp_config.json` へリンクします。
+  - Antigravity CLI の MCP 設定は APM 1.0.1 の管理対象外です。
+    プロファイル同期は既存 MCP 設定を変更しません。
 - **プレースホルダー置換**:
   `__HOME__`, `__REPO_ROOT__` は生成時に動的に置換されます。
-  環境変数の解決はターゲット依存です。APM 0.40.0 では Claude のユーザースコープは
+  環境変数の解決はターゲット依存です。APM 1.0.1 では Claude のユーザースコープは
   `${VAR}` 参照を保持し、起動環境から値を解決します。非対話インストールで registry
   MCP の必須変数は暗黙補完されません。
-  Antigravity のプロジェクト出力では環境変数の実値を必要とするサーバーを APM が
-  警告付きで除外します。これは正常なセキュリティ境界であり、同期時の `.env` 読み込みや
-  生成 JSON の手動編集によって回避しません。nexus / chronos-graph 等の利用可否は
-  実際の生成結果を確認してください。警告と生成結果を確認した上で利用してください。
+  APM 1.0.1 は Antigravity のプロジェクト MCP 設定を生成しません。
+  Antigravity の MCP 設定が必要な場合は、現行の APM 出力として扱わず、
+  プロファイル同期で既存設定が変更されないことを確認してください。
 
 ---
 
@@ -252,7 +254,7 @@ Cloudflare MCP PortalのStreamable HTTP URLへ集約します。
 
 | ツール名 | 対応 | 正しいキー名 | 設定ファイル (例) | 形式 |
 | :--- | :---: | :--- | :--- | :--- |
-| Antigravity CLI | ◎ | `command` / `url` | `.agents/mcp_config.json` → `~/.gemini/antigravity-cli/mcp_config.json` | JSON |
+| Antigravity CLI | — | — | APM 1.0.1 の MCP 出力なし（プロファイル同期対象外） | — |
 | **Gemini CLI** | ◎ | `command` / `url` | `~/.gemini/settings.json` | JSON |
 | **Claude Code** | ◎ | **`command` / `url`** | `~/.claude.json` または `$CLAUDE_CONFIG_DIR/.claude.json` | JSON |
 | **Cursor** | 〇 | **`command` / `url`** | `.cursor/mcp.json` | JSON |
@@ -283,7 +285,8 @@ APM によって直接管理されます。
 ## 4. メンテナンスコマンド
 
 - **`make sync-mcp`**: `apm install` を実行し、`apm.yml` の定義に基づいて
-  `targets:` にあるOpenCode、Codexのプロジェクト設定を一括同期（Antigravity は個別生成）。
+  `targets:` にあるOpenCode、Codexのプロジェクト設定を一括同期します。
+  Antigravity の MCP 設定は APM 1.0.1 では生成されません。
 - **`make sync-claude-apm-mcp`**: `apm.yml` をユーザースコープのAPM manifestとして
   参照し、Claude CodeのグローバルMCPを同期。
 - **`make setup-claude`**: Claude用の設定適用時に、上記のユーザースコープ同期も実行。

@@ -150,7 +150,7 @@ def test_isolated_frozen_host_replay(tmp_path, monkeypatch, manifest, lock, regi
         f"#!{sys.executable}\n"
         "import pathlib, sys\n"
         "if sys.argv[1] == '--version':\n"
-        "    print('APM CLI version 0.40.0')\n"
+        "    print('APM CLI version 1.0.1')\n"
         "elif sys.argv[1] == 'install':\n"
         "    assert '--frozen' in sys.argv\n"
         f"    pathlib.Path('opencode.json').write_text({data!r})\n"
@@ -188,7 +188,7 @@ def test_all_client_smoke_uses_shared_project_and_skips_compile(tmp_path, monkey
         f"#!{sys.executable}\n"
         "import pathlib, sys\n"
         "if sys.argv[1] == '--version':\n"
-        "    print('APM CLI version 0.40.0')\n"
+        "    print('APM CLI version 1.0.1')\n"
         "elif sys.argv[1] == 'install':\n"
         "    assert '--frozen' in sys.argv and sys.argv[-1] == 'opencode,codex'\n"
         f"    pathlib.Path('opencode.json').write_text({host_json!r})\n"
@@ -202,7 +202,7 @@ def test_all_client_smoke_uses_shared_project_and_skips_compile(tmp_path, monkey
     monkeypatch.setattr("profile_stage.read_profile_value", lambda root: None)
 
     def replay(_source, target, _command, expected, _lock):
-        assert target in {"claude", "antigravity"}
+        assert target == "claude"
         return {name: {"command": "fixture"} for name in expected}
 
     monkeypatch.setattr(profile_clients, "_replay_target", replay)
@@ -212,7 +212,6 @@ def test_all_client_smoke_uses_shared_project_and_skips_compile(tmp_path, monkey
     assert report["client_mcp_counts"] == {
         "codex": len(work.mcp & inventories["codex"]),
         "claude": len(work.mcp & inventories["opencode"]),
-        "antigravity": len(work.mcp & inventories["antigravity"]),
     }
     assert report["deployed"] is False
 

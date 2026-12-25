@@ -53,6 +53,9 @@ def test_managed_sandbox_session_requires_personal_active_profile(tmp_path, monk
     config = home / '.config/opencode-v2/opencode/opencode.json'
     config.parent.mkdir(parents=True)
     config.write_text('{}\n')
+    justice = home / '.config/opencode-v2/opencode/justice.jsonc'
+    justice.write_text('{}\n')
+    justice.chmod(0o600)
     receipt = home / '.config/opencode-v2/.runtime-profile.json'
     receipt.parent.mkdir(parents=True, exist_ok=True)
     from path_safety import runtime_config_hashes
