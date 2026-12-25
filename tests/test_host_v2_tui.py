@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sys
+from typing import Any
 
 import pytest
 import yaml
@@ -12,7 +13,7 @@ import sync_tui as tui  # noqa: E402
 
 
 @pytest.fixture
-def profile(tmp_path):
+def profile(tmp_path: Path) -> tuple[Path, dict[str, Any], Path]:
     home = tmp_path / "home"
     home.mkdir()
     manifest = yaml.safe_load((ROOT / "apm.yml").read_text())
@@ -140,7 +141,10 @@ def test_version_upgrade_retains_options(profile):
     }
 
 
-def test_host_tui_versions_come_from_canonical_package_declarations(profile):
+def test_host_tui_versions_come_from_canonical_package_declarations(
+    profile: tuple[Path, dict[str, Any], Path],
+) -> None:
+    """Use canonical manifest package declarations for generated TUI pins."""
     home, manifest, path = profile
     manifest["plugin"] = [
         "@yohi/opencode-agent-graph@99.0.0-alpha.1"
@@ -157,7 +161,11 @@ def test_host_tui_versions_come_from_canonical_package_declarations(profile):
 
 
 @pytest.mark.parametrize("change", ["missing", "ambiguous"])
-def test_missing_or_ambiguous_plugin_version_is_refused(profile, change):
+def test_missing_or_ambiguous_plugin_version_is_refused(
+    profile: tuple[Path, dict[str, Any], Path],
+    change: str,
+) -> None:
+    """Reject missing or ambiguous canonical plugin pins without changing config."""
     home, manifest, path = profile
     manifest["plugin"] = [
         entry for entry in manifest["plugin"]

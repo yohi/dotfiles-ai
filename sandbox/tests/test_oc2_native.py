@@ -60,6 +60,7 @@ def apm_config(
 
 class NativeApmConfigTest(unittest.TestCase):
     def test_theme_source_points_to_a_tracked_repository_asset(self) -> None:
+        """Ensure the configured TUI theme source exists in the repository."""
         self.assertTrue(
             (REPO / oc2_assets.THEME_SOURCE).is_file(),
             f'missing tracked TUI theme source: {oc2_assets.THEME_SOURCE}',
