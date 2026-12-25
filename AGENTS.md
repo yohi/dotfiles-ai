@@ -78,23 +78,25 @@ atomic replacement when updating that file.
 
 ### Codex and Antigravity MCP configuration
 
-Codex and Antigravity use APM project-scope MCP outputs followed by global
-symlinks, so `apm.yml` remains the MCP source of truth for these clients too:
+Codex uses APM project-scope MCP output followed by a global symlink, so
+`apm.yml` remains its MCP source of truth:
 
 - `apm.yml` declares `opencode` and `codex` in `targets:` so one
-  APM install updates both targets. Antigravity uses explicit-only compile
-  (`apm compile --target antigravity`) because APM CLI treats `antigravity`
-  as an explicit target rather than a canonical target list entry.
+  APM install updates both targets. Antigravity is an explicit-only compile
+  target in APM CLI, but APM 1.0.1 does not generate an Antigravity MCP
+  configuration with `apm compile --target antigravity`.
 - APM writes Codex's project `.codex/config.toml`. If it does not exist, the
   sync seeds it from the existing global Codex configuration, or from
   `codex/config.toml` on a new machine. APM updates `mcp_servers` while
   preserving other Codex settings. `setup-codex` links the generated project
   file to `~/.codex/config.toml`, backing up an existing regular file first.
-- APM writes Antigravity's project `.agents/mcp_config.json`. `setup-antigravity`
-  links that output to the Antigravity CLI's global `mcp_config.json` path.
+- APM 1.0.1 does not generate `.agents/mcp_config.json`; Antigravity is
+  excluded from profile sync, which creates no candidate and leaves its
+  existing MCP configuration and ownership receipt unchanged.
 
-`sync-antigravity` performs the APM install and Antigravity instruction compile;
-the standard `make sync-mcp` target uses the declared target set for MCP sync.
+`sync-antigravity` may still compile Antigravity instructions, but that does
+not generate its MCP configuration. The standard `make sync-mcp` target uses
+the declared target set for MCP sync.
 
 - **Local context tools** (`nexus`, `chronos-graph`, `skillport`) run directly
   on the host to access project files and local databases.

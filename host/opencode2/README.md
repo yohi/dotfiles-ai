@@ -95,8 +95,11 @@ and imports only the generated lockfile; commit it before syncing. APM 0.39.2 an
 APM 0.37.0–0.39.1 cannot read; update all consumers together.
 APM 0.39.4 changed sibling-skill links and Gemini/Codex MCP environment
 references. APM 0.40.0 introduced Claude user-scope MCP references,
-non-interactive registry variable resolution, and Antigravity project MCP
-eligibility; these behaviors remain in the fixes-only APM 1.0.1 release.
+and non-interactive registry variable resolution; both behaviors remain in
+the fixes-only APM 1.0.1 release. Antigravity project MCP eligibility does
+not: APM 1.0.1 does not generate `.agents/mcp_config.json`. Antigravity is
+therefore excluded from profile sync, which does not generate a candidate or
+change its existing MCP configuration.
 Verify the frozen replay and affected MCP declarations before deployment.
 
 ```bash

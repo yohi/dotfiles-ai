@@ -7,7 +7,10 @@
 ## 同期方法
 
 `make sync-mcp` は `apm.yml` の `targets:` に宣言された OpenCode、Codex
-を一括で同期します（Antigravity は `apm compile --target antigravity` で明示的に生成）。
+を一括で同期します。Antigravity は APM の explicit-only target ですが、
+APM 1.0.1 は `.agents/mcp_config.json` を生成しないため、MCP出力も
+プロファイル同期の候補生成も行いません。既存の Antigravity MCP 設定は
+プロファイル同期で変更されません。
 
 ```bash
 make sync-mcp
@@ -26,7 +29,7 @@ Claude CodeはAPMユーザースコープを使うため、グローバル同期
 | OpenCode V2 MCP | `~/.config/opencode-v2/opencode/opencode.json` (APM stage → snapshot 経由) | `sync_apm.py` が単一 writer で配備 (新規 import は `disabled: true`) |
 | OpenCode profile | `opencode/opencode.jsonc` (tracked 資産) | 所有者が直接編集 (生成 target は廃止) |
 | Codex CLI | プロジェクト `.codex/config.toml` | `setup-codex` が `~/.codex/config.toml` からリンク |
-| Antigravity CLI | プロジェクト `.agents/mcp_config.json` | `setup-antigravity` が `~/.gemini/antigravity-cli/mcp_config.json` からリンク |
+| Antigravity CLI | APM 1.0.1 の出力なし | プロファイル同期の対象外。既存 MCP 設定は変更しない |
 | Gemini CLI | `~/.gemini/settings.json` | 専用同期 |
 | Cursor | `ide/cursor/mcp.json` | 専用同期 |
 | VSCode | `ide/vscode/settings.json` | 専用同期 |
