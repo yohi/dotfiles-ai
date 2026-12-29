@@ -907,7 +907,8 @@ class TestHostNativeRender:
                          "delegation": {"enabled": True, "roles": {
                              "implementer": ["implementer", "mechanical", "complex-implementer"],
                              "task-reviewer": "reviewer", "final-reviewer": "final-reviewer",
-                         }}}},
+                         }},
+                         "sessionState": {"enabled": True}}},
             _package_pin(manifest, "@slkiser/opencode-quota"),
             _package_pin(manifest, "@yohi/freedom"),
             _package_pin(manifest, "@yohi/akane"),
@@ -1002,6 +1003,7 @@ class TestHostNativeRender:
         selection = manifest["x-host-v2-plugins"]
         delegation = selection["justice_delegation"]
         del selection["justice_presets"]
+        del selection["justice_session_state"]
         assert {"package": justice, "options": {"delegation": delegation}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
@@ -1015,11 +1017,29 @@ class TestHostNativeRender:
         selection = manifest["x-host-v2-plugins"]
         presets = selection["justice_presets"]
         del selection["justice_delegation"]
+        del selection["justice_session_state"]
         assert {"package": justice, "options": {"presets": presets}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
         del selection["justice_presets"]
+        assert justice in mod.render_opencode_config(manifest, "host")["plugins"]
+        assert mod.render_opencode_config(manifest, "sandbox") == baseline
+
+    def test_justice_session_state_options_do_not_change_sandbox_render(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        baseline = mod.render_opencode_config(manifest, "sandbox")
+        justice = _package_pin(manifest, "@yohi/justice")
+        selection = manifest["x-host-v2-plugins"]
+        session_state = selection["justice_session_state"]
+        del selection["justice_presets"]
+        del selection["justice_delegation"]
+        assert {"package": justice, "options": {"sessionState": session_state}} in (
+            mod.render_opencode_config(manifest, "host")["plugins"]
+        )
+        assert mod.render_opencode_config(manifest, "sandbox") == baseline
+        del selection["justice_session_state"]
         assert justice in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
