@@ -251,6 +251,13 @@ def test_versions_contract() -> None:
     assert json.loads(proc.stdout) == EXPECTED_VERSIONS
 
 
+def test_apm_manifest_does_not_carry_ignored_legacy_lists() -> None:
+    manifest = _module().load_manifest(MANIFEST)
+
+    assert "skills" not in manifest
+    assert "exports" not in manifest
+
+
 # ---------------------------------------------------------------------------
 # PyYAML-free bootstrap reader
 # ---------------------------------------------------------------------------

@@ -197,12 +197,6 @@ x-oc2-mcp:
   enabled: true
   servers: [oc2-status]
 
-# CodeRabbit & Greptile Skills
-skills:
-  - coderabbitai/skills
-  - greptileai/skills//check-pr
-  - greptileai/skills//greploop
-
 # --------------------------------------------------------------------------
 # Executable trust pins (APM executables gate).
 # Pinning one hook file of obra/superpowers switches that package to per-file
@@ -1536,14 +1530,3 @@ experimental:
 targets:
   - opencode
   - codex
-
-# Exported Artifacts
-exports:
-  skills:
-    - agent-skills/**
-  instructions:
-    - global-rules/AGENTS.global.md
-  # OpenCode platform config (symlinked to ~/.config/opencode/ via `make setup-opencode`)
-  # Deployed by: apm-install -> setup-opencode -> _mk/opencode.mk link_config
-  configs:
-    - opencode/opencode.jsonc
