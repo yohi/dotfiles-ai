@@ -194,11 +194,11 @@ footer; coexistence with Compact is subject to host acceptance.
 
 Upstream: https://github.com/slkiser/opencode-quota/tree/v6.3.0
 
-## Host V2 Justice Model Presets and Delegation Map
+## Host V2 Justice Model Presets, Delegation Map, and Session State Context
 
-The Host explicitly enables Justice's built-in model presets and Delegation
-Map through `apm.yml`; the Justice package pin stays in the existing
-`plugin` list.
+The Host explicitly enables Justice's built-in model presets, Delegation
+Map, and Session State Context through `apm.yml`; the Justice package pin
+stays in the existing `plugin` list.
 
 ```yaml
 x-host-v2-plugins:
@@ -213,17 +213,23 @@ x-host-v2-plugins:
       implementer: [implementer, mechanical, complex-implementer]
       task-reviewer: reviewer
       final-reviewer: final-reviewer
+  justice_session_state:
+    enabled: true
 ```
 
 Only the allowlisted Justice entry is rendered as a native
-`{"package": "@yohi/justice@6.13.0", "options": {"presets": ..., "delegation": ...}}` object.
+`{"package": "@yohi/justice@6.16.0", "options": {"presets": ...,
+"delegation": ..., "sessionState": ...}}` object.
 Other entries remain strings, and the APM dependency projection, Sandbox
-and TUI plugin selection are unchanged. Set `enabled: false` under either
-`justice_presets` or `justice_delegation` to opt out independently without
-removing Justice. Omitting both sections restores the legacy string entry
-and Justice's default OFF.
+and TUI plugin selection are unchanged. Set `enabled: false` under any of
+`justice_presets`, `justice_delegation`, or `justice_session_state` to opt
+out independently without removing Justice. Omitting all three sections
+restores the legacy string entry and Justice's default OFF.
 `disabled` contains preset IDs, not model IDs (e.g. `gpt-6` or
-`gpt-6.2-sol`). No credentials belong in these options.
+`gpt-6.2-sol`). `sessionState` must be an object with a boolean `enabled`
+(`{"enabled": true}`) as required by Justice 6.16.0; it is a read-only
+context hook that reports the current Daily / S4 / Routing state and is
+fail-open. No credentials belong in these options.
 Run `make sync` and restart the shared service after active work ends.
 Verify Model Manager's last observed preset decision during ordinary use.
 Preset enablement does not enable S4 or Daily, change the Native model,

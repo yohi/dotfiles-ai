@@ -152,11 +152,33 @@ def _valid_justice_delegation(value: object) -> bool:
             and all(_valid_delegation_role(item) for item in roles.values()))
 
 
+def _valid_justice_session_state(value: object) -> bool:
+    """Match Justice 6.16.0's strict `sessionState` option."""
+    return (isinstance(value, dict) and set(value) == {"enabled"}
+            and type(value["enabled"]) is bool)
+
+
+def _valid_justice_diagnostics(value: object) -> bool:
+    """Match Justice's strict `diagnostics` option."""
+    return _valid_justice_session_state(value)
+
+
+def _valid_justice_follow_session_move(value: object) -> bool:
+    """Match Justice's strict `followSessionMove` option."""
+    return _valid_justice_session_state(value)
+
+
 def _valid_justice_options(value: object) -> bool:
     return (isinstance(value, dict) and bool(value)
-            and set(value) <= {"presets", "delegation"}
+            and set(value) <= {"presets", "delegation", "followSessionMove", "sessionState", "diagnostics"}
             and ("presets" not in value or _valid_justice_presets(value["presets"]))
-            and ("delegation" not in value or _valid_justice_delegation(value["delegation"])))
+            and ("delegation" not in value or _valid_justice_delegation(value["delegation"]))
+            and ("followSessionMove" not in value
+                 or _valid_justice_follow_session_move(value["followSessionMove"]))
+            and ("sessionState" not in value
+                 or _valid_justice_session_state(value["sessionState"]))
+            and ("diagnostics" not in value
+                 or _valid_justice_diagnostics(value["diagnostics"])))
 
 
 def _valid_freedom_policy(value: object) -> bool:
@@ -305,6 +327,9 @@ def _validate_plugin_options(selection: dict) -> None:
     validators = (
         ("justice_presets", _valid_justice_presets),
         ("justice_delegation", _valid_justice_delegation),
+        ("justice_follow_session_move", _valid_justice_follow_session_move),
+        ("justice_session_state", _valid_justice_session_state),
+        ("justice_diagnostics", _valid_justice_diagnostics),
         ("aegis_audit", _valid_aegis_audit),
     )
     for name, validator in validators:
@@ -324,7 +349,10 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
         return None
     selection = source["x-host-v2-plugins"]
     required = {"enabled", "allowlist"}
-    optional = {"justice_presets", "justice_delegation", "aegis_audit"}
+    optional = {
+        "justice_presets", "justice_delegation", "justice_follow_session_move",
+        "justice_session_state", "justice_diagnostics", "aegis_audit",
+    }
     if (not isinstance(selection, dict)
             or not required <= set(selection) <= required | optional):
         stop("x-host-v2-plugins fields are invalid")
@@ -366,8 +394,13 @@ def _project_plugin_declarations(
             stop(f"enabled {plugin_id} plugin must have exactly one APM plugin declaration")
         options: dict[str, object] = {}
         if plugin_id == "justice":
-            for key in ("presets", "delegation"):
-                source_key = f"justice_{key}"
+            for key, source_key in (
+                ("presets", "justice_presets"),
+                ("delegation", "justice_delegation"),
+                ("followSessionMove", "justice_follow_session_move"),
+                ("sessionState", "justice_session_state"),
+                ("diagnostics", "justice_diagnostics"),
+            ):
                 if source_key in selection:
                     options[key] = deepcopy(selection[source_key])
         elif plugin_id == "aegis":

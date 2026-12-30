@@ -84,7 +84,10 @@ def _expected_projected_plugins() -> list[object]:
                      'delegation': {'enabled': True, 'roles': {
                          'implementer': ['implementer', 'mechanical', 'complex-implementer'],
                          'task-reviewer': 'reviewer', 'final-reviewer': 'final-reviewer',
-                     }}}},
+                     }},
+                     'followSessionMove': {'enabled': True},
+                     'diagnostics': {'enabled': True},
+                     'sessionState': {'enabled': True}}},
         _package_pin('@slkiser/opencode-quota'),
         _package_pin('@yohi/freedom'),
         _package_pin('@yohi/akane'),
@@ -706,6 +709,66 @@ class APMHostV2Tests(unittest.TestCase):
                     })
                 self.assertFalse(validate([{'package': _package_pin('@yohi/justice'),
                                             'options': {'delegation': option}}]))
+
+    def test_justice_session_state_projection_is_host_only_and_independent(self):
+        namespace = runpy.run_path(str(SCRIPT))
+        project = namespace['project_host_plugins']
+        validate = namespace['valid_host_plugin_list']
+        selection = {'enabled': True, 'allowlist': ['justice']}
+        plugins = [_package_pin('@yohi/justice')]
+        manifest = {'x-host-v2-plugins': selection, 'plugin': plugins}
+        session_state = {'enabled': True}
+        selection['justice_session_state'] = session_state
+        expected = {'package': _package_pin('@yohi/justice'),
+                    'options': {'sessionState': session_state}}
+        self.assertEqual(project(manifest), [expected])
+        self.assertTrue(validate([expected]))
+        selection['justice_presets'] = {'enabled': True, 'disabled': []}
+        selection['justice_delegation'] = {'enabled': False}
+        result = project(manifest)
+        self.assertEqual(result[0]['options'], {
+            'sessionState': session_state,
+            'presets': selection['justice_presets'],
+            'delegation': selection['justice_delegation'],
+        })
+        self.assertTrue(validate(result))
+        result[0]['options']['sessionState']['enabled'] = False
+        self.assertEqual(session_state, {'enabled': True})
+        selection['justice_session_state'] = {'enabled': False}
+        self.assertEqual(project(manifest)[0]['options']['sessionState'], {'enabled': False})
+        del selection['justice_session_state']
+        self.assertEqual(set(project(manifest)[0]['options']), {'presets', 'delegation'})
+        del selection['justice_presets']
+        del selection['justice_delegation']
+        self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
+        selection['justice_session_state'] = session_state
+        selection['enabled'] = False
+        self.assertEqual(project(manifest), [])
+        selection['enabled'] = True
+        selection['allowlist'] = ['superpowers']
+        plugins.append('superpowers')
+        self.assertEqual(project(manifest), ['superpowers'])
+
+    def test_invalid_justice_session_state_options_are_rejected(self):
+        namespace = runpy.run_path(str(SCRIPT))
+        project = namespace['project_host_plugins']
+        validate = namespace['valid_host_plugin_list']
+        invalid: tuple[object, ...] = (
+            None, {}, {'enabled': 1}, {'enabled': 'true'},
+            {'enabled': True, 'extra': True}, True, [],
+        )
+        for option in invalid:
+            with self.subTest(option=option):
+                with self.assertRaisesRegex(RuntimeError, 'justice_session_state'):
+                    project({
+                        'x-host-v2-plugins': {
+                            'enabled': True, 'allowlist': ['justice'],
+                            'justice_session_state': option,
+                        },
+                        'plugin': [_package_pin('@yohi/justice')],
+                    })
+                self.assertFalse(validate([{'package': _package_pin('@yohi/justice'),
+                                            'options': {'sessionState': option}}]))
 
     def test_native_justice_entry_validation_keeps_other_objects_out(self):
         validate = runpy.run_path(str(SCRIPT))['valid_host_plugin_list']
