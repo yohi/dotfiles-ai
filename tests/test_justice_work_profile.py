@@ -35,7 +35,7 @@ def test_work_justice_requests_are_bedrock_only():
     aliases = {**config["modelAliases"], **work["modelAliases"]}
     whitelist = {
         "amazon-bedrock/" + model
-        for model in manifest["provider"]["amazon-bedrock"]["whitelist"]
+        for model in manifest["x-opencode"]["providers"]["amazon-bedrock"]["whitelist"]
     }
     assert whitelist == {
         "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
@@ -91,8 +91,9 @@ def test_projected_justice_profiles_and_freedom_bindings():
     contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
     manifest = contract["load_manifest"](ROOT / "apm.yml")
     source = (ROOT / "opencode/justice.source.jsonc").read_bytes()
-    freedom_pin = next(item for item in manifest["plugin"] if item.startswith("@yohi/freedom@"))
-    justice_pin = next(item for item in manifest["plugin"] if item.startswith("@yohi/justice@"))
+    packages = manifest["x-opencode"]["plugins"]["packages"]
+    freedom_pin = next(item for item in packages if item.startswith("@yohi/freedom@"))
+    justice_pin = next(item for item in packages if item.startswith("@yohi/justice@"))
     for name in ("personal", "work"):
         profile = resolve_profile(manifest, name)
         host = contract["render_profile_host_config"](manifest, name)

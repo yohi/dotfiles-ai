@@ -301,44 +301,75 @@ def _runtime_options(node: Node, mcp_execution_timeout_ms: int) -> RuntimeOption
 
 
 def _mcp_execution_timeout_ms(top: dict[str, Node]) -> int:
-    experimental_node = top.get('experimental')
+    opencode_node = top.get('x-opencode')
+    opencode = _mapping(opencode_node, 'x-opencode') if opencode_node is not None else {}
+    sandbox_node = opencode.get('sandbox')
+    sandbox = _mapping(sandbox_node, 'x-opencode.sandbox') if sandbox_node is not None else {}
+    experimental_node = sandbox.get('experimental')
     if experimental_node is None:
-        raise NativeConfigError('experimental.mcp_timeout is required by the OC2 Runtime')
+        experimental_node = top.get('experimental')
+    if experimental_node is None:
+        raise NativeConfigError('x-opencode.sandbox.experimental.mcp_timeout is required by the OC2 Runtime')
     experimental = _mapping(experimental_node, 'experimental')
     timeout_node = experimental.get('mcp_timeout')
     if timeout_node is None:
-        raise NativeConfigError('experimental.mcp_timeout is required by the OC2 Runtime')
-    return _integer(timeout_node, 'experimental.mcp_timeout', 1000, 600000)
+        raise NativeConfigError('x-opencode.sandbox.experimental.mcp_timeout is required by the OC2 Runtime')
+    return _integer(timeout_node, 'x-opencode.sandbox.experimental.mcp_timeout', 1000, 600000)
 
 
 def _model_configuration(
     top: dict[str, Node],
 ) -> tuple[str, tuple[V2ProviderSelection, ...], tuple[str, ...]]:
-    settings_node = top.get('opencode_v2')
+    opencode_node = top.get('x-opencode')
+    opencode = _mapping(opencode_node, 'x-opencode') if opencode_node is not None else {}
+    settings_node = opencode.get('sandbox')
     if settings_node is None:
-        raise NativeConfigError('opencode_v2 model configuration is required')
-    settings = _mapping(settings_node, 'opencode_v2')
-    required = {'default_model', 'deny_provider_fallback', 'deny_guest_auth', 'providers'}
-    if not required <= set(settings) or set(settings) - required - {'allowed_models'}:
-        raise NativeConfigError('opencode_v2 fields are invalid')
-    default_model_node = settings.get('default_model')
+        settings_node = top.get('opencode_v2')
+    if settings_node is None:
+        raise NativeConfigError('x-opencode.sandbox model configuration is required')
+    settings = _mapping(settings_node, 'x-opencode.sandbox')
+    required = {'deny_provider_fallback', 'deny_guest_auth', 'providers'}
+    model_node = opencode.get('models')
+    optional = (
+        {'experimental', 'shell', 'snapshot'}
+        if model_node is not None else {
+            'allowed_models', 'default_model', 'enabled_providers',
+            'experimental', 'shell', 'snapshot',
+        }
+    )
+    if not required <= set(settings) or set(settings) - required - optional:
+        raise NativeConfigError('x-opencode.sandbox fields are invalid')
+    if model_node is not None:
+        model_settings = _mapping(model_node, 'x-opencode.models')
+        if set(model_settings) != {'default_model', 'allowed_models'}:
+            raise NativeConfigError('x-opencode.models fields are invalid')
+    else:
+        model_settings = {
+            key: settings[key] for key in ('default_model', 'allowed_models')
+            if key in settings
+        }
+        if 'default_model' not in model_settings:
+            raise NativeConfigError('x-opencode.models.default_model is required')
+    default_model_node = model_settings.get('default_model')
     providers_node = settings.get('providers')
-    catalog_node = top.get('provider')
+    catalog_node = opencode.get('providers')
+    if catalog_node is None:
+        catalog_node = top.get('provider')
     if default_model_node is None or providers_node is None or catalog_node is None:
-        raise NativeConfigError('opencode_v2 model/provider fields are required')
-    default_model = _string(default_model_node, 'opencode_v2.default_model')
+        raise NativeConfigError('x-opencode model/provider fields are required')
+    default_model = _string(default_model_node, 'x-opencode.sandbox.default_model')
     if _boolean(settings.get('deny_provider_fallback'), 'deny_provider_fallback') is not True:
         raise NativeConfigError('provider fallback must remain denied')
     if _boolean(settings.get('deny_guest_auth'), 'deny_guest_auth') is not True:
         raise NativeConfigError('Guest authentication must remain denied')
-    providers = _mapping(providers_node, 'opencode_v2.providers')
+    providers = _mapping(providers_node, 'x-opencode.sandbox.providers')
     if set(providers) - {'openai', 'cloudflare-ai-gateway-custom'}:
         raise NativeConfigError('unapproved OpenCode v2 provider')
-    catalog = _mapping(catalog_node, 'provider')
+    catalog = _mapping(catalog_node, 'x-opencode.providers')
     allowed: set[str] = set()
     selections: list[V2ProviderSelection] = []
     for provider_id, provider_node in providers.items():
-        selection = _mapping(provider_node, 'opencode_v2.providers.' + provider_id)
+        selection = _mapping(provider_node, 'x-opencode.sandbox.providers.' + provider_id)
         if set(selection) != {'enabled', 'auth_method'}:
             raise NativeConfigError('provider selection fields are invalid')
         enabled = _boolean(selection['enabled'], 'provider.enabled')
@@ -354,30 +385,30 @@ def _model_configuration(
         source_node = catalog.get(provider_id)
         if source_node is None:
             raise NativeConfigError('enabled provider catalog is missing')
-        source = _mapping(source_node, 'provider.' + provider_id)
+        source = _mapping(source_node, 'x-opencode.providers.' + provider_id)
         if provider_id == 'openai':
             models_node = source.get('whitelist')
             if models_node is None:
-                raise NativeConfigError('provider.openai.whitelist is required')
-            for model_node in _sequence(models_node, 'provider.openai.whitelist'):
+                raise NativeConfigError('x-opencode.providers.openai.whitelist is required')
+            for model_node in _sequence(models_node, 'x-opencode.providers.openai.whitelist'):
                 allowed.add('openai/' + _string(model_node, 'OpenAI model'))
         else:
             models_node = source.get('models')
             if models_node is None:
                 raise NativeConfigError('Cloudflare Custom model catalog is missing')
-            models = _mapping(models_node, 'provider.' + provider_id + '.models')
+            models = _mapping(models_node, 'x-opencode.providers.' + provider_id + '.models')
             allowed.update(provider_id + '/' + model for model in models)
     if not allowed or default_model not in allowed:
         raise NativeConfigError('default model is not in an enabled APM provider catalog')
-    models_node = settings.get('allowed_models')
+    models_node = model_settings.get('allowed_models')
     if models_node is not None:
         configured = tuple(
-            _string(item, 'opencode_v2.allowed_models entry')
-            for item in _sequence(models_node, 'opencode_v2.allowed_models')
+            _string(item, 'x-opencode.sandbox.allowed_models entry')
+            for item in _sequence(models_node, 'x-opencode.sandbox.allowed_models')
         )
         if (not configured or len(configured) != len(set(configured))
                 or not set(configured) <= allowed or default_model not in configured):
-            raise NativeConfigError('opencode_v2.allowed_models is not a valid provider subset')
+            raise NativeConfigError('x-opencode.sandbox.allowed_models is not a valid provider subset')
         allowed = set(configured)
     return default_model, tuple(selections), tuple(sorted(allowed))
 
@@ -428,8 +459,11 @@ def parse_apm_native(
     if root is None:
         raise NativeConfigError('apm.yml is empty')
     top = _mapping(root, 'apm.yml')
+    opencode_node = top.get('x-opencode')
+    opencode = _mapping(opencode_node, 'x-opencode') if opencode_node is not None else {}
     model_configuration = (
-        _model_configuration(top) if 'opencode_v2' in top else None
+        _model_configuration(top)
+        if 'sandbox' in opencode or 'opencode_v2' in top else None
     )
     if model_configuration is None:
         default_model = None
@@ -508,7 +542,7 @@ def parse_apm_native(
         raise NativeConfigError('x-oc2-agents must select the fixed Native Agent set')
     selections: list[AgentSelection] = []
     if selected_agents and default_model is None:
-        raise NativeConfigError('Native Agents require opencode_v2 model configuration')
+        raise NativeConfigError('Native Agents require x-opencode.sandbox model configuration')
     expected_modes = {AgentName.HEPHAESTUS: AgentMode.PRIMARY, AgentName.ORACLE: AgentMode.SUBAGENT}
     if selected_agents:
         for name, agent_node in agent_nodes.items():

@@ -31,7 +31,9 @@ VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?
 
 def canonical_versions(manifest: dict) -> dict[str, str]:
     """Resolve Host TUI versions from their existing canonical declarations."""
-    declarations = manifest.get("plugin", [])
+    opencode = manifest.get("x-opencode")
+    plugins = opencode.get("plugins") if isinstance(opencode, dict) else None
+    declarations = plugins.get("packages", []) if isinstance(plugins, dict) else []
     if not isinstance(declarations, list):
         raise RuntimeError("invalid canonical plugin version declarations")
 

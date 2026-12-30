@@ -82,27 +82,6 @@ APM_STANDARD_KEYS = frozenset({
 # (src/apm_cli/models/extension_keys.py, req-ext-001).
 _EXTENSION_KEY_RE = re.compile(r"^x-[a-z][a-z0-9-]*$")
 
-# Project-specific top-level keys that stay only until their consumers are
-# replaced by the V3 tasks and deleted in Task 5 (design §5). Task 1's
-# inventory names the live consumers:
-#   - V1 OpenCode config passthrough (generate-opencode-jsonc.py):
-#     default_agent, agent, shell, snapshot, plugin, disabled_providers,
-#     permission, compaction, tool_output, share, lsp, instructions, watcher,
-#     enabled_providers, experimental
-#   - shared model catalog (V1 generator, V2 sync, Sandbox loaders, tests):
-#     provider
-#   - Host V2 + Sandbox selection (sync_models.py, oc2_native.py): opencode_v2
-#   - legacy listing blocks with no remaining reader; Task 5 deletion
-#     candidates: skills, exports
-# This set must shrink as migration lands: when a key's last consumer is
-# retired, remove the key from apm.yml AND from this set together.
-LEGACY_PROJECT_KEYS = frozenset({
-    "default_agent", "agent", "shell", "snapshot", "plugin", "disabled_providers",
-    "permission", "compaction", "tool_output", "share", "lsp", "instructions",
-    "watcher", "enabled_providers", "experimental", "provider", "opencode_v2",
-    "skills", "exports",
-})
-
 VERSION_KEYS = ("apm", "opencode", "uv")
 # Strict pinned scalars: exact X.Y.Z or prerelease X.Y.Z-<token>/build
 # metadata; no "latest", no ranges, no leading "v", no whitespace.
@@ -188,13 +167,11 @@ def _reject_duplicate_top_keys(path: Path, text: str) -> None:
 
 
 def _reject_unknown_top_keys(path: Path, data: dict) -> None:
-    """Refuse top-level keys that are neither standard, x-*, nor documented
-    legacy keys (design §4.3: unknown custom keys fail closed)."""
+    """Refuse top-level keys outside APM's standard and vendor extension sets."""
     unknown = [
         key for key in data
         if not (key in APM_STANDARD_KEYS
-                or _EXTENSION_KEY_RE.fullmatch(key)
-                or key in LEGACY_PROJECT_KEYS)
+                or _EXTENSION_KEY_RE.fullmatch(key))
     ]
     if unknown:
         raise ManifestContractError(
@@ -352,11 +329,10 @@ def _bootstrap_versions(path: Path) -> dict[str, str]:
 # receipt field rules and JSON hashing, and prepare_opencode_v2.py +
 # oc2_native.py own the fail-closed Sandbox selection chain.
 #
-# The host render reads the x-opencode block (v3 SSOT) and keeps one
-# transitional consistency rule per legacy mirror (enabled_providers and
-# opencode_v2). The sandbox render reads the legacy opencode_v2 selection
-# (its remaining consumer) and compares it against x-opencode.sandbox; the
-# migration of that selection source into x-opencode.sandbox is a later task.
+# The Host and Sandbox renderers read the namespaced x-opencode catalog and
+# selections. Legacy-shape fallback is restricted to older direct callers and
+# fixtures; the repository manifest itself is validated against the APM
+# standard/extension contract before rendering.
 
 class ConfigContractError(RuntimeError):
     """An OpenCode V2 render/merge/validate contract violation (fail closed)."""
@@ -364,14 +340,13 @@ class ConfigContractError(RuntimeError):
 
 _MANAGED_MODEL_KEYS = ("model", "providers", "policies")
 
-_X_OPENCODE_KEYS = frozenset({"host", "sandbox"})
+_X_OPENCODE_KEYS = frozenset({"plugins", "providers", "models", "host", "sandbox"})
 _X_OPENCODE_HOST_KEYS = frozenset({
-    "enabled_providers", "native_providers", "default_model",
-    "allowed_models",
+    "enabled_providers", "native_providers", "default_model", "allowed_models",
 })
 _X_OPENCODE_SANDBOX_KEYS = frozenset({
-    "enabled_providers", "default_model",
-    "deny_provider_fallback", "deny_guest_auth",
+    "enabled_providers", "providers", "deny_provider_fallback", "deny_guest_auth",
+    "experimental", "shell", "snapshot", "default_model", "allowed_models",
 })
 _POLICY_EFFECTS = frozenset({"allow", "deny"})
 _APM_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -477,7 +452,11 @@ def _render_host(
     host = section.get("host")
     if not isinstance(host, dict):
         raise ConfigContractError("x-opencode.host section is missing from the SSOT")
-    unknown = set(host) - _X_OPENCODE_HOST_KEYS
+    host_keys = (
+        {"enabled_providers", "native_providers"}
+        if "models" in section else _X_OPENCODE_HOST_KEYS
+    )
+    unknown = set(host) - host_keys
     if unknown:
         raise ConfigContractError(f"x-opencode.host has unexpected key(s) {sorted(unknown)}")
 
@@ -486,50 +465,52 @@ def _render_host(
     if set(enabled) != set(models.PROVIDERS) or len(enabled) != len(models.PROVIDERS):
         raise ConfigContractError(
             "Host V2 provider parity scope changed; explicit owner decision required")
-    legacy = _string_list(manifest.get("enabled_providers"), "enabled_providers")
-    if legacy != enabled:
+    legacy_enabled = manifest.get("enabled_providers")
+    if legacy_enabled is not None and _string_list(
+            legacy_enabled, "enabled_providers") != enabled:
         raise ConfigContractError(
-            "Host V2 provider parity scope changed; explicit owner decision required "
-            "(legacy enabled_providers must mirror x-opencode.host)")
-
+            "Host V2 provider parity scope changed; explicit owner decision required")
     native = _string_list(
         host.get("native_providers"), "x-opencode.host.native_providers")
     if set(native) != {models.CLAUDE_AGENT_PROVIDER}:
         raise ConfigContractError(
             "x-opencode.host.native_providers must select exactly [claude-agent]")
 
-    default_model = host.get("default_model")
+    model_selection = section.get("models", host)
+    if not isinstance(model_selection, dict):
+        raise ConfigContractError("x-opencode.models section is missing from the SSOT")
+    default_model = model_selection.get("default_model")
     if not isinstance(default_model, str) or not default_model:
-        raise ConfigContractError("x-opencode.host.default_model must be a model id")
+        raise ConfigContractError("x-opencode.models.default_model must be a model id")
     allowed = _string_list(
-        host.get("allowed_models"), "x-opencode.host.allowed_models")
+        model_selection.get("allowed_models"), "x-opencode.models.allowed_models")
     if (not allowed or len(allowed) != len(set(allowed))
             or default_model not in allowed):
         raise ConfigContractError(
-            "x-opencode.host.default_model must be inside x-opencode.host.allowed_models")
+            "x-opencode.models.default_model must be inside x-opencode.models.allowed_models")
 
-    catalog = manifest.get("provider")
-    legacy_v2 = manifest.get("opencode_v2")
-    if not isinstance(catalog, dict) or not isinstance(legacy_v2, dict):
-        raise ConfigContractError(
-            "the legacy provider catalog and opencode_v2 selection must stay declared")
+    catalog = section.get("providers", manifest.get("provider"))
+    sandbox = section.get("sandbox")
+    legacy_sandbox = manifest.get("opencode_v2")
+    if isinstance(legacy_sandbox, dict):
+        sandbox = {**legacy_sandbox}
+        if "default_model" in sandbox:
+            model_selection = sandbox
+    if not isinstance(catalog, dict) or not isinstance(sandbox, dict):
+        raise ConfigContractError("x-opencode provider catalog and sandbox selection are required")
 
-    # Transitional parity against the legacy mirrors (design §4.1). The
-    # validators are reused verbatim so their fail-closed messages keep the
-    # established wording; opencode_v2 stays authoritative until Task 5.
+    # Validate the target-specific model selections against the shared catalog.
     try:
-        legacy_ids, legacy_default = models._validate_model_selection(legacy_v2)
-        models._validate_sandbox_provider_selection(legacy_v2)
+        sandbox_selection = {**sandbox, **model_selection}
+        sandbox_ids, sandbox_default = models._validate_model_selection(sandbox_selection)
+        models._validate_sandbox_provider_selection(sandbox)
         builtins = models._builtin_providers(catalog)
         models._validate_selected_models(allowed, catalog, builtins)
     except RuntimeError as exc:
         raise ConfigContractError(str(exc)) from exc
-    if legacy_default != default_model:
+    if (sandbox_default != default_model or set(sandbox_ids) != set(allowed)):
         raise ConfigContractError(
-            "x-opencode.host.default_model does not match the legacy opencode_v2 selection")
-    if set(legacy_ids) != set(allowed):
-        raise ConfigContractError(
-            "x-opencode.host.allowed_models do not match the legacy opencode_v2 selection")
+            "Host and Sandbox model selections must stay aligned")
 
     try:
         providers: dict[str, Any] = dict(builtins)
@@ -568,37 +549,30 @@ def _render_sandbox(manifest: dict) -> dict:
     """Render the fail-closed Sandbox V2 config via the verified exporter."""
     native_module, exporter = _load_sandbox_modules()
     section = _x_opencode_sections(manifest)
-    sandbox = section.get("sandbox")
+    sandbox = section.get("sandbox", manifest.get("opencode_v2"))
     if not isinstance(sandbox, dict):
         raise ConfigContractError("x-opencode.sandbox section is missing from the SSOT")
-    unknown = set(sandbox) - _X_OPENCODE_SANDBOX_KEYS
+    sandbox_keys = (
+        {"providers", "deny_provider_fallback", "deny_guest_auth",
+         "experimental", "shell", "snapshot"}
+        if "models" in section else _X_OPENCODE_SANDBOX_KEYS
+    )
+    unknown = set(sandbox) - sandbox_keys
     if unknown:
         raise ConfigContractError(f"x-opencode.sandbox has unexpected key(s) {sorted(unknown)}")
     if (sandbox.get("deny_provider_fallback") is not True
             or sandbox.get("deny_guest_auth") is not True):
         raise ConfigContractError("x-opencode.sandbox deny flags must remain denied")
-    selected_providers = _string_list(
-        sandbox.get("enabled_providers"), "x-opencode.sandbox.enabled_providers")
-    sandbox_default = sandbox.get("default_model")
+    model_selection = section.get("models", sandbox)
+    if not isinstance(model_selection, dict):
+        raise ConfigContractError("x-opencode.models section is missing from the SSOT")
+    sandbox_default = model_selection.get("default_model")
     if not isinstance(sandbox_default, str) or not sandbox_default:
-        raise ConfigContractError("x-opencode.sandbox.default_model must be a model id")
+        raise ConfigContractError("x-opencode.models.default_model must be a model id")
 
-    # Transitional parity (design §4.1): x-opencode.sandbox must mirror the
-    # legacy opencode_v2 selection, which stays authoritative for now.
-    legacy_v2 = manifest.get("opencode_v2")
-    if not isinstance(legacy_v2, dict) or not isinstance(legacy_v2.get("providers"), dict):
-        raise ConfigContractError(
-            "the legacy opencode_v2 provider selection must stay declared")
-    if set(selected_providers) != set(legacy_v2["providers"]):
-        raise ConfigContractError(
-            "x-opencode.sandbox enabled providers do not match the legacy opencode_v2 selection")
-    if legacy_v2.get("default_model") != sandbox_default:
-        raise ConfigContractError(
-            "x-opencode.sandbox.default_model does not match the legacy opencode_v2 selection")
-
-    catalog = manifest.get("provider")
+    catalog = section.get("providers", manifest.get("provider"))
     if not isinstance(catalog, dict):
-        raise ConfigContractError("APM provider catalog is missing")
+        raise ConfigContractError("x-opencode provider catalog is missing")
     try:
         import yaml  # lazy: the bootstrap path must never import PyYAML
 

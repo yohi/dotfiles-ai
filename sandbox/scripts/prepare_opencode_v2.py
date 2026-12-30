@@ -478,13 +478,18 @@ def _read_apm_source(root: Path, *, verification_only: bool = False) -> APMConfi
         native_config = parse_apm_native(raw, verification_only=verification_only)
     except NativeConfigError as exc:
         raise ExportError("invalid OC2 native configuration") from exc
-    shell = normalized.get("shell", "bash")
-    snapshot = normalized.get("snapshot", True)
+    opencode = _mapping(normalized.get("x-opencode", {}), "x-opencode")
+    sandbox = _mapping(opencode.get("sandbox", {}), "x-opencode.sandbox")
+    shell = sandbox.get("shell", normalized.get("shell", "bash"))
+    snapshot = sandbox.get("snapshot", normalized.get("snapshot", True))
     if type(shell) is not str or shell not in {"bash", "sh", "zsh"}:
         raise ExportError("apm.yml shell is not approved")
     if type(snapshot) is not bool:
         raise ExportError("apm.yml snapshot must be a boolean")
-    provider_catalog = _mapping(normalized.get("provider", {}), "provider")
+    provider_catalog = _mapping(
+        opencode.get("providers", normalized.get("provider", {})),
+        "x-opencode.providers",
+    )
     v2_settings = None if verification_only else _parse_v2_settings(provider_catalog, native_config)
     v2_config = _build_v2_config(v2_settings, provider_catalog) if v2_settings is not None else None
     if v2_config is not None and native_config.agents:

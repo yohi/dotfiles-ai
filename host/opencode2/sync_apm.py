@@ -378,7 +378,9 @@ def _project_plugin_declarations(
     source: dict, allowlist: list[str], *,
     freedom_policy: dict[str, object] | None = None,
 ) -> list[HostPlugin]:
-    declarations = source.get("plugin")
+    opencode = source.get("x-opencode")
+    plugins = opencode.get("plugins") if isinstance(opencode, dict) else None
+    declarations = plugins.get("packages") if isinstance(plugins, dict) else None
     if (not isinstance(declarations, list)
             or any(not isinstance(item, str) or not item for item in declarations)):
         stop("APM plugin declarations must be a list of nonempty strings")

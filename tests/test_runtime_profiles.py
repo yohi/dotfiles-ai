@@ -111,7 +111,10 @@ def test_host_projection(manifest):
     keys = (personal.providers | work.providers) - native
     providers: dict[str, Any] = {key: {} for key in keys}
     providers["amazon-bedrock"] = {
-        "models": {model: {"modelID": model} for model in manifest["provider"]["amazon-bedrock"]["whitelist"]}
+        "models": {
+            model: {"modelID": model}
+            for model in manifest["x-opencode"]["providers"]["amazon-bedrock"]["whitelist"]
+        }
     }
     providers["openai"] = {"models": {"gpt-6-luna": {"modelID": "gpt-6-luna"}}}
     base = {"providers": providers, "model": "openai/gpt-6-luna", "plugins": ["fixture"]}

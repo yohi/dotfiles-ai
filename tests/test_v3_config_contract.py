@@ -100,6 +100,8 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
             "targets: *versions\n"
         ),
         "unknown custom key": _minimal_manifest(extra="mystery_field: true\n"),
+        "known legacy unprefixed key": _minimal_manifest(
+            extra="default_agent: sisyphus\n"),
         "invalid version value": _minimal_manifest(versions_block=(
             "x-versions:\n"
             "  apm: latest\n"
@@ -118,7 +120,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
     # read_versions enforces the x-versions shape. Both fail closed.
     _LOAD_VIOLATIONS = {
         "duplicate top-level key", "yaml anchor and alias",
-        "unknown custom key", "not a mapping",
+        "unknown custom key", "known legacy unprefixed key", "not a mapping",
     }
     _VERSION_VIOLATIONS = {
         "invalid version value", "non-mapping x-versions", "missing version keys",
@@ -370,6 +372,20 @@ def test_owner_opencode_jsonc_does_not_override_managed_ssot(
         assert not re.search(rf'(?m)^  "{key}"\s*:', text), (
             f"{key} is managed by apm.yml and must not be redefined in JSONC")
     assert '"opencode-vibeguard@latest"' not in text
+
+
+def test_project_manifest_uses_only_apm_standard_or_extension_keys() -> None:
+    mod = _module()
+    manifest = mod.load_manifest(MANIFEST)
+
+    assert all(
+        key in mod.APM_STANDARD_KEYS or mod._EXTENSION_KEY_RE.fullmatch(key)
+        for key in manifest
+    )
+    assert not {
+        "default_agent", "agent", "plugin", "provider", "opencode_v2",
+        "enabled_providers", "experimental", "exports", "skills",
+    } & set(manifest)
 
 
 # ---------------------------------------------------------------------------
@@ -824,7 +840,7 @@ def _host_plugins(mod, sync_apm_mod) -> list:
 def _package_pin(manifest: dict, package_name: str) -> str:
     packages = [
         entry.get("package") if isinstance(entry, dict) else entry
-        for entry in manifest["plugin"]
+        for entry in manifest["x-opencode"]["plugins"]["packages"]
     ]
     matches = [
         package
@@ -872,12 +888,12 @@ class TestHostNativeRender:
     def test_plugin_package_name_is_parsed_before_url_reference(self) -> None:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
-        manifest["plugin"][0] = (
+        manifest["x-opencode"]["plugins"]["packages"][0] = (
             "superpowers@git+ssh://git@github.com/obra/superpowers.git#v0.0.0")
 
         rendered = mod.render_opencode_config(manifest, "host")
 
-        assert rendered["plugins"][0] == manifest["plugin"][0]
+        assert rendered["plugins"][0] == manifest["x-opencode"]["plugins"]["packages"][0]
 
     def test_host_preserves_existing_provider_set(self) -> None:
         mod = _module()
@@ -887,6 +903,15 @@ class TestHostNativeRender:
         # Native V2 catalog provider stays empty (no V1 whitelist on purpose).
         assert providers["ollama-cloud"] == {}
         assert providers["openai"]["models"]["gpt-6-luna"] == {"modelID": "gpt-6-luna"}
+
+    def test_host_render_uses_namespaced_providers_without_legacy_enabled_list(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        assert "enabled_providers" not in manifest
+
+        rendered = mod.render_opencode_config(manifest, "host")
+
+        assert len(rendered["policies"]) == len(manifest["x-opencode"]["host"]["enabled_providers"]) + 2
         policies = rendered["policies"]
         assert policies[0] == {"action": "provider.use", "resource": "*",
                                "effect": "deny"}
@@ -1103,6 +1128,22 @@ class TestSandboxNativeRender:
         assert set(rendered) == {"model", "providers", "policies"}
         assert set(rendered["providers"]) == {"openai", "cloudflare-ai-gateway-custom"}
         assert rendered["model"] == "openai/gpt-6-luna"
+
+    def test_sandbox_render_uses_namespaced_model_catalog_without_legacy_sections(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        assert "opencode_v2" not in manifest
+        assert "provider" not in manifest
+        assert "enabled_providers" not in manifest["x-opencode"]["sandbox"]
+        assert "default_model" not in manifest["x-opencode"]["host"]
+        assert "allowed_models" not in manifest["x-opencode"]["host"]
+        assert "default_model" not in manifest["x-opencode"]["sandbox"]
+        assert "allowed_models" not in manifest["x-opencode"]["sandbox"]
+        assert manifest["x-opencode"]["models"]["default_model"] == "openai/gpt-6-luna"
+
+        rendered = mod.render_opencode_config(manifest, "sandbox")
+
+        assert rendered["model"] == manifest["x-opencode"]["models"]["default_model"]
         assert set(rendered["providers"]["openai"]["models"]) == {"gpt-6-luna"}
 
         custom = rendered["providers"]["cloudflare-ai-gateway-custom"]
@@ -1120,6 +1161,27 @@ class TestSandboxNativeRender:
         }
         assert set(custom["models"]) == {"custom-ollama-cloud/kimi-k2.7-code"}
         assert rendered["policies"] == _SANDBOX_EXPECTED_POLICIES
+
+    def test_sandbox_render_accepts_legacy_mirror_shape_for_direct_callers(self) -> None:
+        mod = _module()
+        current = mod.load_manifest(MANIFEST)
+        legacy = copy.deepcopy(current)
+        opencode = legacy["x-opencode"]
+        models = opencode.pop("models")
+        legacy["provider"] = opencode.pop("providers")
+        opencode["host"].update(models)
+        sandbox = opencode.pop("sandbox")
+        legacy["experimental"] = sandbox["experimental"]
+        sandbox_provider_selections = sandbox["providers"]
+        legacy["opencode_v2"] = {
+            **models,
+            "deny_provider_fallback": sandbox["deny_provider_fallback"],
+            "deny_guest_auth": sandbox["deny_guest_auth"],
+            "providers": sandbox_provider_selections,
+        }
+
+        assert mod.render_opencode_config(legacy, "sandbox") == mod.render_opencode_config(
+            current, "sandbox")
 
     def test_sandbox_cannot_inherit_unapproved_provider(self) -> None:
         mod = _module()

@@ -23,6 +23,7 @@ def profile(tmp_path: Path) -> tuple[Path, dict[str, Any], Path]:
 
 
 def _pin(manifest, name):
+    packages = manifest["x-opencode"]["plugins"]["packages"]
     if name == tui.SIBYL:
         artifact = manifest["x-oc2-phase4"]["artifacts"]["sibyl"]
         return f"{artifact['package']}@{artifact['version']}"
@@ -30,7 +31,7 @@ def _pin(manifest, name):
         version = manifest[tui.SECTION]["plugins"][name]["version"]
         return f"@yohi/{name}@{version}"
     prefix = f"@yohi/{name}@"
-    return next(package for package in manifest["plugin"] if package.startswith(prefix))
+    return next(package for package in packages if package.startswith(prefix))
 
 
 def test_check_apply_idempotent_and_disabled(profile):
@@ -129,10 +130,11 @@ def test_version_upgrade_retains_options(profile):
     current["plugins"][0]["options"]["debug"] = True
     path.write_text(json.dumps(current))
     # Synthetic version exercises prerelease pin reconciliation independently of releases.
-    manifest["plugin"] = [
+    packages = manifest["x-opencode"]["plugins"]["packages"]
+    manifest["x-opencode"]["plugins"]["packages"] = [
         f"@yohi/{tui.HERDR}@99.0.0-alpha.1"
         if entry.startswith(f"@yohi/{tui.HERDR}@") else entry
-        for entry in manifest["plugin"]
+        for entry in packages
     ]
     tui.sync(home, manifest=manifest, write=True)
     assert json.loads(path.read_text())["plugins"][0] == {
@@ -146,10 +148,11 @@ def test_host_tui_versions_come_from_canonical_package_declarations(
 ) -> None:
     """Use canonical manifest package declarations for generated TUI pins."""
     home, manifest, path = profile
-    manifest["plugin"] = [
+    packages = manifest["x-opencode"]["plugins"]["packages"]
+    manifest["x-opencode"]["plugins"]["packages"] = [
         "@yohi/opencode-agent-graph@99.0.0-alpha.1"
         if entry.startswith("@yohi/opencode-agent-graph@") else entry
-        for entry in manifest["plugin"]
+        for entry in packages
     ]
     manifest["x-oc2-phase4"]["artifacts"]["sibyl"]["version"] = "99.0.1"
 
@@ -160,6 +163,23 @@ def test_host_tui_versions_come_from_canonical_package_declarations(
     assert "@yohi/sibyl@99.0.1" in packages
 
 
+def test_host_tui_reads_plugin_pins_from_namespaced_settings(profile):
+    home, manifest, path = profile
+    extension = manifest.setdefault("x-opencode", {})
+    extension["plugins"] = {
+        "packages": [
+            "@yohi/herdr-opencode-child-panes@99.0.0"
+            if entry.startswith("@yohi/herdr-opencode-child-panes@") else entry
+            for entry in manifest["x-opencode"]["plugins"]["packages"]
+        ],
+    }
+
+    tui.sync(home, manifest=manifest, write=True)
+
+    packages = [entry["package"] for entry in json.loads(path.read_text())["plugins"]]
+    assert "@yohi/herdr-opencode-child-panes@99.0.0" in packages
+
+
 @pytest.mark.parametrize("change", ["missing", "ambiguous"])
 def test_missing_or_ambiguous_plugin_version_is_refused(
     profile: tuple[Path, dict[str, Any], Path],
@@ -167,12 +187,12 @@ def test_missing_or_ambiguous_plugin_version_is_refused(
 ) -> None:
     """Reject missing or ambiguous canonical plugin pins without changing config."""
     home, manifest, path = profile
-    manifest["plugin"] = [
-        entry for entry in manifest["plugin"]
+    manifest["x-opencode"]["plugins"]["packages"] = [
+        entry for entry in manifest["x-opencode"]["plugins"]["packages"]
         if not entry.startswith(f"@yohi/{tui.HERDR}@")
     ]
     if change == "ambiguous":
-        manifest["plugin"].extend([
+        manifest["x-opencode"]["plugins"]["packages"].extend([
             f"@yohi/{tui.HERDR}@2.4.0",
             f"@yohi/{tui.HERDR}@2.4.1",
         ])
@@ -189,9 +209,9 @@ def test_missing_or_ambiguous_plugin_version_is_refused(
 def test_non_exact_manifest_pin_refused(profile, version):
     home, manifest, path = profile
     prefix = f"@yohi/{tui.HERDR}@"
-    manifest["plugin"] = [
+    manifest["x-opencode"]["plugins"]["packages"] = [
         f"{prefix}{version}" if entry.startswith(prefix) else entry
-        for entry in manifest["plugin"]
+        for entry in manifest["x-opencode"]["plugins"]["packages"]
     ]
     path.write_text('{"plugins":["other"]}')
     before = path.read_bytes()
