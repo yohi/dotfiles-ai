@@ -367,6 +367,50 @@ class APMHostV2Tests(unittest.TestCase):
         }])
         self.assertEqual(work, [freedom])
 
+    def test_freedom_v3_accepts_empty_murrue_override_for_personal_only(self) -> None:
+        """Allow Murrue registration without granting it Nexus tools."""
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        freedom = _package_pin('@yohi/freedom')
+        policy = _freedom_v3_policy()
+        policy['agents']['freedom/murrue'] = {}
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-freedom-permission-v3': {'enabled': True, 'policy': policy},
+            'dependencies': _freedom_v3_dependencies(),
+            'plugin': [freedom],
+        }
+
+        personal = project_plugins(manifest, runtime_profile='personal')
+        work = project_plugins(manifest, runtime_profile='work')
+
+        self.assertEqual(personal, [{
+            'package': freedom,
+            'options': {'policy': policy},
+        }])
+        self.assertEqual(work, [freedom])
+        self.assertEqual(personal[0]['options']['policy']['agents']['freedom/murrue'], {})
+        self.assertEqual(
+            personal[0]['options']['policy']['agents']['freedom/kira'],
+            policy['agents']['freedom/kira'],
+        )
+
+    def test_freedom_v3_rejects_nonempty_murrue_override(self) -> None:
+        """Do not permit Murrue MCP additions through Permission v3."""
+        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        policy = _freedom_v3_policy()
+        policy['agents']['freedom/murrue'] = {
+            'mcp': [{'server': 'nexus', 'tool': 'semantic_search', 'effect': 'allow'}],
+        }
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-freedom-permission-v3': {'enabled': True, 'policy': policy},
+            'dependencies': _freedom_v3_dependencies(),
+            'plugin': [_package_pin('@yohi/freedom')],
+        }
+
+        with self.assertRaisesRegex(RuntimeError, 'x-freedom-permission-v3.policy'):
+            project_plugins(manifest, runtime_profile='personal')
+
     def test_freedom_v3_disabled_preserves_legacy_plugin_string(self) -> None:
         """Keep the legacy Freedom plugin string when v3 is disabled."""
         project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']

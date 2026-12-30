@@ -76,9 +76,9 @@ x-host-v2-plugins:
   #   path: "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl"
 
 # Freedom Permission v3 is projected only for an explicitly enabled Personal
-# runtime. Keep the fixed policy here; disabled means the legacy Plugin string.
+# runtime. Murrue's empty override enables its native primary without Nexus MCP.
 x-freedom-permission-v3:
-  enabled: false
+  enabled: true
   policy:
     version: 3
     profiles: {}
@@ -134,6 +134,7 @@ x-freedom-permission-v3:
           - {server: nexus, tool: get_symbol_source, effect: allow}
           - {server: nexus, tool: get_symbol_context, effect: allow}
           - {server: nexus, tool: index_status, effect: allow}
+      freedom/murrue: {}
 
 # Host native TUI only. Exact published versions; the CLI resolves packages.
 x-host-v2-tui-plugins:
@@ -421,9 +422,9 @@ plugin:
   - "oh-my-openagent@4.19.4"
   - "@nick-vi/opencode-type-inject@latest"
   - "opencode-vibeguard@latest"
-  - "@yohi/justice@6.14.0"
+  - "@yohi/justice@6.19.0"
   # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
-  - "@yohi/freedom@0.7.0"
+  - "@yohi/freedom@0.8.0"
   # Dual server/TUI package; the native resolver loads both entrypoints.
   - "@slkiser/opencode-quota@6.6.0"
   - "@yohi/akane@3.0.1"
