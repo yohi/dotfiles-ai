@@ -85,6 +85,8 @@ def _expected_projected_plugins() -> list[object]:
                          'implementer': ['implementer', 'mechanical', 'complex-implementer'],
                          'task-reviewer': 'reviewer', 'final-reviewer': 'final-reviewer',
                      }},
+                     'followSessionMove': {'enabled': True},
+                     'diagnostics': {'enabled': True},
                      'sessionState': {'enabled': True}}},
         _package_pin('@slkiser/opencode-quota'),
         _package_pin('@yohi/freedom'),

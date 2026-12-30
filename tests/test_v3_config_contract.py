@@ -910,6 +910,8 @@ class TestHostNativeRender:
                              "implementer": ["implementer", "mechanical", "complex-implementer"],
                              "task-reviewer": "reviewer", "final-reviewer": "final-reviewer",
                          }},
+                         "followSessionMove": {"enabled": True},
+                         "diagnostics": {"enabled": True},
                          "sessionState": {"enabled": True}}},
             _package_pin(manifest, "@slkiser/opencode-quota"),
             _package_pin(manifest, "@yohi/freedom"),
@@ -1015,7 +1017,9 @@ class TestHostNativeRender:
         selection = manifest["x-host-v2-plugins"]
         delegation = selection["justice_delegation"]
         del selection["justice_presets"]
+        del selection["justice_follow_session_move"]
         del selection["justice_session_state"]
+        del selection["justice_diagnostics"]
         assert {"package": justice, "options": {"delegation": delegation}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
@@ -1029,7 +1033,9 @@ class TestHostNativeRender:
         selection = manifest["x-host-v2-plugins"]
         presets = selection["justice_presets"]
         del selection["justice_delegation"]
+        del selection["justice_follow_session_move"]
         del selection["justice_session_state"]
+        del selection["justice_diagnostics"]
         assert {"package": justice, "options": {"presets": presets}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
@@ -1047,6 +1053,8 @@ class TestHostNativeRender:
         session_state = selection["justice_session_state"]
         del selection["justice_presets"]
         del selection["justice_delegation"]
+        del selection["justice_follow_session_move"]
+        del selection["justice_diagnostics"]
         assert {"package": justice, "options": {"sessionState": session_state}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
