@@ -51,9 +51,10 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 FREEDOM_PERMISSION_V3_KEY = "x-freedom-permission-v3"
-FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.7.0"
+FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.8.0"
 FREEDOM_NEXUS_APM_PACKAGE = "@yohi/nexus@3.0.0"
 FREEDOM_DEPLOYED_PIN = re.compile(r"@yohi/freedom@\d+\.\d+\.\d+")
+FREEDOM_PRIMARY_AGENT_ID = "freedom/murrue"
 FREEDOM_NEXUS_AGENT_IDS = frozenset({
     "freedom/kira",
     "freedom/andrew",
@@ -192,9 +193,17 @@ def _valid_freedom_policy(value: object) -> bool:
             or value["observe"]):
         return False
     agents = value["agents"]
-    if not isinstance(agents, dict) or set(agents) != FREEDOM_NEXUS_AGENT_IDS:
+    if (not isinstance(agents, dict)
+            or set(agents) not in (
+                FREEDOM_NEXUS_AGENT_IDS,
+                FREEDOM_NEXUS_AGENT_IDS | {FREEDOM_PRIMARY_AGENT_ID},
+            )):
         return False
     for agent, override in agents.items():
+        if agent == FREEDOM_PRIMARY_AGENT_ID:
+            if override != {}:
+                return False
+            continue
         if not isinstance(override, dict) or set(override) != {"mcp"}:
             return False
         rules = override["mcp"]
@@ -398,7 +407,7 @@ def _project_plugin_declarations(
             options["config"] = {"audit": deepcopy(selection["aegis_audit"])}
         elif plugin_id == "freedom" and freedom_policy is not None:
             if matches[0] != FREEDOM_PERMISSION_V3_PACKAGE:
-                stop("Freedom Permission v3 requires the pinned @yohi/freedom@0.7.0 package")
+                stop("Freedom Permission v3 requires the pinned @yohi/freedom@0.8.0 package")
             options["policy"] = deepcopy(freedom_policy)
         if options:
             projected.append({"package": matches[0], "options": options})

@@ -34,7 +34,25 @@ def test_canonical_host_renderer(manifest, name, providers):
     selected = contract["render_profile_host_config"](manifest, name)
     profile = resolve_profile(manifest, name)
     assert selected["model"] == profile.default_model
-    assert selected["plugins"] == base["plugins"]
+    freedom_pin = next(
+        item for item in base["plugins"]
+        if isinstance(item, str) and item.startswith("@yohi/freedom@")
+    )
+    freedom = next(
+        item for item in selected["plugins"]
+        if item == freedom_pin
+        or isinstance(item, dict) and item.get("package") == freedom_pin
+    )
+    other_base = [item for item in base["plugins"] if item != freedom_pin]
+    other_selected = [item for item in selected["plugins"] if item != freedom]
+    assert other_selected == other_base
+    if name == "personal":
+        assert freedom == {
+            "package": freedom_pin,
+            "options": {"policy": manifest["x-freedom-permission-v3"]["policy"]},
+        }
+    else:
+        assert freedom == freedom_pin
     allowed = {r["resource"] for r in selected["policies"] if r["effect"] == "allow"}
     assert allowed == profile.providers
     assert len(allowed) == providers

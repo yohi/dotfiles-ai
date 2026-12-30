@@ -899,6 +899,8 @@ class TestHostNativeRender:
         manifest = mod.load_manifest(MANIFEST)
         plugins = mod.render_opencode_config(manifest, "host")["plugins"]
         assert plugins == _host_plugins(mod, sync_apm_mod)
+        assert _package_pin(manifest, "@yohi/justice") == "@yohi/justice@6.19.0"
+        assert _package_pin(manifest, "@yohi/freedom") == "@yohi/freedom@0.8.0"
         # Host selection stays independent of Sandbox and native TUI-only pins.
         expected = [
             _package_pin(manifest, "superpowers"),
@@ -949,38 +951,48 @@ class TestHostNativeRender:
         baseline = mod.render_opencode_config(manifest, "sandbox")
         freedom = _package_pin(manifest, "@yohi/freedom")
         assert freedom in mod.render_opencode_config(manifest, "host")["plugins"]
+        manifest["x-freedom-permission-v3"]["enabled"] = False
         manifest["x-host-v2-plugins"]["allowlist"].remove("freedom")
         assert freedom not in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
-    def test_freedom_permission_v3_is_personal_only_and_default_off(self) -> None:
-        """Verify v3 defaults off and only projects policy options for Personal."""
+    def test_freedom_permission_v3_projects_murrue_for_personal_only(self) -> None:
+        """Project Murrue's empty override for Personal and keep opt-out behavior."""
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
         selection = manifest["x-freedom-permission-v3"]
         freedom = _package_pin(manifest, "@yohi/freedom")
 
-        assert selection["enabled"] is False
+        assert selection["enabled"] is True
+        assert selection["policy"]["agents"]["freedom/murrue"] == {}
         default_personal = mod.render_profile_host_config(manifest, "personal")
         default_work = mod.render_profile_host_config(manifest, "work")
-        assert freedom in default_personal["plugins"]
-        assert freedom in default_work["plugins"]
-
-        selection["enabled"] = True
-        personal = mod.render_profile_host_config(manifest, "personal")
-        work = mod.render_profile_host_config(manifest, "work")
-        freedom_options = next(
-            item for item in personal["plugins"]
+        personal_entry = next(
+            item for item in default_personal["plugins"]
             if isinstance(item, dict) and item.get("package") == freedom
         )
-        assert freedom_options == {
+        assert personal_entry == {
             "package": freedom,
             "options": {"policy": selection["policy"]},
         }
-        assert freedom in work["plugins"]
+        assert freedom in default_work["plugins"]
         assert not any(
             isinstance(item, dict) and item.get("package") == freedom
-            for item in work["plugins"]
+            for item in default_work["plugins"]
+        )
+
+        selection["enabled"] = False
+        disabled_personal = mod.render_profile_host_config(manifest, "personal")
+        assert freedom in disabled_personal["plugins"]
+        assert not any(
+            isinstance(item, dict) and item.get("package") == freedom
+            for item in disabled_personal["plugins"]
+        )
+
+        sandbox = mod.render_opencode_config(manifest, "sandbox")
+        assert not any(
+            isinstance(item, dict) and item.get("package") == freedom
+            for item in sandbox.get("plugins", [])
         )
 
     def test_akane_host_selection_does_not_change_sandbox_render(self) -> None:

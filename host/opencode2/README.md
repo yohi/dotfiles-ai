@@ -335,7 +335,7 @@ The reason codes intentionally exclude configuration values and credentials.
 
 ## Host V2 Freedom Agent Library
 
-Freedom `@yohi/freedom@0.7.0` is selected only for Host V2, after the
+Freedom `@yohi/freedom@0.8.0` is selected only for Host V2, after the
 existing server plugins, with OpenCode `2.5.1` (the upstream supported host).
 Use the canonical managed plugin list, not `opencode plugin add`.
 It registers eight agents (`freedom/kira`, `andrew`, `meyrin`, `lacus`,
@@ -348,25 +348,34 @@ Session Preparation and handoff are not enabled (upstream G3 failed).
 No fixed model is configured; the active profile's provider policy remains
 in force. Read-only roles are not an OS sandbox. Later hooks can override
 the guard, so actual co-load and permission behavior must be tested.
-The GitHub Packages artifact and actual Host V2 / TUI compatibility have
-not been validated by these configuration tests. Do not add Freedom to
-the isolated OC2 Sandbox or relax plugin/permission gates to load it.
+The v0.8.0 GitHub Packages artifact is published. These configuration tests
+do not prove artifact retrieval or actual Host V2 / TUI loading. Do not add
+Freedom to the isolated OC2 Sandbox or relax plugin/permission gates to load it.
 
 Permission Architecture v3 is configured through the Freedom-only
-`x-freedom-permission-v3` block in `apm.yml`; its `enabled` value is `false`
-by default. With it disabled, or for the Work runtime, the projected Freedom
-entry remains the legacy package string and no `options.policy` is added.
+`x-freedom-permission-v3` block in `apm.yml`. The current SSOT explicitly
+enables it for Personal. With it disabled, or for the Work runtime, the
+projected Freedom entry remains the legacy package string and no
+`options.policy` is added.
 
-When explicitly enabled for Personal, the single Host V2 writer projects the
-strict v3 policy to Freedom. Kira retains the built-in implementer profile;
-the other seven agents retain their built-in read-only profiles. Only
-`freedom/kira`, `freedom/andrew`, `freedom/meyrin`, `freedom/athrun`, and
+When enabled for Personal, the single Host V2 writer projects the strict v3
+policy to Freedom. Kira retains the built-in implementer profile; the other
+seven specialists retain their built-in read-only profiles. The policy also
+registers `freedom/murrue` as a Native Primary using its built-in orchestrator
+profile. Its empty override adds no MCP, Web, or Code Mode permission. It uses
+Freedom's built-in orchestrator profile and does not inherit the Nexus grants
+assigned to the five specialists.
+Only `freedom/kira`, `freedom/andrew`, `freedom/meyrin`, `freedom/athrun`, and
 `freedom/mu` receive exact Nexus 3.0.0 MCP rules for `semantic_search`,
 `grep_search`, `hybrid_search`, `get_context`, `get_file_outline`,
 `get_symbol_source`, `get_symbol_context`, and `index_status`. LSP navigation,
 `reindex`, unknown tools, and other MCP namespaces are not allowlisted.
 The policy does not add Native rules, Shell access, Code Mode, WebSearch,
 WebFetch, Session Preparation, or handoff.
+Murrue's upstream fixed ceiling denies direct edit and shell and restricts
+delegation to the eight Freedom specialists; specialist permissions remain
+separate. The default OpenCode agent is unchanged, and selecting Murrue in the
+Native TUI remains an explicit user action.
 
 The Nexus server in `apm.yml` sets `codemode: false`, and enabling the
 policy requires it. The built-in Freedom profiles deny `execute`, so Code Mode
@@ -383,7 +392,7 @@ permissions. Host/Plugin ordering and simultaneous Justice/Aegis loading
 remain separate runtime checks. Do not enable the policy in the normal
 runtime as part of an isolated test.
 
-Upstream: https://github.com/yohi/freedom/releases/tag/v0.7.0
+Upstream: https://github.com/yohi/freedom/releases/tag/v0.8.0
 
 ## Host V2 Akane and Sibyl
 
