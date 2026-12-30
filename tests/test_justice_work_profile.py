@@ -112,7 +112,16 @@ def test_projected_justice_profiles_and_freedom_bindings():
             assert category in result["policy"]["agents"][agent]["categories"]
         assert result["requests"]["controller"]["allowFallback"] is False
         assert result["requests"]["librarian"]["agent"] == "explore"
-        assert freedom_pin in host["plugins"]
+        freedom = next(
+            item for item in host["plugins"]
+            if (item == freedom_pin
+                or isinstance(item, dict) and item.get("package") == freedom_pin)
+        )
+        if name == "personal":
+            assert isinstance(freedom, dict)
+            assert freedom["options"]["policy"]["agents"]["freedom/murrue"] == {}
+        else:
+            assert freedom == freedom_pin
         justice = next(item for item in host["plugins"] if isinstance(item, dict)
                        and item["package"] == justice_pin)
         delegation = justice["options"]["delegation"]
@@ -130,7 +139,7 @@ def test_projected_justice_profiles_and_freedom_bindings():
             assert ids
             assert all(result["requests"][request_id]["agent"] == agent for request_id in ids)
 
-        other_plugins = [item for item in host["plugins"] if item != freedom_pin]
+        other_plugins = [item for item in host["plugins"] if item != freedom]
         for future in ("@yohi/freedom@99.0.0", {"package": "@yohi/freedom@99.0.1"}):
             assert render_justice(source, profile, {**host, "plugins": [*other_plugins, future]}) == data
         for invalid in ([], ["@yohi/freedom-extra@99.0.0"], ["@other/freedom@99.0.0"],
