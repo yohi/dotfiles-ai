@@ -25,6 +25,7 @@ from typing import Any, Callable, NoReturn, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
 from apm_runtime import isolated_apm_env  # noqa: E402
+from plugin_catalog import definitions as plugin_definitions  # noqa: E402
 from profile_process import run_bounded  # noqa: E402
 from v3_apply_lock import apply_lock
 
@@ -378,23 +379,19 @@ def _project_plugin_declarations(
     source: dict, allowlist: list[str], *,
     freedom_policy: dict[str, object] | None = None,
 ) -> list[HostPlugin]:
-    opencode = source.get("x-opencode")
-    plugins = opencode.get("plugins") if isinstance(opencode, dict) else None
-    declarations = plugins.get("packages") if isinstance(plugins, dict) else None
-    if (not isinstance(declarations, list)
-            or any(not isinstance(item, str) or not item for item in declarations)):
-        stop("APM plugin declarations must be a list of nonempty strings")
+    try:
+        declarations = plugin_definitions(source)
+    except RuntimeError as exc:
+        stop(str(exc))
     projected: list[HostPlugin] = []
     selection = source["x-host-v2-plugins"]
     for plugin_id in allowlist:
         package_name = HOST_V2_PLUGIN_PACKAGE_NAMES[plugin_id]
-        matches = [
-            item for item in declarations
-            if item == package_name or item.startswith(f"{package_name}@")
-        ]
-        if len(matches) != 1:
+        definition = declarations.get(package_name)
+        if definition is None:
             stop(f"enabled {plugin_id} plugin must have exactly one APM plugin declaration")
-        options: dict[str, object] = {}
+        package_pin = definition["package"]
+        options = deepcopy(definition["options"])
         if plugin_id == "justice":
             for key, source_key in (
                 ("presets", "justice_presets"),
@@ -408,13 +405,13 @@ def _project_plugin_declarations(
         elif plugin_id == "aegis":
             options["config"] = {"audit": deepcopy(selection["aegis_audit"])}
         elif plugin_id == "freedom" and freedom_policy is not None:
-            if matches[0] != FREEDOM_PERMISSION_V3_PACKAGE:
+            if package_pin != FREEDOM_PERMISSION_V3_PACKAGE:
                 stop("Freedom Permission v3 requires the pinned @yohi/freedom@0.8.0 package")
             options["policy"] = deepcopy(freedom_policy)
         if options:
-            projected.append({"package": matches[0], "options": options})
+            projected.append({"package": package_pin, "options": options})
         else:
-            projected.append(matches[0])
+            projected.append(package_pin)
     return projected
 
 

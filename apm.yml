@@ -59,27 +59,6 @@ x-host-v2-plugins:
     - freedom
     - akane
     # - aegis
-  # Explicit Host-only opt-in; package pin remains in plugin below.
-  justice_presets:
-    enabled: true
-    disabled: []
-  # Advisory only; references the same Request IDs in both runtime profiles.
-  justice_delegation:
-    enabled: true
-    roles:
-      implementer: [implementer, mechanical, complex-implementer]
-      task-reviewer: reviewer
-      final-reviewer: final-reviewer
-  justice_follow_session_move:
-    enabled: true
-  justice_session_state:
-    enabled: true
-  justice_diagnostics:
-    enabled: true
-  # Aegis disables audit logging by default; require a writable, private log.
-  # aegis_audit:
-  #   enabled: true
-  #   path: "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl"
 
 # Freedom Permission v3 is projected only for an explicitly enabled Personal
 # runtime. Murrue's empty override enables its native primary without Nexus MCP.
@@ -142,35 +121,9 @@ x-freedom-permission-v3:
           - {server: nexus, tool: index_status, effect: allow}
       freedom/murrue: {}
 
-# Host native TUI only. Exact published versions; the CLI resolves packages.
+# Host native TUI selection only; package pins and options live in x-opencode.
 x-host-v2-tui-plugins:
   enabled: true
-  plugins:
-    herdr-opencode-child-panes:
-      options:
-        childPanes:
-          enabled: true
-          maxPanes: 4
-    opencode-tui-compact:
-      # Compatibility candidate for OpenCode 2.5.1; runtime acceptance pending.
-      version: "0.2.0-alpha.1"
-      options:
-        mode: comfortable
-        metrics: true
-        adaptive: true
-        adaptiveComposer: true
-        statusColors: true
-    sibyl:
-      options:
-        observer:
-          enabled: true
-          maxVisibleSubagents: 8
-          showModel: false
-          showProvider: false
-          showLatestText: false
-          showReasoningSummary: false
-    opencode-agent-graph:
-      options: {}
 
 x-oc2-phase4:
   enabled: true
@@ -471,28 +424,80 @@ x-runtime-profiles:
 
 x-opencode:
   plugins:
-    packages:
-      # Native bootstrap/skill registration required by the upstream OpenCode integration.
-      # Keep this ref aligned with dependencies.apm; the manifest contract rejects YAML aliases.
-      - "superpowers@git+https://github.com/obra/superpowers.git#v7.0.2"
-      # Sibyl 3.x is TUI-only; Host registration is in x-host-v2-tui-plugins.
-      # Keep the independent sandbox artifact pin in x-oc2-phase4.
-      - "oh-my-openagent@4.19.4"
-      - "@nick-vi/opencode-type-inject@latest"
-      - "opencode-vibeguard@latest"
-      - "@yohi/justice@6.19.0"
-      # Freedom Agent Library (Host V2 only; OpenCode 2.5.1).
-      - "@yohi/freedom@0.8.0"
-      # Dual server/TUI package; the native resolver loads both entrypoints.
-      - "@slkiser/opencode-quota@6.6.0"
-      - "@yohi/akane@3.0.1"
-      # Explicitly enable Aegis HTTP audit logging (disabled by default).
-      # - "@yohi/aegis@0.11.0"
-      - "@yohi/chronos-gate@1.1.0"
-      - "@yohi/cloudflare-ai-gateway-chatgpt@0.4.0"
-      - "@yohi/opencode-agent-graph@0.6.0"
-      # - "./plugins/herdr-opencode-child-panes/index.js"
-      - "@yohi/herdr-opencode-child-panes@2.4.1"
+    # One declaration per plugin: the package pin and shared native options.
+    # Target-specific allowlists decide where a definition is enabled.
+    superpowers:
+      version: "git+https://github.com/obra/superpowers.git#v7.0.2"
+    oh-my-openagent:
+      version: "4.19.4"
+    "@nick-vi/opencode-type-inject":
+      version: latest
+    opencode-vibeguard:
+      version: latest
+    "@yohi/justice":
+      version: "6.19.0"
+      options:
+        presets:
+          enabled: true
+          disabled: []
+        delegation:
+          enabled: true
+          roles:
+            implementer: [implementer, mechanical, complex-implementer]
+            task-reviewer: reviewer
+            final-reviewer: final-reviewer
+        followSessionMove:
+          enabled: true
+        sessionState:
+          enabled: true
+        diagnostics:
+          enabled: true
+    "@yohi/freedom":
+      version: "0.8.0"
+    "@slkiser/opencode-quota":
+      version: "6.6.0"
+    "@yohi/akane":
+      version: "3.0.1"
+    # Aegis disables audit logging by default; opt in only with a private path.
+    # "@yohi/aegis":
+    #   version: "0.11.0"
+    #   options:
+    #     config:
+    #       audit:
+    #         enabled: true
+    #         path: "{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl"
+    "@yohi/chronos-gate":
+      version: "1.1.0"
+    "@yohi/cloudflare-ai-gateway-chatgpt":
+      version: "0.4.0"
+    "@yohi/opencode-agent-graph":
+      version: "0.6.0"
+      options: {}
+    "@yohi/herdr-opencode-child-panes":
+      version: "2.4.1"
+      options:
+        childPanes:
+          enabled: true
+          maxPanes: 4
+    "@yohi/opencode-tui-compact":
+      # Compatibility candidate for OpenCode 2.5.1; runtime acceptance pending.
+      version: "0.2.0-alpha.1"
+      options:
+        mode: comfortable
+        metrics: true
+        adaptive: true
+        adaptiveComposer: true
+        statusColors: true
+    "@yohi/sibyl":
+      version: "3.0.2"
+      options:
+        observer:
+          enabled: true
+          maxVisibleSubagents: 8
+          showModel: false
+          showProvider: false
+          showLatestText: false
+          showReasoningSummary: false
 
   models:
     default_model: openai/gpt-6-luna

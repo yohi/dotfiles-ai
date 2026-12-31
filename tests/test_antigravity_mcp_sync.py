@@ -17,8 +17,12 @@ from unittest import mock
 
 import importlib.util
 import pytest
+import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+APM_PIN = yaml.safe_load(
+    (PROJECT_ROOT / "apm.yml").read_text(encoding="utf-8")
+)["x-versions"]["apm"]
 ANTIGRAVITY_MK = PROJECT_ROOT / "_mk" / "antigravity.mk"
 RUNNER_PATH = PROJECT_ROOT / "_scripts" / "sync_antigravity_mcp.py"
 sys.path.insert(0, str(PROJECT_ROOT / "_scripts"))
@@ -38,7 +42,7 @@ def finish(code):
     trace.write_text(json.dumps(record))
     sys.exit(code)
 if args and args[0] == "--version":
-    print(os.environ.get("FAKE_APM_VERSION", "apm 1.0.1"))
+    print(os.environ.get("FAKE_APM_VERSION", "apm __APM_PIN__"))
     finish(0)
 if os.environ.get("FAKE_APM_FAIL") == args[0]:
     finish(25)
@@ -164,7 +168,7 @@ class ReplayFixture:
         (self.repo).mkdir()
         (self.repo / "apm.yml").write_text(
             "name: dotfiles-ai\ntargets:\n  - opencode\n  - codex\n"
-            "x-versions:\n  apm: \"1.0.1\"\n"
+            f"x-versions:\n  apm: \"{APM_PIN}\"\n"
             "dependencies:\n  apm: [example]\n  mcp:\n"
             '    - name: codegraph\n      command: codegraph\n'
             '      args: [serve, --mcp]\n    - "io.example/registry-server"\n',
@@ -179,13 +183,15 @@ class ReplayFixture:
         (self.repo / ".tmp").mkdir()
         self.apm = tmp / "fake-apm"
         self.trace = tmp / "fake-apm-trace.json"
-        self.apm.write_text(FAKE_APM, encoding="utf-8")
+        self.apm.write_text(
+            FAKE_APM.replace("__APM_PIN__", APM_PIN), encoding="utf-8")
         self.apm.chmod(0o755)
         self.env = {
             **{k: v for k, v in os.environ.items() if k not in _HARNESS_VARS},
             "ANTIGRAVITY_MCP_REPO": str(self.repo),
             "HOST_V2_APM_BIN": str(self.apm),
             "FAKE_ANTIGRAVITY_TRACE": str(self.trace),
+            "FAKE_APM_VERSION": f"apm {APM_PIN}",
             "FAKE_MCP_CONFIG": FAKE_PROJECT_CONFIG.decode(),
         }
 
@@ -527,7 +533,7 @@ def test_apm_pin_mismatch_stops_fail_closed_before_the_replay(
     assert result.returncode != 0, result.stdout
     stderr = result.stderr
     assert "pin" in stderr.lower(), stderr
-    assert "0.37.0" in stderr and "1.0.1" in stderr, (
+    assert "0.37.0" in stderr and APM_PIN in stderr, (
         "the refusal must name the executed and the pinned versions")
     assert not (fixture.repo / ".agents").exists(), (
         "a pin mismatch must never reach the replay or a deploy")
@@ -543,7 +549,7 @@ def test_apm_pin_match_lets_the_replay_run(tmp_path: Path) -> None:
     """A-1: a matching pin is verified inline and the frozen replay proceeds
     normally."""
     fixture = ReplayFixture(tmp_path)
-    env = {**fixture.env, "FAKE_APM_VERSION": "1.0.1"}
+    env = {**fixture.env, "FAKE_APM_VERSION": f"apm {APM_PIN}"}
     result = fixture.run(env)
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -595,17 +601,18 @@ def test_apm_replay_accepts_a_quoted_pin_key(tmp_path: Path) -> None:
 
 def test_apm_replay_rejects_prerelease_for_stable_pin(tmp_path: Path) -> None:
     fixture = ReplayFixture(tmp_path)
-    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": "apm 1.0.1-rc.1"})
+    prerelease = f"apm {APM_PIN}-rc.1"
+    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": prerelease})
 
     assert result.returncode != 0
-    assert "1.0.1-rc.1" in result.stderr
-    assert "1.0.1" in result.stderr
+    assert prerelease.removeprefix("apm ") in result.stderr
+    assert APM_PIN in result.stderr
     assert not (fixture.repo / ".agents").exists()
 
 
 def test_apm_replay_rejects_v_prefixed_runtime_version(tmp_path: Path) -> None:
     fixture = ReplayFixture(tmp_path)
-    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": "apm v1.0.1"})
+    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": f"apm v{APM_PIN}"})
 
     assert result.returncode != 0
     assert "pin" in result.stderr.lower()
@@ -625,7 +632,7 @@ def test_apm_replay_rejects_unicode_runtime_version_digits(
 def test_apm_replay_rejects_unicode_digit_adjacent_to_runtime_version(
         tmp_path: Path) -> None:
     fixture = ReplayFixture(tmp_path)
-    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": "apm 1.0.1٠"})
+    result = fixture.run({**fixture.env, "FAKE_APM_VERSION": f"apm {APM_PIN}٠"})
 
     assert result.returncode != 0
     assert "not detected" in result.stderr.lower()
@@ -637,7 +644,7 @@ def test_apm_replay_rejects_unicode_pin_digits_before_probing(
     fixture = ReplayFixture(tmp_path)
     manifest = (fixture.repo / "apm.yml").read_text(encoding="utf-8")
     (fixture.repo / "apm.yml").write_text(
-        manifest.replace("1.0.1", "1٠.0.1"), encoding="utf-8")
+        manifest.replace(APM_PIN, APM_PIN.replace(".", "٠.", 1)), encoding="utf-8")
 
     result = fixture.run()
 
@@ -652,7 +659,7 @@ def test_apm_replay_rejects_unicode_prerelease_pin_digits_before_probing(
     fixture = ReplayFixture(tmp_path)
     manifest = (fixture.repo / "apm.yml").read_text(encoding="utf-8")
     (fixture.repo / "apm.yml").write_text(
-        manifest.replace("1.0.1", "1.0.1-alpha.1٠"), encoding="utf-8")
+        manifest.replace(APM_PIN, f"{APM_PIN}-alpha.1٠"), encoding="utf-8")
 
     result = fixture.run()
 

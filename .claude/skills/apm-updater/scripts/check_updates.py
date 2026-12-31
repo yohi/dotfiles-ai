@@ -4,7 +4,7 @@
 Scans apm.yml for version-pinned dependencies and best-effort resolves the
 latest available version or commit hash for each. Handles four kinds:
 
-  plugin     top-level `plugin:` npm packages   (e.g. @yohi/justice@2.3.0)
+  plugin     `x-opencode.plugins` entries       (e.g. @yohi/justice@2.3.0)
   mcp-npm    npm package inside an MCP `args:`   (e.g. @yohi/nexus@1.22.0)
   mcp-git    git+https://....git@<commit-hash>   (e.g. chronos-graph)
   apm-skill  dependencies.apm `owner/repo#<tag>` (e.g. obra/superpowers#v6.0.2)
@@ -368,10 +368,45 @@ def detect(text):
     """Return a list of pinned-dependency records found in apm.yml text."""
     records = []
     section = None
+    in_opencode_plugins = False
+    plugin_name = None
     for idx, line in enumerate(text.splitlines(), start=1):
         top = re.match(r"^([A-Za-z0-9_-]+):", line)
         if top:
             section = top.group(1)
+            in_opencode_plugins = False
+            plugin_name = None
+
+        if section == "x-opencode":
+            if re.match(r"^\s{2}plugins:\s*$", line):
+                in_opencode_plugins = True
+                plugin_name = None
+                continue
+            if in_opencode_plugins:
+                package = re.match(
+                    r"""^\s{4}(["']?)(@?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?)\1:\s*$""",
+                    line,
+                )
+                if package:
+                    plugin_name = package.group(2)
+                    continue
+                version = re.match(
+                    r"""^\s{6}version:\s*["']?([^"'#\s]+)["']?\s*(?:#.*)?$""",
+                    line,
+                )
+                if version and plugin_name:
+                    pinned = NPM_RE.fullmatch(f"- {plugin_name}@{version.group(1)}")
+                    if pinned:
+                        name, current = pinned.group(1), pinned.group(2)
+                        records.append({
+                            "kind": "plugin",
+                            "name": name,
+                            "current": current,
+                            "line": idx,
+                            "spec": "latest" if current == "latest" else "semver",
+                        })
+                    plugin_name = None
+                    continue
 
         m = GIT_HASH_RE.search(line)
         if m:

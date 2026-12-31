@@ -3,8 +3,12 @@ import os
 import subprocess
 from pathlib import Path
 
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+APM_PIN = yaml.safe_load(
+    (REPO_ROOT / "apm.yml").read_text(encoding="utf-8")
+)["x-versions"]["apm"]
 
 # V3-R2-F002: the Antigravity MCP sync is an isolated-stage frozen APM replay.
 # The fake APM still writes the deployed project config, but now into the
@@ -12,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 FAKE_APM = """#!/bin/sh
 printf '%s\\n' "$*" >> "$APM_CALL_LOG"
 if [ "$1" = "--version" ]; then
-  printf 'apm 1.0.1\\n'
+  printf 'apm __APM_PIN__\\n'
   exit 0
 fi
 root=""
@@ -35,7 +39,7 @@ def test_antigravity_sync_installs_project_mcp_before_linking_global_config(
     (apm_root / "apm_modules").mkdir(parents=True)
     (apm_root / "apm.yml").write_text(
         "name: fixture\ntargets:\n  - opencode\n  - codex\n"
-        "x-versions:\n  apm: \"1.0.1\"\n"
+        f"x-versions:\n  apm: \"{APM_PIN}\"\n"
         "dependencies:\n  apm: [example]\n  mcp: [example]\n",
         encoding="utf-8",
     )
@@ -52,7 +56,8 @@ def test_antigravity_sync_installs_project_mcp_before_linking_global_config(
     (config_dir / "mcp_config.json").symlink_to(custom_config)
     apm_call_log = tmp_path / "apm-call.txt"
     fake_apm = tmp_path / "fake-apm"
-    fake_apm.write_text(FAKE_APM, encoding="utf-8")
+    fake_apm.write_text(
+        FAKE_APM.replace("__APM_PIN__", APM_PIN), encoding="utf-8")
     fake_apm.chmod(0o755)
 
     result = subprocess.run(
@@ -110,7 +115,7 @@ def test_apm_command_make_variable_reaches_the_frozen_replay_runner(
     (apm_root / "apm_modules").mkdir(parents=True)
     (apm_root / "apm.yml").write_text(
         "name: fixture\ntargets:\n  - opencode\n  - codex\n"
-        "x-versions:\n  apm: \"1.0.1\"\n"
+        f"x-versions:\n  apm: \"{APM_PIN}\"\n"
         "dependencies:\n  apm: [example]\n  mcp: [example]\n",
         encoding="utf-8",
     )
@@ -122,7 +127,8 @@ def test_apm_command_make_variable_reaches_the_frozen_replay_runner(
     config_dir.mkdir(parents=True)
     apm_call_log = tmp_path / "apm-call.txt"
     fake_apm = tmp_path / "fake-apm"
-    fake_apm.write_text(FAKE_APM, encoding="utf-8")
+    fake_apm.write_text(
+        FAKE_APM.replace("__APM_PIN__", APM_PIN), encoding="utf-8")
     fake_apm.chmod(0o755)
 
     result = subprocess.run(

@@ -197,24 +197,27 @@ Upstream: https://github.com/slkiser/opencode-quota/tree/v6.3.0
 ## Host V2 Justice Model Presets, Delegation Map, and Session State Context
 
 The Host explicitly enables Justice's built-in model presets, Delegation
-Map, and Session State Context through `apm.yml`; the Justice package pin
-stays in the existing `plugin` list.
+Map, and Session State Context through the `options` on the Justice entry in
+`x-opencode.plugins`. Its version and options stay together; the Host
+allowlist remains in `x-host-v2-plugins`.
 
 ```yaml
-x-host-v2-plugins:
-  enabled: true
-  allowlist: [superpowers, justice, opencode-quota, freedom, akane]
-  justice_presets:
-    enabled: true
-    disabled: []
-  justice_delegation:
-    enabled: true
-    roles:
-      implementer: [implementer, mechanical, complex-implementer]
-      task-reviewer: reviewer
-      final-reviewer: final-reviewer
-  justice_session_state:
-    enabled: true
+x-opencode:
+  plugins:
+    "@yohi/justice":
+      version: "6.19.0"
+      options:
+        presets:
+          enabled: true
+          disabled: []
+        delegation:
+          enabled: true
+          roles:
+            implementer: [implementer, mechanical, complex-implementer]
+            task-reviewer: reviewer
+            final-reviewer: final-reviewer
+        sessionState:
+          enabled: true
 ```
 
 Only the allowlisted Justice entry is rendered as a native
@@ -397,9 +400,11 @@ Upstream: https://github.com/yohi/freedom/releases/tag/v0.8.0
 ## Host V2 Akane and Sibyl
 
 Akane is selected as a Host server plugin using the existing exact package
-pin in `plugin`. Sibyl is selected independently as a native TUI plugin
-using `x-host-v2-tui-plugins`; do not register it on the server or use
-the removed Akane TUI entry. Sandbox artifact pins are unchanged.
+pin in `x-opencode.plugins`. Sibyl is selected independently as a native TUI
+plugin using `x-host-v2-tui-plugins`; do not register it on the server or use
+the removed Akane TUI entry. Package versions and options are co-located in
+`x-opencode.plugins`; Phase 4 artifact integrity metadata remains in
+`x-oc2-phase4`.
 Akane uses its upstream defaults (including watchdog recovery Ping);
 Sibyl enables the observer but hides model/provider and message/reasoning
 text. Actual watchdog behavior, the shared state contract and combined
@@ -409,9 +414,10 @@ does not stop the server watchdog. Check package access before syncing.
 
 ## Host V2 Native TUI plugins
 
-`x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI selection.
-It does not enter the APM dependency projection, the Host server plugin list
-or Sandbox. Each entry pins an exact published GitHub Packages version.
+`x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI enable/disable
+selection. Package versions and options come from the shared
+`x-opencode.plugins` definitions and do not enter the APM dependency
+projection or Sandbox. Each TUI entry pins an exact published GitHub Packages version.
 OpenCode resolves packages using its registry configuration on TUI startup.
 No local checkout, independent installer or source build is required by sync.
 
@@ -421,9 +427,9 @@ package authentication outside this repository; never put credentials in
 `apm.yml` or `cli.json`. Check npm registry access without installing:
 
 ```bash
-npm view @yohi/herdr-opencode-child-panes@2.1.0 version --registry=https://npm.pkg.github.com
+npm view @yohi/herdr-opencode-child-panes@2.4.1 version --registry=https://npm.pkg.github.com
 npm view @yohi/opencode-tui-compact@0.2.0-alpha.1 version --registry=https://npm.pkg.github.com
-npm view @yohi/sibyl@3.0.1 version --registry=https://npm.pkg.github.com
+npm view @yohi/sibyl@3.0.2 version --registry=https://npm.pkg.github.com
 npm view @yohi/akane@3.0.1 version --registry=https://npm.pkg.github.com
 make check-host-tui
 make sync-host-tui

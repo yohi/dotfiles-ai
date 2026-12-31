@@ -23,15 +23,8 @@ def profile(tmp_path: Path) -> tuple[Path, dict[str, Any], Path]:
 
 
 def _pin(manifest, name):
-    packages = manifest["x-opencode"]["plugins"]["packages"]
-    if name == tui.SIBYL:
-        artifact = manifest["x-oc2-phase4"]["artifacts"]["sibyl"]
-        return f"{artifact['package']}@{artifact['version']}"
-    if name == tui.COMPACT:
-        version = manifest[tui.SECTION]["plugins"][name]["version"]
-        return f"@yohi/{name}@{version}"
-    prefix = f"@yohi/{name}@"
-    return next(package for package in packages if package.startswith(prefix))
+    package = f"@yohi/{name}"
+    return f"{package}@{manifest['x-opencode']['plugins'][package]['version']}"
 
 
 def test_check_apply_idempotent_and_disabled(profile):
@@ -130,16 +123,34 @@ def test_version_upgrade_retains_options(profile):
     current["plugins"][0]["options"]["debug"] = True
     path.write_text(json.dumps(current))
     # Synthetic version exercises prerelease pin reconciliation independently of releases.
-    packages = manifest["x-opencode"]["plugins"]["packages"]
-    manifest["x-opencode"]["plugins"]["packages"] = [
-        f"@yohi/{tui.HERDR}@99.0.0-alpha.1"
-        if entry.startswith(f"@yohi/{tui.HERDR}@") else entry
-        for entry in packages
-    ]
+    manifest["x-opencode"]["plugins"][f"@yohi/{tui.HERDR}"]["version"] = (
+        "99.0.0-alpha.1")
     tui.sync(home, manifest=manifest, write=True)
     assert json.loads(path.read_text())["plugins"][0] == {
         "package": _pin(manifest, tui.HERDR),
         "options": {"childPanes": {"enabled": True, "maxPanes": 4}, "debug": True},
+    }
+
+
+def test_tui_plugin_pin_and_options_come_from_shared_plugin_definition(profile):
+    home, manifest, path = profile
+    definitions = manifest["x-opencode"]["plugins"]
+    definitions["@yohi/herdr-opencode-child-panes"].update({
+        "version": "99.0.0",
+        "options": {"childPanes": {"enabled": True, "maxPanes": 3}},
+    })
+    definitions["@yohi/sibyl"]["options"] = {"observer": {"enabled": True}}
+
+    tui.sync(home, manifest=manifest, write=True)
+
+    plugins = json.loads(path.read_text())["plugins"]
+    assert plugins[0] == {
+        "package": "@yohi/herdr-opencode-child-panes@99.0.0",
+        "options": {"childPanes": {"enabled": True, "maxPanes": 3}},
+    }
+    assert plugins[2] == {
+        "package": f"@yohi/sibyl@{definitions['@yohi/sibyl']['version']}",
+        "options": {"observer": {"enabled": True}},
     }
 
 
@@ -148,13 +159,9 @@ def test_host_tui_versions_come_from_canonical_package_declarations(
 ) -> None:
     """Use canonical manifest package declarations for generated TUI pins."""
     home, manifest, path = profile
-    packages = manifest["x-opencode"]["plugins"]["packages"]
-    manifest["x-opencode"]["plugins"]["packages"] = [
-        "@yohi/opencode-agent-graph@99.0.0-alpha.1"
-        if entry.startswith("@yohi/opencode-agent-graph@") else entry
-        for entry in packages
-    ]
-    manifest["x-oc2-phase4"]["artifacts"]["sibyl"]["version"] = "99.0.1"
+    manifest["x-opencode"]["plugins"]["@yohi/opencode-agent-graph"]["version"] = (
+        "99.0.0-alpha.1")
+    manifest["x-opencode"]["plugins"]["@yohi/sibyl"]["version"] = "99.0.1"
 
     tui.sync(home, manifest=manifest, write=True)
 
@@ -163,16 +170,10 @@ def test_host_tui_versions_come_from_canonical_package_declarations(
     assert "@yohi/sibyl@99.0.1" in packages
 
 
-def test_host_tui_reads_plugin_pins_from_namespaced_settings(profile):
+def test_host_tui_reads_plugin_pins_from_shared_plugin_definitions(profile):
     home, manifest, path = profile
-    extension = manifest.setdefault("x-opencode", {})
-    extension["plugins"] = {
-        "packages": [
-            "@yohi/herdr-opencode-child-panes@99.0.0"
-            if entry.startswith("@yohi/herdr-opencode-child-panes@") else entry
-            for entry in manifest["x-opencode"]["plugins"]["packages"]
-        ],
-    }
+    manifest["x-opencode"]["plugins"]["@yohi/herdr-opencode-child-panes"][
+        "version"] = "99.0.0"
 
     tui.sync(home, manifest=manifest, write=True)
 
@@ -180,22 +181,12 @@ def test_host_tui_reads_plugin_pins_from_namespaced_settings(profile):
     assert "@yohi/herdr-opencode-child-panes@99.0.0" in packages
 
 
-@pytest.mark.parametrize("change", ["missing", "ambiguous"])
-def test_missing_or_ambiguous_plugin_version_is_refused(
+def test_missing_plugin_version_is_refused(
     profile: tuple[Path, dict[str, Any], Path],
-    change: str,
 ) -> None:
-    """Reject missing or ambiguous canonical plugin pins without changing config."""
+    """Reject a missing canonical plugin pin without changing config."""
     home, manifest, path = profile
-    manifest["x-opencode"]["plugins"]["packages"] = [
-        entry for entry in manifest["x-opencode"]["plugins"]["packages"]
-        if not entry.startswith(f"@yohi/{tui.HERDR}@")
-    ]
-    if change == "ambiguous":
-        manifest["x-opencode"]["plugins"]["packages"].extend([
-            f"@yohi/{tui.HERDR}@2.4.0",
-            f"@yohi/{tui.HERDR}@2.4.1",
-        ])
+    manifest["x-opencode"]["plugins"].pop(f"@yohi/{tui.HERDR}")
     path.write_text('{"plugins":["other"]}')
     before = path.read_bytes()
 
@@ -208,11 +199,7 @@ def test_missing_or_ambiguous_plugin_version_is_refused(
 @pytest.mark.parametrize("version", ["latest", "^1.0.0", "1.x", "1.0.0 || 2.0.0", "file:/tmp/plugin", 1])
 def test_non_exact_manifest_pin_refused(profile, version):
     home, manifest, path = profile
-    prefix = f"@yohi/{tui.HERDR}@"
-    manifest["x-opencode"]["plugins"]["packages"] = [
-        f"{prefix}{version}" if entry.startswith(prefix) else entry
-        for entry in manifest["x-opencode"]["plugins"]["packages"]
-    ]
+    manifest["x-opencode"]["plugins"][f"@yohi/{tui.HERDR}"]["version"] = str(version)
     path.write_text('{"plugins":["other"]}')
     before = path.read_bytes()
     with pytest.raises(RuntimeError, match="invalid canonical plugin version"):
@@ -261,7 +248,7 @@ def test_sibyl_exact_pin_upgrade_does_not_duplicate(profile):
     assert len(plugins) == 4
     assert plugins[0] == {
         "package": _pin(manifest, tui.SIBYL),
-        "options": manifest[tui.SECTION]["plugins"][tui.SIBYL]["options"],
+        "options": manifest["x-opencode"]["plugins"]["@yohi/sibyl"]["options"],
     }
 
 

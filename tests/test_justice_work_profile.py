@@ -91,9 +91,9 @@ def test_projected_justice_profiles_and_freedom_bindings():
     contract = runpy.run_path(str(ROOT / "_scripts/generate-config.py"))
     manifest = contract["load_manifest"](ROOT / "apm.yml")
     source = (ROOT / "opencode/justice.source.jsonc").read_bytes()
-    packages = manifest["x-opencode"]["plugins"]["packages"]
-    freedom_pin = next(item for item in packages if item.startswith("@yohi/freedom@"))
-    justice_pin = next(item for item in packages if item.startswith("@yohi/justice@"))
+    plugins = manifest["x-opencode"]["plugins"]
+    freedom_pin = f"@yohi/freedom@{plugins['@yohi/freedom']['version']}"
+    justice_pin = f"@yohi/justice@{plugins['@yohi/justice']['version']}"
     for name in ("personal", "work"):
         profile = resolve_profile(manifest, name)
         host = contract["render_profile_host_config"](manifest, name)

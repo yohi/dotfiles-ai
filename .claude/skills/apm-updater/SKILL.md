@@ -1,6 +1,6 @@
 ---
 name: apm-updater
-description: Checks and updates THIS repository's apm.yml and the OpenCode files derived from it. Handles (1) pinned dependency versions and commit hashes in apm.yml -- APM skill git refs (owner/repo#tag), npm plugins under `plugin:`, and MCP server packages under `dependencies.mcp` -- and (2) LLM model whitelists in apm.yml plus the OMO native profile configuration (opencode/omo.jsonc profiles.personal / profiles.work) and opencode/README.md using the latest model-schema from models.dev. Use whenever the user wants to bump apm.yml dependencies, refresh MCP/plugin/skill pins, check if apm.yml is outdated, update OpenCode LLM model settings, or sync opencode/README.md with the latest oh-my-openagent release. Do NOT use for package.json / uv / other lockfile bumps, GitHub Actions version updates, or adding brand-new MCP/skill/plugin entries to apm.yml.
+description: Checks and updates THIS repository's apm.yml and the OpenCode files derived from it. Handles (1) pinned dependency versions and commit hashes in apm.yml -- APM skill git refs (owner/repo#tag), npm plugin definitions under `x-opencode.plugins`, and MCP server packages under `dependencies.mcp` -- and (2) LLM model whitelists in apm.yml plus the OMO native profile configuration (opencode/omo.jsonc profiles.personal / profiles.work) and opencode/README.md using the latest model-schema from models.dev. Use whenever the user wants to bump apm.yml dependencies, refresh MCP/plugin/skill pins, check if apm.yml is outdated, update OpenCode LLM model settings, or sync opencode/README.md with the latest oh-my-openagent release. Do NOT use for package.json / uv / other lockfile bumps, GitHub Actions version updates, or adding brand-new MCP/skill/plugin entries to apm.yml.
 ---
 
 # apm.yml / OpenCode 一括最新化スキル
@@ -57,7 +57,7 @@ python .claude/skills/apm-updater/scripts/check_updates.py --json
 
 検出される種別:
 
-- `plugin` … トップレベル `plugin:` の npm パッケージ（例 `@yohi/justice@2.3.0`, `oh-my-openagent@4.15.1`）
+- `plugin` … `x-opencode.plugins` の npm パッケージ定義。package 名のキーにある `version` を読む（例 `@yohi/justice: version: "6.19.0"`）
 - `mcp-npm` … MCP サーバーの `args:` にある npm 指定（例 `@yohi/nexus@1.22.0`）
 - `mcp-git` … MCP の `git+https://....git@<hash>` 形式のコミットハッシュ（例 chronos-graph）
 - `apm-skill` … `dependencies.apm` の `owner/repo#<tag>` 形式（例 `obra/superpowers#v6.0.2`）

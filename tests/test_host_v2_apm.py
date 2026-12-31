@@ -15,24 +15,18 @@ import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'host/opencode2/sync_apm.py'
 sys.path.insert(0, str(SCRIPT.parent))
+APM_PIN = yaml.safe_load(
+    SCRIPT.parents[2].joinpath('apm.yml').read_text(encoding='utf-8')
+)['x-versions']['apm']
 
 
 def _package_pin(package_name: str) -> str:
     manifest_path = SCRIPT.parents[2] / 'apm.yml'
     manifest = yaml.safe_load(manifest_path.read_text(encoding='utf-8'))
-    packages = [
-        entry.get('package') if isinstance(entry, dict) else entry
-        for entry in manifest['x-opencode']['plugins']['packages']
-    ]
-    matches = [
-        package
-        for package in packages
-        if isinstance(package, str)
-        and package.startswith(f'{package_name}@')
-    ]
-    if len(matches) != 1:
+    definition = manifest['x-opencode']['plugins'].get(package_name)
+    if not isinstance(definition, dict) or not isinstance(definition.get('version'), str):
         raise AssertionError(f'expected one {package_name} pin in {manifest_path}')
-    return matches[0]
+    return f'{package_name}@{definition["version"]}'
 
 
 def _project_host_plugins(source: dict, **kwargs):
@@ -123,7 +117,7 @@ MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 if args == ['--version']:
-    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 1.0.1'))
+    print(os.environ['FAKE_APM_VERSION'])
     sys.exit()
 if os.environ.get('FAKE_APM_HOME_LOG') and args[0] in {'install', 'compile'}:
     with open(os.environ['FAKE_APM_HOME_LOG'], 'a', encoding='utf-8') as stream:
@@ -179,7 +173,10 @@ class APMHostV2Tests(unittest.TestCase):
         self.mock = Path(self.tmp.name) / 'fake-apm'
         self.mock.write_text(MOCK_APM)
         self.mock.chmod(0o755)
-        self.env = {**os.environ, 'HOME':str(self.home), 'HOST_V2_APM_BIN':str(self.mock)}
+        self.env = {
+            **os.environ, 'HOME':str(self.home), 'HOST_V2_APM_BIN':str(self.mock),
+            'FAKE_APM_VERSION': f'Agent Package Manager (APM) CLI version {APM_PIN}',
+        }
 
     def run_cli(self, *args, env=None):
         return subprocess.run([sys.executable,str(SCRIPT),*args], env=env or self.env, text=True, capture_output=True)
@@ -210,11 +207,11 @@ class APMHostV2Tests(unittest.TestCase):
         before = self.config.read_bytes()
         result = self.run_cli(
             '--apply',
-            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 1.0.1-rc.1'},
+            env={**self.env, 'FAKE_APM_VERSION': f'APM CLI version {APM_PIN}-rc.1'},
         )
 
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('1.0.1-rc.1', result.stderr)
+        self.assertIn(f'{APM_PIN}-rc.1', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse(
             (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
@@ -238,7 +235,7 @@ class APMHostV2Tests(unittest.TestCase):
             lambda command, **kwargs: subprocess.CompletedProcess(command, 0, '', ''),
         ), mock.patch.dict(os.environ, {'DOTFILES_V3_LOCK_FD': str(descriptor)}), \
                 mock.patch.dict(contract['_run_managed_writer'].__globals__, {'run_bounded': bounded}):
-            contract['_run_managed_writer'](stage, self.home, '1.0.1', 'personal')
+            contract['_run_managed_writer'](stage, self.home, APM_PIN, 'personal')
 
         self.assertEqual(len(calls), 1)
         command, kwargs = calls[0]
@@ -260,7 +257,7 @@ class APMHostV2Tests(unittest.TestCase):
         with mock.patch.dict(contract['_run_managed_writer'].__globals__,
                              {'run_bounded': bounded}):
             with self.assertRaises(RuntimeError) as captured:
-                contract['_run_managed_writer'](stage, self.home, '1.0.1', 'personal')
+                contract['_run_managed_writer'](stage, self.home, APM_PIN, 'personal')
 
         message = str(captured.exception)
         self.assertIn('exit=1', message)

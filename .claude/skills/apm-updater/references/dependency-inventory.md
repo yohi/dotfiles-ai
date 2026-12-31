@@ -17,7 +17,7 @@
 
 | 種別 | apm.yml 上の形 | 最新の取得 | 書き換える部分 |
 |------|----------------|------------|----------------|
-| `plugin` | `plugin:` 直下の `"<pkg>@<semver>"` | `npm view <pkg> version` | `@` 以降の版数のみ |
+| `plugin` | `x-opencode.plugins` の `<pkg>: {version: <semver>}` | `npm view <pkg> version` | 該当 package キーの `version` のみ |
 | `mcp-npm` | MCP の `args:` 内 `"<pkg>@<semver>"` | `npm view <pkg> version` | `@` 以降の版数のみ |
 | `mcp-git` | `"git+https://....git@<sha>[extras]"` | `git ls-remote <url> HEAD` の先頭SHA | `@` と `[` の間の 40桁ハッシュのみ（`[all]` 等は保持） |
 | `apm-skill` | `dependencies.apm:` の `owner/repo[//sub]#<tag>` | `git ls-remote --tags --refs <url>` の最新 semver タグ | `#` 以降のタグのみ |
