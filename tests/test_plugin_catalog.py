@@ -42,6 +42,15 @@ def test_plugin_definitions_build_pins_and_copy_options():
     }
 
 
+def test_empty_legacy_plugin_packages_are_rejected():
+    with pytest.raises(
+            RuntimeError,
+            match="x-opencode.plugins must be a nonempty plugin mapping"):
+        plugin_catalog.definitions({
+            "x-opencode": {"plugins": {"packages": []}},
+        })
+
+
 @pytest.mark.parametrize("plugins", [
     [],
     {"@yohi/akane": {"version": "3.0.1", "options": []}},

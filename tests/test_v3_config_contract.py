@@ -923,6 +923,22 @@ class TestHostNativeRender:
         assert rendered["model"] == "openai/gpt-6-luna"
         assert set(rendered["providers"]["openai"]["models"]) >= {"gpt-6-luna"}
 
+    def test_host_render_rejects_mismatched_legacy_sandbox_model_selection(self) -> None:
+        mod = _module()
+        manifest = copy.deepcopy(mod.load_manifest(MANIFEST))
+        opencode = manifest["x-opencode"]
+        models = opencode.pop("models")
+        opencode["host"].update(models)
+        opencode["sandbox"]["default_model"] = (
+            "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code"
+        )
+        opencode["sandbox"]["allowed_models"] = list(models["allowed_models"])
+
+        with pytest.raises(
+                mod.ConfigContractError,
+                match="Host and Sandbox model selections must stay aligned"):
+            mod.render_opencode_config(manifest, "host")
+
     def test_render_plugins_match_approved_ssot_resolution(self) -> None:
         mod = _module()
         sync_apm_mod = _sync_apm()

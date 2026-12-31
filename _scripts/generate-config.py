@@ -501,7 +501,7 @@ def _render_host(
 
     # Validate the target-specific model selections against the shared catalog.
     try:
-        sandbox_selection = {**sandbox, **model_selection}
+        sandbox_selection = {**model_selection, **sandbox}
         sandbox_ids, sandbox_default = models._validate_model_selection(sandbox_selection)
         models._validate_sandbox_provider_selection(sandbox)
         builtins = models._builtin_providers(catalog)

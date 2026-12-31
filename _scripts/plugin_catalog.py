@@ -19,6 +19,8 @@ def definitions(manifest: dict) -> dict[str, PluginDefinition]:
         raise RuntimeError("x-opencode.plugins must be a nonempty plugin mapping")
 
     if set(plugins) == {"packages"} and isinstance(plugins["packages"], list):
+        if not plugins["packages"]:
+            raise RuntimeError("x-opencode.plugins must be a nonempty plugin mapping")
         legacy: dict[str, PluginDefinition] = {}
         for item in plugins["packages"]:
             package_pin = item if isinstance(item, str) else (
