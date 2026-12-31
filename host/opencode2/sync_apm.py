@@ -337,9 +337,18 @@ def _validate_plugin_options(selection: dict) -> None:
             stop(f"x-host-v2-plugins.{name} is invalid")
 
 
+def _empty_legacy_plugin_declaration(source: dict) -> bool:
+    opencode = source.get("x-opencode")
+    plugins = opencode.get("plugins") if isinstance(opencode, dict) else None
+    return (isinstance(plugins, dict) and set(plugins) == {"packages"}
+            and isinstance(plugins["packages"], list) and not plugins["packages"])
+
+
 def _aegis_audit_config(source: dict) -> dict[str, object] | None:
     opencode = source.get("x-opencode")
     if not isinstance(opencode, dict) or not isinstance(opencode.get("plugins"), dict):
+        return None
+    if _empty_legacy_plugin_declaration(source):
         return None
     try:
         definition = plugin_definitions(source).get(HOST_V2_PLUGIN_PACKAGE_NAMES["aegis"])
@@ -412,7 +421,10 @@ def _project_plugin_declarations(
     try:
         declarations = plugin_definitions(source)
     except RuntimeError as exc:
-        stop(str(exc))
+        if _empty_legacy_plugin_declaration(source):
+            declarations = {}
+        else:
+            stop(str(exc))
     projected: list[HostPlugin] = []
     selection = source["x-host-v2-plugins"]
     for plugin_id in allowlist:
