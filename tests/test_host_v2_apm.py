@@ -73,8 +73,17 @@ def _freedom_v3_policy() -> dict:
     }
 
 
-def _freedom_v3_dependencies(*, nexus_pin: str = '@yohi/nexus@3.0.0') -> dict:
+def _freedom_v3_dependencies(*, nexus_pin: str | None = None) -> dict:
     """Build APM dependencies with the direct-tool Nexus declaration."""
+    if nexus_pin is None:
+        manifest = yaml.safe_load(
+            SCRIPT.parents[2].joinpath('apm.yml').read_text(encoding='utf-8')
+        )
+        nexus = next(
+            item for item in manifest['dependencies']['mcp']
+            if item.get('name') == 'nexus'
+        )
+        nexus_pin = nexus['args'][1]
     return {
         'mcp': [{
             'name': 'nexus',
@@ -528,7 +537,7 @@ class APMHostV2Tests(unittest.TestCase):
                 nexus_pin='@yohi/nexus@2.6.0'),
             'plugin': [_package_pin('@yohi/freedom')],
         }
-        with self.assertRaisesRegex(RuntimeError, 'Nexus 3.0.0'):
+        with self.assertRaisesRegex(RuntimeError, 'Nexus 3.0.1'):
             project_plugins(manifest, runtime_profile='personal')
 
     def test_freedom_v3_enabled_requires_direct_nexus_tools(self) -> None:
@@ -852,7 +861,8 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_aegis_requires_explicit_host_selection(self):
         project = _project_host_plugins
-        declarations = ['@yohi/aegis@0.4.0', _package_pin('@yohi/justice')]
+        aegis = _package_pin('@yohi/aegis')
+        declarations = [aegis, _package_pin('@yohi/justice')]
         audit = {
             'enabled': True,
             'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
@@ -865,7 +875,7 @@ class APMHostV2Tests(unittest.TestCase):
             'plugin': declarations,
         }
         self.assertEqual(project(manifest), [{
-            'package': '@yohi/aegis@0.4.0',
+            'package': aegis,
             'options': {'config': {'audit': audit}},
         }])
         selection['allowlist'] = ['justice']
@@ -882,7 +892,8 @@ class APMHostV2Tests(unittest.TestCase):
                 'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
             },
         }}
-        for declarations in ([], ['@yohi/aegis@0.4.0', '@yohi/aegis@0.4.0']):
+        aegis = _package_pin('@yohi/aegis')
+        for declarations in ([], [aegis, aegis]):
             with self.subTest(declarations=declarations):
                 with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
                     project({**selection, 'plugin': declarations})
@@ -908,6 +919,74 @@ class APMHostV2Tests(unittest.TestCase):
         selection.pop('aegis_audit')
         with self.assertRaisesRegex(RuntimeError, 'aegis_audit'):
             project(manifest)
+
+    def test_aegis_projects_canonical_plugin_options_without_host_legacy_fields(self):
+        project = _project_host_plugins
+        package = '@yohi/aegis@0.11.0'
+        audit = {
+            'enabled': True,
+            'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+        }
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['aegis']},
+            'x-opencode': {
+                'plugins': {
+                    '@yohi/aegis': {
+                        'version': '0.11.0',
+                        'options': {'config': {'audit': audit}},
+                    },
+                },
+            },
+        }
+
+        self.assertEqual(project(manifest), [{
+            'package': package,
+            'options': {'config': {'audit': audit}},
+        }])
+
+    def test_aegis_rejects_conflicting_new_and_legacy_audit_options(self):
+        project = _project_host_plugins
+        canonical = {
+            'enabled': True,
+            'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+        }
+        legacy = {**canonical, 'path': '{env:HOME}/other-audit.jsonl'}
+        manifest = {
+            'x-host-v2-plugins': {
+                'enabled': True, 'allowlist': ['aegis'], 'aegis_audit': legacy,
+            },
+            'x-opencode': {
+                'plugins': {
+                    '@yohi/aegis': {
+                        'version': '0.11.0',
+                        'options': {'config': {'audit': canonical}},
+                    },
+                },
+            },
+        }
+
+        with self.assertRaisesRegex(RuntimeError, 'conflict'):
+            project(manifest)
+
+    def test_common_freedom_policy_options_are_rejected_for_every_profile(self):
+        project = _project_host_plugins
+        policy = _freedom_v3_policy()
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-opencode': {
+                'plugins': {
+                    '@yohi/freedom': {
+                        'version': '0.8.0',
+                        'options': {'policy': policy},
+                    },
+                },
+            },
+        }
+
+        for profile in ('personal', 'work'):
+            with self.subTest(profile=profile):
+                with self.assertRaisesRegex(RuntimeError, 'shared x-opencode'):
+                    project(manifest, runtime_profile=profile)
 
     def test_missing_host_v2_plugin_selection_projects_none(self):
         project_plugins = _project_host_plugins

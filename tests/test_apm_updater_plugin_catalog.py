@@ -1,6 +1,7 @@
 from pathlib import Path
 import runpy
 
+import yaml
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
@@ -10,20 +11,23 @@ SCRIPT = (
 
 def test_update_detector_reads_version_from_plugin_definition():
     detect = runpy.run_path(str(SCRIPT))["detect"]
+    manifest_path = SCRIPT.parents[4] / "apm.yml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    akane_version = manifest["x-opencode"]["plugins"]["@yohi/akane"]["version"]
+    superpowers_version = manifest["x-opencode"]["plugins"]["superpowers"]["version"]
     records = detect(
         'x-opencode:\n'
         '  plugins:\n'
         '    "@yohi/akane":\n'
-        '      version: "3.0.1"\n'
+        f'      version: "{akane_version}"\n'
         '      options:\n'
         '        enabled: true\n'
         '    opencode-vibeguard:\n'
         '      version: latest\n'
-        '    superpowers:\n'
-        '      version: "git+https://github.com/obra/superpowers.git#v7.0.2"\n'
+        f'    superpowers:\n      version: "{superpowers_version}"\n'
     )
 
     assert [(item["name"], item["current"]) for item in records] == [
-        ("@yohi/akane", "3.0.1"),
+        ("@yohi/akane", akane_version),
         ("opencode-vibeguard", "latest"),
     ]

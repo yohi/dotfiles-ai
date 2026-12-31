@@ -170,7 +170,7 @@ APM release: https://github.com/microsoft/apm/releases/tag/v1.0.1
 ## Host V2 Quota plugin
 
 The Host selection in `apm.yml` includes
-`@slkiser/opencode-quota@6.3.0` (published on npm). Its package exports both
+`@slkiser/opencode-quota@6.7.1` (published on npm). Its package exports both
 server and TUI entrypoints. Register it once in the managed `opencode.json`
 plugin list; do not add a second entry to `cli.json` or use
 `opencode plugin add` against the managed config. Sandbox selection is unchanged.
@@ -192,7 +192,7 @@ review local edits before committing them. Keep credentials out of it.
 Other Quota runtime files remain ignored. Status Line is not the core TUI
 footer; coexistence with Compact is subject to host acceptance.
 
-Upstream: https://github.com/slkiser/opencode-quota/tree/v6.3.0
+Upstream: https://github.com/slkiser/opencode-quota/tree/v6.7.1
 
 ## Host V2 Justice Model Presets, Delegation Map, and Session State Context
 
@@ -369,7 +369,7 @@ profile. Its empty override adds no MCP, Web, or Code Mode permission. It uses
 Freedom's built-in orchestrator profile and does not inherit the Nexus grants
 assigned to the five specialists.
 Only `freedom/kira`, `freedom/andrew`, `freedom/meyrin`, `freedom/athrun`, and
-`freedom/mu` receive exact Nexus 3.0.0 MCP rules for `semantic_search`,
+`freedom/mu` receive exact Nexus 3.0.1 MCP rules for `semantic_search`,
 `grep_search`, `hybrid_search`, `get_context`, `get_file_outline`,
 `get_symbol_source`, `get_symbol_context`, and `index_status`. LSP navigation,
 `reindex`, unknown tools, and other MCP namespaces are not allowlisted.
@@ -386,7 +386,7 @@ MCP tools would be unreachable despite the allow rules. This is a server-wide
 setting: Nexus tools are direct tools for Personal and Work and for every
 agent, whether or not the policy is enabled.
 
-The Nexus 3.0.0 binding is checked only while the policy is enabled. Entries
+The Nexus 3.0.1 binding is checked only while the policy is enabled. Entries
 already deployed by an earlier Freedom pin or tool list do not block the next
 sync; the rendered entry replaces them.
 
