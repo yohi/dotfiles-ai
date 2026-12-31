@@ -59,6 +59,36 @@ def apm_config(
 
 
 class NativeApmConfigTest(unittest.TestCase):
+    def test_model_errors_name_the_resolved_model_settings_path(self) -> None:
+        raw = (
+            'provider:\n'
+            '  openai: {whitelist: [gpt-6-luna]}\n'
+            'x-opencode:\n'
+            '  sandbox:\n'
+            '    deny_provider_fallback: true\n'
+            '    deny_guest_auth: true\n'
+            '    providers: {openai: {enabled: true, auth_method: docker_openai_oauth}}\n'
+            '  providers:\n'
+            '    openai: {whitelist: [gpt-6-luna]}\n'
+            '  models:\n'
+            '    default_model: 42\n'
+            '    allowed_models: [openai/gpt-6-luna]\n'
+        ).encode('utf-8')
+
+        with self.assertRaisesRegex(
+                ValueError, 'x-opencode.models.default_model must be a non-empty string'):
+            oc2_native.parse_apm_native(raw)
+
+        invalid_allowed_models = raw.replace(
+            b'default_model: 42', b'default_model: openai/gpt-6-luna'
+        ).replace(
+            b'allowed_models: [openai/gpt-6-luna]',
+            b'allowed_models: [42]',
+        )
+        with self.assertRaisesRegex(
+                ValueError, 'x-opencode.models.allowed_models entry must be a non-empty string'):
+            oc2_native.parse_apm_native(invalid_allowed_models)
+
     def test_theme_source_points_to_a_tracked_repository_asset(self) -> None:
         """Ensure the configured TUI theme source exists in the repository."""
         self.assertTrue(

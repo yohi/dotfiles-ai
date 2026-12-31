@@ -31,3 +31,39 @@ def test_update_detector_reads_version_from_plugin_definition():
         ("@yohi/akane", akane_version),
         ("opencode-vibeguard", "latest"),
     ]
+
+
+def test_update_detector_reads_inline_plugin_mapping_versions_and_lines():
+    detect = runpy.run_path(str(SCRIPT))["detect"]
+    records = detect(
+        'x-opencode:\n'
+        '  plugins:\n'
+        '    "@yohi/inline": {version: "1.2.3"}\n'
+        '    unscoped: {version: latest, options: {enabled: true}}\n'
+    )
+
+    assert [
+        (item["name"], item["current"], item["line"]) for item in records
+    ] == [
+        ("@yohi/inline", "1.2.3", 3),
+        ("unscoped", "latest", 4),
+    ]
+
+
+def test_update_detector_reads_legacy_plugin_package_list_versions_and_lines():
+    detect = runpy.run_path(str(SCRIPT))["detect"]
+    records = detect(
+        'x-opencode:\n'
+        '  plugins:\n'
+        '    packages:\n'
+        '      - "@yohi/legacy@2.3.4"\n'
+        '      - package: unscoped@latest\n'
+        '        options: {enabled: true}\n'
+    )
+
+    assert [
+        (item["name"], item["current"], item["line"]) for item in records
+    ] == [
+        ("@yohi/legacy", "2.3.4", 4),
+        ("unscoped", "latest", 5),
+    ]

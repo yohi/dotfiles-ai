@@ -31,6 +31,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import yaml
+
 TIMEOUT = 30
 
 MODEL_SCHEMA_URL = "https://models.dev/model-schema.json"
@@ -364,49 +366,99 @@ def check_model(identifier: str) -> int:
     return 1
 
 
+def _plugin_records(text):
+    """Read plugin pins from the supported YAML plugin declaration shapes."""
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return [], set()
+    if not isinstance(root, yaml.MappingNode):
+        return [], set()
+
+    top = {
+        key.value: value
+        for key, value in root.value
+        if isinstance(key, yaml.ScalarNode)
+    }
+    opencode = top.get("x-opencode")
+    if not isinstance(opencode, yaml.MappingNode):
+        return [], set()
+    opencode_fields = {
+        key.value: value
+        for key, value in opencode.value
+        if isinstance(key, yaml.ScalarNode)
+    }
+    plugins = opencode_fields.get("plugins")
+    if not isinstance(plugins, (yaml.MappingNode, yaml.SequenceNode)):
+        return [], set()
+
+    records = []
+    plugin_lines = set(range(
+        plugins.start_mark.line + 1, plugins.end_mark.line + 2
+    ))
+
+    def append_pin(package_pin, line):
+        if not isinstance(package_pin, str):
+            return
+        match = NPM_RE.fullmatch(f"- {package_pin}")
+        if not match:
+            return
+        name, current = match.group(1), match.group(2)
+        records.append({
+            "kind": "plugin",
+            "name": name,
+            "current": current,
+            "line": line,
+            "spec": "latest" if current == "latest" else "semver",
+        })
+
+    if isinstance(plugins, yaml.MappingNode):
+        entries = {
+            key.value: value
+            for key, value in plugins.value
+            if isinstance(key, yaml.ScalarNode)
+        }
+        if set(entries) == {"packages"} and isinstance(
+                entries["packages"], yaml.SequenceNode):
+            for item in entries["packages"].value:
+                package_node = item
+                if isinstance(item, yaml.MappingNode):
+                    fields = {
+                        key.value: value
+                        for key, value in item.value
+                        if isinstance(key, yaml.ScalarNode)
+                    }
+                    package_node = fields.get("package")
+                if isinstance(package_node, yaml.ScalarNode):
+                    append_pin(package_node.value, package_node.start_mark.line + 1)
+        else:
+            for package, spec in plugins.value:
+                if (not isinstance(package, yaml.ScalarNode)
+                        or not isinstance(spec, yaml.MappingNode)):
+                    continue
+                fields = {
+                    key.value: value
+                    for key, value in spec.value
+                    if isinstance(key, yaml.ScalarNode)
+                }
+                version = fields.get("version")
+                if isinstance(version, yaml.ScalarNode):
+                    append_pin(
+                        f"{package.value}@{version.value}",
+                        version.start_mark.line + 1,
+                    )
+    return records, plugin_lines
+
+
 def detect(text):
     """Return a list of pinned-dependency records found in apm.yml text."""
-    records = []
+    plugin_records, plugin_lines = _plugin_records(text)
+    records = list(plugin_records)
     section = None
-    in_opencode_plugins = False
-    plugin_name = None
     for idx, line in enumerate(text.splitlines(), start=1):
         top = re.match(r"^([A-Za-z0-9_-]+):", line)
         if top:
             section = top.group(1)
-            in_opencode_plugins = False
-            plugin_name = None
-
-        if section == "x-opencode":
-            if re.match(r"^\s{2}plugins:\s*$", line):
-                in_opencode_plugins = True
-                plugin_name = None
-                continue
-            if in_opencode_plugins:
-                package = re.match(
-                    r"""^\s{4}(["']?)(@?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?)\1:\s*$""",
-                    line,
-                )
-                if package:
-                    plugin_name = package.group(2)
-                    continue
-                version = re.match(
-                    r"""^\s{6}version:\s*["']?([^"'#\s]+)["']?\s*(?:#.*)?$""",
-                    line,
-                )
-                if version and plugin_name:
-                    pinned = NPM_RE.fullmatch(f"- {plugin_name}@{version.group(1)}")
-                    if pinned:
-                        name, current = pinned.group(1), pinned.group(2)
-                        records.append({
-                            "kind": "plugin",
-                            "name": name,
-                            "current": current,
-                            "line": idx,
-                            "spec": "latest" if current == "latest" else "semver",
-                        })
-                    plugin_name = None
-                    continue
 
         m = GIT_HASH_RE.search(line)
         if m:
@@ -442,7 +494,7 @@ def detect(text):
             )
             continue
 
-        m = NPM_RE.search(line)
+        m = NPM_RE.search(line) if idx not in plugin_lines else None
         if m:
             name, ver = m.group(1), m.group(2)
             kind = "plugin" if section == "plugin" else "mcp-npm"
@@ -455,7 +507,7 @@ def detect(text):
                     "spec": "latest" if ver == "latest" else "semver",
                 }
             )
-    return records
+    return sorted(records, key=lambda item: item["line"])
 
 
 def latest_npm(name, verbose=False):

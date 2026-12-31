@@ -224,10 +224,14 @@ Only the allowlisted Justice entry is rendered as a native
 `{"package": "@yohi/justice@6.16.0", "options": {"presets": ...,
 "delegation": ..., "sessionState": ...}}` object.
 Other entries remain strings, and the APM dependency projection, Sandbox
-and TUI plugin selection are unchanged. Set `enabled: false` under any of
-`justice_presets`, `justice_delegation`, or `justice_session_state` to opt
-out independently without removing Justice. Omitting all three sections
-restores the legacy string entry and Justice's default OFF.
+and TUI plugin selection are unchanged. To opt out independently without
+removing Justice, set `enabled: false` in the corresponding shared option:
+`x-opencode.plugins["@yohi/justice"].options.presets`,
+`x-opencode.plugins["@yohi/justice"].options.delegation`, or
+`x-opencode.plugins["@yohi/justice"].options.sessionState`. Omitting one of
+these options preserves that option's shared value; it does not remove the
+shared options object. The entry returns to a legacy string only when no
+shared options or old Justice settings remain.
 `disabled` contains preset IDs, not model IDs (e.g. `gpt-6` or
 `gpt-6.2-sol`). `sessionState` must be an object with a boolean `enabled`
 (`{"enabled": true}`) as required by Justice 6.16.0; it is a read-only

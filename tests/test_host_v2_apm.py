@@ -568,19 +568,27 @@ class APMHostV2Tests(unittest.TestCase):
         """Leave the Nexus package binding unchecked while v3 is disabled."""
         project_plugins = _project_host_plugins
         freedom = _package_pin('@yohi/freedom')
-        manifest = {
-            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
-            'x-freedom-permission-v3': {
-                'enabled': False,
-                'policy': _freedom_v3_policy(),
-            },
-            'dependencies': _freedom_v3_dependencies(
-                nexus_pin='@yohi/nexus@3.0.1'),
-            'plugin': [freedom],
-        }
+        for enabled in (True, False):
+            manifest = {
+                'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+                'x-freedom-permission-v3': {
+                    'enabled': enabled,
+                    'policy': _freedom_v3_policy(),
+                },
+                'dependencies': _freedom_v3_dependencies(
+                    nexus_pin='@yohi/nexus@2.6.0'),
+                'plugin': [freedom],
+            }
 
-        self.assertEqual(
-            project_plugins(manifest, runtime_profile='personal'), [freedom])
+            with self.subTest(enabled=enabled):
+                if enabled:
+                    with self.assertRaisesRegex(RuntimeError, 'Nexus 3.0.1'):
+                        project_plugins(manifest, runtime_profile='personal')
+                else:
+                    self.assertEqual(
+                        project_plugins(manifest, runtime_profile='personal'),
+                        [freedom],
+                    )
 
     def test_freedom_v3_previously_deployed_entry_survives_upgrades(self) -> None:
         """Accept older deployed entries while rejecting malformed new entries."""

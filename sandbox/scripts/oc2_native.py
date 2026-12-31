@@ -323,11 +323,13 @@ def _model_configuration(
     opencode_node = top.get('x-opencode')
     opencode = _mapping(opencode_node, 'x-opencode') if opencode_node is not None else {}
     settings_node = opencode.get('sandbox')
+    settings_label = 'x-opencode.sandbox'
     if settings_node is None:
         settings_node = top.get('opencode_v2')
+        settings_label = 'opencode_v2'
     if settings_node is None:
         raise NativeConfigError('x-opencode.sandbox model configuration is required')
-    settings = _mapping(settings_node, 'x-opencode.sandbox')
+    settings = _mapping(settings_node, settings_label)
     required = {'deny_provider_fallback', 'deny_guest_auth', 'providers'}
     model_node = opencode.get('models')
     optional = (
@@ -341,6 +343,7 @@ def _model_configuration(
         raise NativeConfigError('x-opencode.sandbox fields are invalid')
     if model_node is not None:
         model_settings = _mapping(model_node, 'x-opencode.models')
+        model_label = 'x-opencode.models'
         if set(model_settings) != {'default_model', 'allowed_models'}:
             raise NativeConfigError('x-opencode.models fields are invalid')
     else:
@@ -348,8 +351,9 @@ def _model_configuration(
             key: settings[key] for key in ('default_model', 'allowed_models')
             if key in settings
         }
+        model_label = settings_label
         if 'default_model' not in model_settings:
-            raise NativeConfigError('x-opencode.models.default_model is required')
+            raise NativeConfigError(model_label + '.default_model is required')
     default_model_node = model_settings.get('default_model')
     providers_node = settings.get('providers')
     catalog_node = opencode.get('providers')
@@ -357,7 +361,7 @@ def _model_configuration(
         catalog_node = top.get('provider')
     if default_model_node is None or providers_node is None or catalog_node is None:
         raise NativeConfigError('x-opencode model/provider fields are required')
-    default_model = _string(default_model_node, 'x-opencode.sandbox.default_model')
+    default_model = _string(default_model_node, model_label + '.default_model')
     if _boolean(settings.get('deny_provider_fallback'), 'deny_provider_fallback') is not True:
         raise NativeConfigError('provider fallback must remain denied')
     if _boolean(settings.get('deny_guest_auth'), 'deny_guest_auth') is not True:
@@ -403,8 +407,8 @@ def _model_configuration(
     models_node = model_settings.get('allowed_models')
     if models_node is not None:
         configured = tuple(
-            _string(item, 'x-opencode.sandbox.allowed_models entry')
-            for item in _sequence(models_node, 'x-opencode.sandbox.allowed_models')
+            _string(item, model_label + '.allowed_models entry')
+            for item in _sequence(models_node, model_label + '.allowed_models')
         )
         if (not configured or len(configured) != len(set(configured))
                 or not set(configured) <= allowed or default_model not in configured):
