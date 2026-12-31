@@ -447,6 +447,10 @@ def _plugin_records(text):
                         f"{package.value}@{version.value}",
                         version.start_mark.line + 1,
                     )
+    elif isinstance(plugins, yaml.SequenceNode):
+        for item in plugins.value:
+            if isinstance(item, yaml.ScalarNode):
+                append_pin(item.value, item.start_mark.line + 1)
     return records, plugin_lines
 
 

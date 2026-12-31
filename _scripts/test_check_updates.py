@@ -26,6 +26,27 @@ class TestCheckUpdates(unittest.TestCase):
         apm_path.write_text(content, encoding="utf-8")
         return apm_path
 
+    def test_detects_npm_pins_in_x_opencode_plugin_sequence(self):
+        records = check_updates.detect(
+            """x-opencode:
+  plugins:
+    - "example-plugin@1.2.3"
+"""
+        )
+
+        self.assertEqual(
+            records,
+            [
+                {
+                    "kind": "plugin",
+                    "name": "example-plugin",
+                    "current": "1.2.3",
+                    "line": 3,
+                    "spec": "semver",
+                }
+            ],
+        )
+
     def test_validate_duplicates_normalizes_quoted_model_names(self):
         apm_path = self.write_apm(
             """provider:
