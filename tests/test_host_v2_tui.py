@@ -207,6 +207,47 @@ def test_non_exact_manifest_pin_refused(profile, version):
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize("version", ["latest", "^1.0.0", "1.x", ""])
+def test_non_exact_legacy_compact_version_refused_without_changes(profile, version):
+    home, manifest, path = profile
+    manifest[tui.SECTION] = {
+        "enabled": True,
+        "plugins": {
+            name: ({"version": version, "options": {}} if name == tui.COMPACT
+                   else {"options": {}})
+            for name in tui.NAMES
+        },
+    }
+    path.write_text('{"theme":"system","plugins":["other"]}')
+    before = path.read_bytes()
+
+    for write in (False, True):
+        with pytest.raises(RuntimeError, match="invalid legacy Host TUI version"):
+            tui.sync(home, manifest=manifest, write=write)
+        assert path.read_bytes() == before
+
+
+def test_exact_legacy_compact_version_is_preserved(profile):
+    home, manifest, path = profile
+    version = "99.0.0-alpha.1"
+    manifest[tui.SECTION] = {
+        "enabled": True,
+        "plugins": {
+            name: ({"version": version, "options": {}} if name == tui.COMPACT
+                   else {"options": {}})
+            for name in tui.NAMES
+        },
+    }
+
+    tui.sync(home, manifest=manifest, write=True)
+
+    compact = next(
+        plugin for plugin in json.loads(path.read_text())["plugins"]
+        if plugin["package"].startswith(f"@yohi/{tui.COMPACT}@")
+    )
+    assert compact["package"] == f"@yohi/{tui.COMPACT}@{version}"
+
+
 @pytest.mark.parametrize("bad", [
     {"plugins": ["@yohi/herdr-opencode-child-panes@latest"]},
     {"plugins": ["@yohi/opencode-tui-compact"]},

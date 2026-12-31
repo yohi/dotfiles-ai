@@ -105,7 +105,7 @@ def selection(manifest: dict) -> tuple[bool, dict] | None:
                 raise RuntimeError(f"invalid legacy Host TUI options: {name}")
             if name == COMPACT:
                 version = legacy["version"]
-                if not isinstance(version, str):
+                if not isinstance(version, str) or not re.fullmatch(VERSION, version):
                     raise RuntimeError(f"invalid legacy Host TUI version: {name}")
             options = {**options, **legacy_options}
         if not isinstance(options, dict) or any(not isinstance(key, str) for key in options):
