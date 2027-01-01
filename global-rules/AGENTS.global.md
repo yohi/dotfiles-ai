@@ -93,3 +93,26 @@ model/provider policy, and native permissions.
 7. **Report evidence**: State changed files, verification commands and results, and any remaining risks or unverified assumptions.
 8. **Priority**: Direct user instructions govern the requested task. Local project rules may add stricter or more specific requirements, but the CRITICAL safety constraints and mandatory `yohi/*` repository standard are non-overridable. Explicit user authorization is valid only where the corresponding safety rule expressly permits it.
 9. **Repeated errors**: If the same error occurs five times consecutively while using tools or performing other work, stop retrying and investigate the cause before taking further action.
+
+## Temporary Directory Lifecycle
+
+- Create temporary directories with a collision-safe mechanism such as
+  `mktemp -d`, and record their owner, purpose, and intended lifecycle. Do not
+  treat a shared cache, another Agent's or Session's directory, or a Git
+  Worktree as an ordinary temporary directory.
+- After a successful creation, shell scripts should install an `EXIT` trap
+  that cleans up only the directory created by that task. Preserve the
+  original command's exit status on failure. Wait for child processes to exit
+  before cleanup, and validate the exact target path before removing anything.
+- Preserve evidence, logs, and resume data needed for diagnosis or continuation.
+  Do not duplicate large temporary dependencies such as `.venv` or
+  `node_modules` unnecessarily; prefer safe reuse of existing environments and
+  caches. Avoid CUDA dependencies for CPU-only checks only when compatibility
+  has been confirmed.
+- Do not remove data based only on age or a process-listing tool reporting no
+  references. If ownership, active use, or saved work is unknown, keep the
+  directory and report it. `EXIT` traps cannot guarantee cleanup after
+  `SIGKILL`; report such residuals rather than attempting broad cleanup.
+- Never clean up another Agent's or Session's temporary area, shared cache, or
+  Git Worktree. Worktrees follow the separate lifecycle rules in
+  `GIT_STANDARDS.md`; never remove a Worktree with `rm -rf`.

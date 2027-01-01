@@ -79,6 +79,7 @@ ide/cursor/mcp.json
 # Worktrees
 .worktrees/
 .worktrees
+.native-worktrees/
 claude/settings.json
 claude/claude-settings.json
 .claude/settings.json

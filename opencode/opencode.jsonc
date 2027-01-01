@@ -8,6 +8,9 @@
   "default_agent": "sisyphus",
   "shell": "bash",
   "snapshot": true,
+  "worktree": {
+    "directory": ".native-worktrees"
+  },
 
   // --------------------------------------------------------------------------
   // Agent - エージェント設定
@@ -341,6 +344,7 @@
       "**/.sisyphus/**",
       "**/.work/**",
       "**/.worktrees/**",
+      "**/.native-worktrees/**",
       "**/worktrees/**"
     ]
   },
