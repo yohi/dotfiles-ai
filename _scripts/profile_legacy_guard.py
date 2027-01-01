@@ -136,6 +136,14 @@ def require_inherited_writer_lock(
         pass
 
 
+def require_inherited_apply_lock(home: Path) -> None:
+    """Verify that an internal Make writer inherited the exclusive Apply Lock."""
+    if "DOTFILES_V3_LOCK_FD" not in os.environ:
+        raise RuntimeError("internal Make writer requires an inherited Apply Lock")
+    with apply_lock(home):
+        pass
+
+
 if __name__ == "__main__":
     try:
         argv = sys.argv[1:]
@@ -144,6 +152,9 @@ if __name__ == "__main__":
             raise SystemExit(0)
         if argv == ["--require-link-lock"]:
             require_inherited_writer_lock(ROOT, Path.home(), links=True)
+            raise SystemExit(0)
+        if argv == ["--require-apply-lock"]:
+            require_inherited_apply_lock(Path.home())
             raise SystemExit(0)
         if argv[:1] == ["--run"]:
             command = argv[1:]

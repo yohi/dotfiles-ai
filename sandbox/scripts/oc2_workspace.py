@@ -19,7 +19,9 @@ EXCLUDED_NAMES = frozenset({
     '.venv', '__pycache__', '.ruff_cache', '.mypy_cache', '.pytest_cache', '.basedpyright',
 })
 ROOT_PROJECT_CONFIG_NAMES = frozenset({'opencode.json', 'opencode.jsonc', 'cli.json'})
-ROOT_GENERATED_DIRECTORY_NAMES = frozenset({'.worktrees', '.nexus', 'apm_modules'})
+ROOT_GENERATED_DIRECTORY_NAMES = frozenset({
+    '.worktrees', '.native-worktrees', '.nexus', 'apm_modules',
+})
 ROOT_EXCLUDED_PATHS = frozenset({'claude/settings.json'})
 EXCLUDED_PATH_PREFIXES = ('.agents/skills/agent-driven-setup/evals',)
 MAX_FILE_BYTES = 64 * 1024 * 1024

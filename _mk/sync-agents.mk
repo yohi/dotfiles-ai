@@ -38,6 +38,7 @@ sync-preflight: ## (sync 内部) SSOT と作業木の整合を確認する (書�
 	@echo "✅ sync preflight 完了"
 
 sync-apm-stage: ## (sync 内部) frozen APM stage install/compile → V2 live config への取り込み
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-apply-lock
 	@echo "🔁 APM frozen stage replay を実行中..."
 	@if [ -z "$(APM_VERSION)" ]; then \
 		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。先に 'make setup' (bootstrap) を実行してください"; \

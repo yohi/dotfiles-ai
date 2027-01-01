@@ -59,7 +59,10 @@ class WorkspaceSnapshotExclusionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / 'main.py').write_text('print("safe")\n')
-            for directory in ('.ruff_cache', '.mypy_cache', '.pytest_cache', '.basedpyright'):
+            for directory in (
+                '.ruff_cache', '.mypy_cache', '.pytest_cache', '.basedpyright',
+                '.native-worktrees',
+            ):
                 cache_file = root / directory / 'cache.bin'
                 cache_file.parent.mkdir(parents=True)
                 cache_file.write_bytes(b'local tool cache')
