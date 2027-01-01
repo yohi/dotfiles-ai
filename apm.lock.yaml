@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-12-31T13:30:55.628920+00:00'
+generated_at: '2027-01-01T10:19:38.187829+00:00'
 apm_version: 1.0.1
 manifest_targets:
 - codex
@@ -8473,7 +8473,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:1ff773ac4647b1240bde6a189cf732ca5d3309aa52addf24d11495afc22ea481
+  content_hash: sha256:65764e75d3650dade1ccc0b2d52d1ac31867c6dac73dbfc3dbde7061778b9d96
 - kind: uri
   target: mcp
   value: codegraph
@@ -8491,7 +8491,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:1dfc208fbbe1ca34519e3b1ea9ef87c393e3844faa1c1692b7f4609be13f0e29
+  content_hash: sha256:5d82ea1624f9e3bc5251faac9b390bdcb15a19d8ca31bee38202f84a3dffb970
 - kind: uri
   target: mcp
   value: skillport
@@ -8545,7 +8545,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:b791a4c7a000fe0588818ad5005ee9757c8049b6700f93f10ad4fcd8c820819a
+  content_hash: sha256:ee6be477192cad27da4f31ce828211acbd2fd5ce015e20a792eeafafec6c2f4f
 - kind: uri
   target: mcp
   value: codegraph
@@ -8563,7 +8563,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:ef5ef40185de95540dcfd5b8aa5eb7ee51b1a25a37f37346f23ab760f92b0c6d
+  content_hash: sha256:c2fe4dba996ad8aaa59bb488c0bedc160d9d3a7d1cd590c25783724f3ff3b95f
 - kind: uri
   target: mcp
   value: skillport
@@ -9698,7 +9698,7 @@ mcp_configs:
     env:
       LOG_LEVEL: ERROR
       GITHUB_TOKEN: ${env:GITHUB_TOKEN}
-      NEXUS_WATCHER_IGNORE_PATHS: node_modules,opencode/node_modules,.opencode/node_modules,oss/apm/node_modules,oss/apm/docs/node_modules,.git,.nexus,.codegraph,.justice,.omo,.sisyphus,.superpowers,dist,gemini,agent-skills,apm_modules,.agents,.opencode,.gemini,.claude,.codex,.vscode,.devcontainer,oss,codex/.tmp,.worktrees,.venv,target,.mypy_cache,.ruff_cache,build,.serena,.cache,.wrangler,.terraform,.playwright-cli,.eslintcache,.coverage,coverage.xml,*.tsbuildinfo,__pycache__,*.db,*.sqlite,*.log
+      NEXUS_WATCHER_IGNORE_PATHS: node_modules,opencode/node_modules,.opencode/node_modules,oss/apm/node_modules,oss/apm/docs/node_modules,.git,.nexus,.codegraph,.justice,.omo,.sisyphus,.superpowers,dist,gemini,agent-skills,apm_modules,.agents,.opencode,.gemini,.claude,.codex,.vscode,.devcontainer,oss,codex/.tmp,.worktrees,.native-worktrees,.venv,target,.mypy_cache,.ruff_cache,build,.serena,.cache,.wrangler,.terraform,.playwright-cli,.eslintcache,.coverage,coverage.xml,*.tsbuildinfo,__pycache__,*.db,*.sqlite,*.log
       CHOKIDAR_USEPOLLING: 'false'
       CHOKIDAR_INTERVAL: '2000'
       NO_PROXY: 127.0.0.1,localhost
