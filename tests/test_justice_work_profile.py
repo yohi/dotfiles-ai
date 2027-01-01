@@ -1,6 +1,7 @@
 """Work Justice role routing contract; no network or live model calls."""
 from pathlib import Path
 import json
+import re
 
 import pytest
 import yaml
@@ -182,11 +183,29 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
         for name in ("kimi-k2.7-code", "glm-5.3-flash", "deepseek-v4.1-flash"))
     sonnet, sol, luna = "claude-agent/sonnet", "openai/gpt-6.2-sol", "openai/gpt-6-luna"
     first = {
-        "controller": sonnet, "architect": sol, "planner": kimi, "plan-reviewer": sol,
-        "implementer": kimi, "complex-implementer": luna, "debugger": luna,
-        "reviewer": sol, "spec-reviewer": sonnet, "explorer": glm, "librarian": deepseek,
-        "mechanical": glm, "writer": kimi, "requirements": sonnet,
+        "controller": luna, "architect": sol, "planner": sol, "plan-reviewer": sol,
+        "implementer": sonnet, "complex-implementer": sonnet, "debugger": luna,
+        "reviewer": sol, "spec-reviewer": sol, "explorer": glm, "librarian": deepseek,
+        "mechanical": glm, "writer": luna, "requirements": luna,
         "final-reviewer": sol, "evidence-research": deepseek,
+    }
+    expected_chains = {
+        "controller": [luna],
+        "architect": [sol, sonnet],
+        "planner": [sol, luna, sonnet],
+        "plan-reviewer": [sol, deepseek, sonnet],
+        "implementer": [sonnet, luna, kimi],
+        "complex-implementer": [sonnet, luna, sol, kimi],
+        "debugger": [luna, sol, deepseek],
+        "reviewer": [sol, deepseek, sonnet],
+        "spec-reviewer": [sol, deepseek, sonnet],
+        "explorer": [glm, deepseek],
+        "librarian": [deepseek, glm],
+        "mechanical": [glm, kimi],
+        "writer": [luna, sonnet, kimi],
+        "requirements": [luna, sonnet],
+        "final-reviewer": [sol, deepseek, sonnet],
+        "evidence-research": [deepseek, glm],
     }
     for name in ("personal", "work"):
         host = contract["render_profile_host_config"](manifest, name)
@@ -201,15 +220,42 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
             spec = result["categories"][requests[request_id]["category"]]
             return spec["models"] if "models" in spec else [spec["model"]]
 
-        for new, reused in (("requirements", "spec-reviewer"), ("final-reviewer", "architect"),
-                            ("evidence-research", "librarian")):
-            assert chain(new) == chain(reused)
-            assert requests[new]["allowFallback"] is True
+        for request_id in ("requirements", "final-reviewer"):
+            assert chain(request_id) != chain(
+                "spec-reviewer" if request_id == "requirements" else "architect"
+            )
+        assert chain("evidence-research") == chain("librarian")
+        assert all(requests[request_id]["allowFallback"] is True
+                   for request_id in ("requirements", "final-reviewer", "evidence-research"))
         if name == "personal":
             assert {request_id: chain(request_id)[0] for request_id in requests} == first
+            assert {request_id: chain(request_id) for request_id in requests} == expected_chains
         else:
             assert all(model.startswith("amazon-bedrock/")
                        for request_id in requests for model in chain(request_id))
+
+
+def test_murrue_native_denies_shell_edit_execute_without_other_agent_override():
+    source = (ROOT / "opencode/opencode.jsonc").read_text(encoding="utf-8")
+    uncommented = "\n".join(
+        line for line in source.splitlines() if not line.lstrip().startswith("//")
+    )
+    config = json.loads(re.sub(r",\s*([}\]])", r"\1", uncommented))
+    assert config["agents"]["freedom/murrue"] == {
+        "permissions": [{
+            "action": "execute",
+            "resource": "*",
+            "effect": "deny",
+        }, {
+            "action": "shell",
+            "resource": "*",
+            "effect": "deny",
+        }, {
+            "action": "edit",
+            "resource": "*",
+            "effect": "deny",
+        }],
+    }
 
 
 def test_disabled_personal_subscription_routes_absent():

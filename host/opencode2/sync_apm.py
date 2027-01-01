@@ -52,7 +52,7 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 FREEDOM_PERMISSION_V3_KEY = "x-freedom-permission-v3"
-FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.8.0"
+FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.9.0"
 FREEDOM_NEXUS_APM_PACKAGE = "@yohi/nexus@3.0.1"
 FREEDOM_DEPLOYED_PIN = re.compile(r"@yohi/freedom@\d+\.\d+\.\d+")
 FREEDOM_PRIMARY_AGENT_ID = "freedom/murrue"
@@ -72,6 +72,11 @@ FREEDOM_NEXUS_TOOL_IDS = frozenset({
     "get_symbol_source",
     "get_symbol_context",
     "index_status",
+})
+FREEDOM_WORKTREE_TOOLS = frozenset({
+    "opencode_worktree_list",
+    "opencode_worktree_create",
+    "opencode_session_move",
 })
 HostPlugin = str | dict[str, object]
 APM_SOURCE_FILE = "apm.yml"
@@ -183,7 +188,7 @@ def _valid_justice_options(value: object) -> bool:
 
 
 def _valid_freedom_policy(value: object) -> bool:
-    """Accept only the fixed v3 Nexus read/diagnostic policy."""
+    """Accept the fixed v3 Nexus policy and Murrue's upstream worktree opt-in."""
     if (not isinstance(value, dict)
             or set(value) != {"version", "profiles", "agents", "observe"}
             or type(value["version"]) is not int
@@ -202,7 +207,9 @@ def _valid_freedom_policy(value: object) -> bool:
         return False
     for agent, override in agents.items():
         if agent == FREEDOM_PRIMARY_AGENT_ID:
-            if override != {}:
+            if not isinstance(override, dict) or set(override) - {"worktree"}:
+                return False
+            if "worktree" in override and not _valid_murrue_worktree(override["worktree"]):
                 return False
             continue
         if not isinstance(override, dict) or set(override) != {"mcp"}:
@@ -223,6 +230,64 @@ def _valid_freedom_policy(value: object) -> bool:
         if set(tools) != FREEDOM_NEXUS_TOOL_IDS or len(set(tools)) != len(tools):
             return False
     return True
+
+
+def _valid_murrue_worktree(value: object) -> bool:
+    """Validate Freedom 0.9.0's fail-closed native worktree configuration."""
+    if (not isinstance(value, dict)
+            or not {"projects", "plugins"} <= set(value) <= {"projects", "plugins", "recovered"}):
+        return False
+    projects = value["projects"]
+    if not isinstance(projects, list) or not projects:
+        return False
+    roots: list[str] = []
+    for project in projects:
+        if (not isinstance(project, dict) or set(project) != {"root", "directory"}
+                or not isinstance(project["root"], str)
+                or not os.path.isabs(project["root"])
+                or ".." in Path(project["root"]).parts
+                or not isinstance(project["directory"], str)
+                or not project["directory"]
+                or "\x00" in project["directory"]
+                or ".." in Path(project["directory"]).parts):
+            return False
+        roots.append(project["root"])
+    if len(roots) != len(set(roots)):
+        return False
+    plugins = value["plugins"]
+    if not isinstance(plugins, list) or not plugins:
+        return False
+    identities: set[tuple[str, str]] = set()
+    for plugin in plugins:
+        if not isinstance(plugin, dict):
+            return False
+        if (set(plugin) == {"type", "target", "version"}
+                and plugin["type"] == "package"
+                and isinstance(plugin["target"], str)
+                and isinstance(plugin["version"], str)
+                and re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", plugin["version"])
+                and plugin["target"].endswith(f"@{plugin['version']}")
+                and (not plugin["target"].startswith("@yohi/freedom@")
+                     or (plugin["target"] == FREEDOM_PERMISSION_V3_PACKAGE
+                         and plugin["version"] == "0.9.0"))):
+            identity = ("package", plugin["target"])
+        elif (set(plugin) == {"type", "path"}
+                and plugin["type"] == "local"
+                and isinstance(plugin["path"], str)
+                and os.path.isabs(plugin["path"])
+                and ".." not in Path(plugin["path"]).parts):
+            identity = ("local", plugin["path"])
+        else:
+            return False
+        if identity in identities:
+            return False
+        identities.add(identity)
+    recovered = value.get("recovered", [])
+    return (isinstance(recovered, list)
+            and all(isinstance(item, str)
+                    and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", item) is not None
+                    for item in recovered)
+            and len(recovered) == len(set(recovered)))
 
 
 def _validate_freedom_nexus_binding(source: dict) -> None:
@@ -453,7 +518,7 @@ def _project_plugin_declarations(
             options["config"] = {"audit": deepcopy(audit)}
         elif plugin_id == "freedom" and freedom_policy is not None:
             if package_pin != FREEDOM_PERMISSION_V3_PACKAGE:
-                stop("Freedom Permission v3 requires the pinned @yohi/freedom@0.8.0 package")
+                stop("Freedom Permission v3 requires the pinned @yohi/freedom@0.9.0 package")
             options["policy"] = deepcopy(freedom_policy)
         if options:
             projected.append({"package": package_pin, "options": options})

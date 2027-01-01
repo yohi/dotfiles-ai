@@ -453,7 +453,7 @@ x-opencode:
         diagnostics:
           enabled: true
     "@yohi/freedom":
-      version: "0.8.0"
+      version: "0.9.0"
     "@slkiser/opencode-quota":
       version: "6.7.1"
     "@yohi/akane":

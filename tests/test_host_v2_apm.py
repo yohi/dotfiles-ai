@@ -448,6 +448,56 @@ class APMHostV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'x-freedom-permission-v3.policy'):
             project_plugins(manifest, runtime_profile='personal')
 
+    def test_freedom_v3_accepts_only_the_native_murrue_worktree_contract(self) -> None:
+        """Validate Murrue's upstream v0.9 worktree opt-in without widening tools."""
+        namespace = runpy.run_path(str(SCRIPT))
+        self.assertEqual(
+            namespace['FREEDOM_WORKTREE_TOOLS'],
+            {'opencode_worktree_list', 'opencode_worktree_create', 'opencode_session_move'},
+        )
+        self.assertEqual(namespace['FREEDOM_PERMISSION_V3_PACKAGE'], _package_pin('@yohi/freedom'))
+        policy = _freedom_v3_policy()
+        policy['agents']['freedom/murrue'] = {
+            'worktree': {
+                'projects': [{
+                    'root': '/srv/approved-project',
+                    'directory': '.native-worktrees',
+                }],
+                'plugins': [{
+                    'type': 'package',
+                    'target': _package_pin('@yohi/freedom'),
+                    'version': yaml.safe_load(
+                        SCRIPT.parents[2].joinpath('apm.yml').read_text(encoding='utf-8')
+                    )['x-opencode']['plugins']['@yohi/freedom']['version'],
+                }],
+            },
+        }
+
+        self.assertTrue(namespace['_valid_freedom_policy'](policy))
+
+        for invalid in (
+            {'projects': [], 'plugins': policy['agents']['freedom/murrue']['worktree']['plugins']},
+            {'projects': policy['agents']['freedom/murrue']['worktree']['projects'], 'plugins': []},
+            {
+                **policy['agents']['freedom/murrue']['worktree'],
+                'projects': [{'root': '/srv/approved-project', 'directory': '.native-worktrees',
+                              'extra': True}],
+            },
+            {
+                **policy['agents']['freedom/murrue']['worktree'],
+                'projects': [{'root': [], 'directory': '.native-worktrees'}],
+            },
+            {
+                **policy['agents']['freedom/murrue']['worktree'],
+                'plugins': [{'type': 'package', 'target': '@yohi/freedom@0.8.0',
+                             'version': '0.8.0'}],
+            },
+        ):
+            candidate = dict(policy)
+            candidate['agents'] = dict(policy['agents'])
+            candidate['agents']['freedom/murrue'] = {'worktree': invalid}
+            self.assertFalse(namespace['_valid_freedom_policy'](candidate))
+
     def test_freedom_v3_disabled_preserves_legacy_plugin_string(self) -> None:
         """Keep the legacy Freedom plugin string when v3 is disabled."""
         project_plugins = _project_host_plugins
