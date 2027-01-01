@@ -1,4 +1,5 @@
 // vim: ft=jsonc
+
 // Managed Justice source. Runtime profile sync renders opencode/justice.jsonc.
 // Edit this source only; availability is owner-declared and does not guarantee quota.
 // OpenCode Go / Command Code GOAT routes are disabled by owner request.
@@ -733,12 +734,12 @@
         "availability": "UNKNOWN"
       },
       "openai/gpt-6-luna": {
-        "billingRef": "openai-api",
-        "availability": "UNKNOWN"
+        "billingRef": "chatgpt-pro",
+        "availability": "AVAILABLE"
       },
       "openai/gpt-6.2-sol": {
-        "billingRef": "openai-api",
-        "availability": "UNKNOWN"
+        "billingRef": "chatgpt-pro",
+        "availability": "AVAILABLE"
       },
       "claude-agent/sonnet": {
         "billingRef": "claude-pro",
