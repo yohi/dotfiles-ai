@@ -247,18 +247,26 @@ OpenCode の機能を拡張するため、現在以下のプラグインが [apm
 
 ### プラグインの追加・変更手順
 
-プラグインは [opencode.jsonc](opencode.jsonc) に直接記述せず、必ず SSOT である [apm.yml](../apm.yml) の `plugin:` セクションに追加してください。
+プラグインの版と OpenCode 共通オプションは、SSOT の
+[apm.yml](../apm.yml) にある `x-opencode.plugins` の同じエントリーで管理します。
+生成・同期先の設定ファイルへ直接追加しないでください。
 
 1. **[apm.yml](../apm.yml) の編集**:
    ```yaml
-   plugin:
-     - "@nick-vi/opencode-type-inject@1.2.3"
-     - "opencode-vibeguard@1.0.0"
+   x-opencode:
+     plugins:
+       "@nick-vi/opencode-type-inject":
+         version: "1.2.3"
+         options: {}
+       "@yohi/akane":
+         version: "3.0.1"
+         options: {}
    ```
-2. **同期の実行**:
+   プラグインキーは npm package 名です。`options` は省略可能なオブジェクトで、
+   対象ランタイムの選択に応じて OpenCode の plugin 設定へ投影されます。
+2. **同期の実行**: canonical deployment は `make sync` です。
    ```bash
-   make sync-opencode
-   make setup-opencode
+   make sync
    ```
 
 ### v4.19.4 主要新機能

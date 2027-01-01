@@ -15,24 +15,33 @@ import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'host/opencode2/sync_apm.py'
 sys.path.insert(0, str(SCRIPT.parent))
+APM_PIN = yaml.safe_load(
+    SCRIPT.parents[2].joinpath('apm.yml').read_text(encoding='utf-8')
+)['x-versions']['apm']
 
 
 def _package_pin(package_name: str) -> str:
     manifest_path = SCRIPT.parents[2] / 'apm.yml'
     manifest = yaml.safe_load(manifest_path.read_text(encoding='utf-8'))
-    packages = [
-        entry.get('package') if isinstance(entry, dict) else entry
-        for entry in manifest['plugin']
-    ]
-    matches = [
-        package
-        for package in packages
-        if isinstance(package, str)
-        and package.startswith(f'{package_name}@')
-    ]
-    if len(matches) != 1:
+    definition = manifest['x-opencode']['plugins'].get(package_name)
+    if not isinstance(definition, dict) or not isinstance(definition.get('version'), str):
         raise AssertionError(f'expected one {package_name} pin in {manifest_path}')
-    return matches[0]
+    return f'{package_name}@{definition["version"]}'
+
+
+def _project_host_plugins(source: dict, **kwargs):
+    namespace = runpy.run_path(str(SCRIPT))
+    project = namespace['project_host_plugins']
+    if 'plugin' not in source:
+        return project(source, **kwargs)
+    migrated = dict(source)
+    migrated.pop('plugin')
+    extension = dict(migrated.get('x-opencode', {}))
+    plugin_config = dict(extension.get('plugins', {}))
+    plugin_config.setdefault('packages', source['plugin'])
+    extension['plugins'] = plugin_config
+    migrated['x-opencode'] = extension
+    return project(migrated, **kwargs)
 
 
 def _freedom_v3_policy() -> dict:
@@ -64,8 +73,17 @@ def _freedom_v3_policy() -> dict:
     }
 
 
-def _freedom_v3_dependencies(*, nexus_pin: str = '@yohi/nexus@3.0.0') -> dict:
+def _freedom_v3_dependencies(*, nexus_pin: str | None = None) -> dict:
     """Build APM dependencies with the direct-tool Nexus declaration."""
+    if nexus_pin is None:
+        manifest = yaml.safe_load(
+            SCRIPT.parents[2].joinpath('apm.yml').read_text(encoding='utf-8')
+        )
+        nexus = next(
+            item for item in manifest['dependencies']['mcp']
+            if item.get('name') == 'nexus'
+        )
+        nexus_pin = nexus['args'][1]
     return {
         'mcp': [{
             'name': 'nexus',
@@ -108,7 +126,7 @@ MOCK_APM = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 if args == ['--version']:
-    print(os.environ.get('FAKE_APM_VERSION', 'Agent Package Manager (APM) CLI version 1.0.1'))
+    print(os.environ['FAKE_APM_VERSION'])
     sys.exit()
 if os.environ.get('FAKE_APM_HOME_LOG') and args[0] in {'install', 'compile'}:
     with open(os.environ['FAKE_APM_HOME_LOG'], 'a', encoding='utf-8') as stream:
@@ -164,7 +182,10 @@ class APMHostV2Tests(unittest.TestCase):
         self.mock = Path(self.tmp.name) / 'fake-apm'
         self.mock.write_text(MOCK_APM)
         self.mock.chmod(0o755)
-        self.env = {**os.environ, 'HOME':str(self.home), 'HOST_V2_APM_BIN':str(self.mock)}
+        self.env = {
+            **os.environ, 'HOME':str(self.home), 'HOST_V2_APM_BIN':str(self.mock),
+            'FAKE_APM_VERSION': f'Agent Package Manager (APM) CLI version {APM_PIN}',
+        }
 
     def run_cli(self, *args, env=None):
         return subprocess.run([sys.executable,str(SCRIPT),*args], env=env or self.env, text=True, capture_output=True)
@@ -195,11 +216,11 @@ class APMHostV2Tests(unittest.TestCase):
         before = self.config.read_bytes()
         result = self.run_cli(
             '--apply',
-            env={**self.env, 'FAKE_APM_VERSION': 'APM CLI version 1.0.1-rc.1'},
+            env={**self.env, 'FAKE_APM_VERSION': f'APM CLI version {APM_PIN}-rc.1'},
         )
 
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('1.0.1-rc.1', result.stderr)
+        self.assertIn(f'{APM_PIN}-rc.1', result.stderr)
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse(
             (self.home / '.local/share/opencode-v2/apm-host-snapshots').exists())
@@ -223,7 +244,7 @@ class APMHostV2Tests(unittest.TestCase):
             lambda command, **kwargs: subprocess.CompletedProcess(command, 0, '', ''),
         ), mock.patch.dict(os.environ, {'DOTFILES_V3_LOCK_FD': str(descriptor)}), \
                 mock.patch.dict(contract['_run_managed_writer'].__globals__, {'run_bounded': bounded}):
-            contract['_run_managed_writer'](stage, self.home, '1.0.1', 'personal')
+            contract['_run_managed_writer'](stage, self.home, APM_PIN, 'personal')
 
         self.assertEqual(len(calls), 1)
         command, kwargs = calls[0]
@@ -245,7 +266,7 @@ class APMHostV2Tests(unittest.TestCase):
         with mock.patch.dict(contract['_run_managed_writer'].__globals__,
                              {'run_bounded': bounded}):
             with self.assertRaises(RuntimeError) as captured:
-                contract['_run_managed_writer'](stage, self.home, '1.0.1', 'personal')
+                contract['_run_managed_writer'](stage, self.home, APM_PIN, 'personal')
 
         message = str(captured.exception)
         self.assertIn('exit=1', message)
@@ -329,7 +350,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertNotIn('mcp_sha256', state)
 
     def test_projected_host_v2_plugins_follow_allowlist_and_apm_specs(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         result = project_plugins({
             'x-host-v2-plugins': {
                 'enabled': True,
@@ -347,9 +368,22 @@ class APMHostV2Tests(unittest.TestCase):
             _package_pin('@yohi/justice'),
         ])
 
+    def test_projected_host_v2_plugins_read_namespaced_plugin_declarations(self):
+        project_plugins = _project_host_plugins
+        result = project_plugins({
+            'x-host-v2-plugins': {
+                'enabled': True,
+                'allowlist': ['superpowers'],
+            },
+            'x-opencode': {
+                'plugins': {'packages': [_package_pin('superpowers')]},
+            },
+        })
+        self.assertEqual(result, [_package_pin('superpowers')])
+
     def test_freedom_v3_policy_projects_only_for_personal_profile(self) -> None:
         """Project the enabled v3 policy for Personal but not Work."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         freedom = _package_pin('@yohi/freedom')
         manifest = {
             'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
@@ -372,7 +406,7 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_freedom_v3_accepts_empty_murrue_override_for_personal_only(self) -> None:
         """Allow Murrue registration without granting it Nexus tools."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         freedom = _package_pin('@yohi/freedom')
         policy = _freedom_v3_policy()
         policy['agents']['freedom/murrue'] = {}
@@ -399,7 +433,7 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_freedom_v3_rejects_nonempty_murrue_override(self) -> None:
         """Do not permit Murrue MCP additions through Permission v3."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         policy = _freedom_v3_policy()
         policy['agents']['freedom/murrue'] = {
             'mcp': [{'server': 'nexus', 'tool': 'semantic_search', 'effect': 'allow'}],
@@ -416,7 +450,7 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_freedom_v3_disabled_preserves_legacy_plugin_string(self) -> None:
         """Keep the legacy Freedom plugin string when v3 is disabled."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         freedom = _package_pin('@yohi/freedom')
         manifest = {
             'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
@@ -433,7 +467,7 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_freedom_v3_policy_rejects_unapproved_shapes(self) -> None:
         """Reject policies with unapproved fields, agents, servers, or tools."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         invalid_policies = []
 
         policy = _freedom_v3_policy()
@@ -480,7 +514,7 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_freedom_v3_rejects_null_policy_even_when_disabled(self) -> None:
         """Reject an explicitly null policy even when selection is disabled."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         manifest = {
             'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
             'x-freedom-permission-v3': {'enabled': False, 'policy': None},
@@ -492,7 +526,7 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_freedom_v3_rejects_nexus_pin_mismatch(self) -> None:
         """Require the approved Nexus package pin when v3 is enabled."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         manifest = {
             'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
             'x-freedom-permission-v3': {
@@ -503,14 +537,14 @@ class APMHostV2Tests(unittest.TestCase):
                 nexus_pin='@yohi/nexus@2.6.0'),
             'plugin': [_package_pin('@yohi/freedom')],
         }
-        with self.assertRaisesRegex(RuntimeError, 'Nexus 3.0.0'):
+        with self.assertRaisesRegex(RuntimeError, 'Nexus 3.0.1'):
             project_plugins(manifest, runtime_profile='personal')
 
     def test_freedom_v3_enabled_requires_direct_nexus_tools(self) -> None:
         """Require direct Nexus tools so enabled policy rules can take effect."""
         # The built-in Freedom profiles deny `execute`, so Code Mode MCP
         # tools would be unreachable no matter what the policy allows.
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         for codemode in (None, True, 0):
             dependencies = _freedom_v3_dependencies()
             if codemode is None:
@@ -532,21 +566,29 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_freedom_v3_disabled_does_not_bind_the_nexus_declaration(self) -> None:
         """Leave the Nexus package binding unchecked while v3 is disabled."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         freedom = _package_pin('@yohi/freedom')
-        manifest = {
-            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
-            'x-freedom-permission-v3': {
-                'enabled': False,
-                'policy': _freedom_v3_policy(),
-            },
-            'dependencies': _freedom_v3_dependencies(
-                nexus_pin='@yohi/nexus@3.0.1'),
-            'plugin': [freedom],
-        }
+        for enabled in (True, False):
+            manifest = {
+                'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+                'x-freedom-permission-v3': {
+                    'enabled': enabled,
+                    'policy': _freedom_v3_policy(),
+                },
+                'dependencies': _freedom_v3_dependencies(
+                    nexus_pin='@yohi/nexus@2.6.0'),
+                'plugin': [freedom],
+            }
 
-        self.assertEqual(
-            project_plugins(manifest, runtime_profile='personal'), [freedom])
+            with self.subTest(enabled=enabled):
+                if enabled:
+                    with self.assertRaisesRegex(RuntimeError, 'Nexus 3.0.1'):
+                        project_plugins(manifest, runtime_profile='personal')
+                else:
+                    self.assertEqual(
+                        project_plugins(manifest, runtime_profile='personal'),
+                        [freedom],
+                    )
 
     def test_freedom_v3_previously_deployed_entry_survives_upgrades(self) -> None:
         """Accept older deployed entries while rejecting malformed new entries."""
@@ -574,7 +616,7 @@ class APMHostV2Tests(unittest.TestCase):
 
     def test_freedom_v3_rejects_colliding_nexus_server_declarations(self) -> None:
         """Reject duplicate Nexus namespace declarations in APM dependencies."""
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         dependencies = _freedom_v3_dependencies()
         dependencies['mcp'].append({
             'name': 'nexus',
@@ -612,7 +654,7 @@ class APMHostV2Tests(unittest.TestCase):
         }]))
 
     def test_justice_preset_projection_is_host_only_and_opt_in(self):
-        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project = _project_host_plugins
         selection = {'enabled': True, 'allowlist': ['justice']}
         manifest = {'x-host-v2-plugins': selection, 'plugin': [_package_pin('@yohi/justice')]}
         self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
@@ -634,7 +676,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(project(manifest), ['superpowers'])
 
     def test_invalid_justice_preset_options_are_rejected(self):
-        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project = _project_host_plugins
         for value in (None, {}, {'enabled': 'true'}, {'enabled': True, 'extra': 1},
                       {'enabled': True, 'disabled': 'gpt-6'},
                       {'enabled': True, 'disabled': ['bad id']},
@@ -648,8 +690,8 @@ class APMHostV2Tests(unittest.TestCase):
                 })
 
     def test_justice_delegation_projection_is_host_only_and_independent(self):
+        project = _project_host_plugins
         namespace = runpy.run_path(str(SCRIPT))
-        project = namespace['project_host_plugins']
         validate = namespace['valid_host_plugin_list']
         selection = {'enabled': True, 'allowlist': ['justice']}
         plugins = [_package_pin('@yohi/justice')]
@@ -711,8 +753,8 @@ class APMHostV2Tests(unittest.TestCase):
                                             'options': {'delegation': option}}]))
 
     def test_justice_session_state_projection_is_host_only_and_independent(self):
+        project = _project_host_plugins
         namespace = runpy.run_path(str(SCRIPT))
-        project = namespace['project_host_plugins']
         validate = namespace['valid_host_plugin_list']
         selection = {'enabled': True, 'allowlist': ['justice']}
         plugins = [_package_pin('@yohi/justice')]
@@ -780,7 +822,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertFalse(validate([{**entry, 'options': {'presets': {'enabled': 1}}}]))
 
     def test_quota_requires_explicit_host_selection(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         selection = {'enabled': True, 'allowlist': ['justice', 'opencode-quota']}
         declarations = [
             _package_pin('@slkiser/opencode-quota'),
@@ -799,7 +841,7 @@ class APMHostV2Tests(unittest.TestCase):
             project_plugins(manifest)
 
     def test_freedom_requires_explicit_host_selection(self):
-        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project = _project_host_plugins
         selection = {'enabled': True, 'allowlist': ['justice', 'freedom']}
         declarations = [_package_pin('@yohi/freedom'), _package_pin('@yohi/justice')]
         manifest = {'x-host-v2-plugins': selection, 'plugin': declarations}
@@ -812,7 +854,7 @@ class APMHostV2Tests(unittest.TestCase):
             project(manifest)
 
     def test_akane_requires_explicit_host_selection(self):
-        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project = _project_host_plugins
         pin = _package_pin('@yohi/akane')
         selection = {'enabled': True, 'allowlist': ['akane']}
         declarations = [pin, '@yohi/sibyl']
@@ -826,8 +868,9 @@ class APMHostV2Tests(unittest.TestCase):
             project(manifest)
 
     def test_aegis_requires_explicit_host_selection(self):
-        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
-        declarations = ['@yohi/aegis@0.4.0', _package_pin('@yohi/justice')]
+        project = _project_host_plugins
+        aegis = _package_pin('@yohi/aegis')
+        declarations = [aegis, _package_pin('@yohi/justice')]
         audit = {
             'enabled': True,
             'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
@@ -840,7 +883,7 @@ class APMHostV2Tests(unittest.TestCase):
             'plugin': declarations,
         }
         self.assertEqual(project(manifest), [{
-            'package': '@yohi/aegis@0.4.0',
+            'package': aegis,
             'options': {'config': {'audit': audit}},
         }])
         selection['allowlist'] = ['justice']
@@ -848,7 +891,7 @@ class APMHostV2Tests(unittest.TestCase):
         self.assertEqual(project(manifest), [_package_pin('@yohi/justice')])
 
     def test_aegis_requires_exactly_one_apm_declaration(self):
-        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project = _project_host_plugins
         selection = {'x-host-v2-plugins': {
             'enabled': True,
             'allowlist': ['aegis'],
@@ -857,13 +900,14 @@ class APMHostV2Tests(unittest.TestCase):
                 'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
             },
         }}
-        for declarations in ([], ['@yohi/aegis@0.4.0', '@yohi/aegis@0.4.0']):
+        aegis = _package_pin('@yohi/aegis')
+        for declarations in ([], [aegis, aegis]):
             with self.subTest(declarations=declarations):
                 with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
                     project({**selection, 'plugin': declarations})
 
     def test_aegis_host_selection_requires_and_projects_audit_config(self):
-        project = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project = _project_host_plugins
         package = '@yohi/aegis'
         audit = {
             'enabled': True,
@@ -884,8 +928,76 @@ class APMHostV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'aegis_audit'):
             project(manifest)
 
+    def test_aegis_projects_canonical_plugin_options_without_host_legacy_fields(self):
+        project = _project_host_plugins
+        package = '@yohi/aegis@0.11.0'
+        audit = {
+            'enabled': True,
+            'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+        }
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['aegis']},
+            'x-opencode': {
+                'plugins': {
+                    '@yohi/aegis': {
+                        'version': '0.11.0',
+                        'options': {'config': {'audit': audit}},
+                    },
+                },
+            },
+        }
+
+        self.assertEqual(project(manifest), [{
+            'package': package,
+            'options': {'config': {'audit': audit}},
+        }])
+
+    def test_aegis_rejects_conflicting_new_and_legacy_audit_options(self):
+        project = _project_host_plugins
+        canonical = {
+            'enabled': True,
+            'path': '{env:HOME}/.local/state/opencode-v2/aegis-audit.jsonl',
+        }
+        legacy = {**canonical, 'path': '{env:HOME}/other-audit.jsonl'}
+        manifest = {
+            'x-host-v2-plugins': {
+                'enabled': True, 'allowlist': ['aegis'], 'aegis_audit': legacy,
+            },
+            'x-opencode': {
+                'plugins': {
+                    '@yohi/aegis': {
+                        'version': '0.11.0',
+                        'options': {'config': {'audit': canonical}},
+                    },
+                },
+            },
+        }
+
+        with self.assertRaisesRegex(RuntimeError, 'conflict'):
+            project(manifest)
+
+    def test_common_freedom_policy_options_are_rejected_for_every_profile(self):
+        project = _project_host_plugins
+        policy = _freedom_v3_policy()
+        manifest = {
+            'x-host-v2-plugins': {'enabled': True, 'allowlist': ['freedom']},
+            'x-opencode': {
+                'plugins': {
+                    '@yohi/freedom': {
+                        'version': '0.8.0',
+                        'options': {'policy': policy},
+                    },
+                },
+            },
+        }
+
+        for profile in ('personal', 'work'):
+            with self.subTest(profile=profile):
+                with self.assertRaisesRegex(RuntimeError, 'shared x-opencode'):
+                    project(manifest, runtime_profile=profile)
+
     def test_missing_host_v2_plugin_selection_projects_none(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         self.assertEqual(project_plugins({
             'x-oc2-plugins': {'enabled': True, 'allowlist': ['superpowers']},
             'plugin': [
@@ -896,7 +1008,7 @@ class APMHostV2Tests(unittest.TestCase):
         }), [])
 
     def test_disabled_host_v2_plugin_selection_projects_none(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         self.assertEqual(project_plugins({
             'x-host-v2-plugins': {
                 'enabled': False,
@@ -910,13 +1022,13 @@ class APMHostV2Tests(unittest.TestCase):
         }), [])
 
     def test_disabled_empty_host_v2_plugin_allowlist_projects_none(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         self.assertEqual(project_plugins({
             'x-host-v2-plugins': {'enabled': False, 'allowlist': []},
         }), [])
 
     def test_enabled_empty_host_v2_plugin_allowlist_is_rejected(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         with self.assertRaisesRegex(RuntimeError, 'at least one plugin'):
             project_plugins({
                 'x-host-v2-plugins': {'enabled': True, 'allowlist': []},
@@ -924,7 +1036,7 @@ class APMHostV2Tests(unittest.TestCase):
             })
 
     def test_unknown_host_v2_plugin_id_is_rejected(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         with self.assertRaisesRegex(RuntimeError, 'unsupported Host V2 plugin'):
             project_plugins({
                 'x-host-v2-plugins': {
@@ -935,7 +1047,7 @@ class APMHostV2Tests(unittest.TestCase):
             })
 
     def test_duplicate_host_v2_plugin_id_is_rejected(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         with self.assertRaisesRegex(RuntimeError, 'unique list'):
             project_plugins({
                 'x-host-v2-plugins': {
@@ -946,7 +1058,7 @@ class APMHostV2Tests(unittest.TestCase):
             })
 
     def test_malformed_host_v2_plugin_selection_is_rejected(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         invalid_selections = (
             None,
             {'enabled': True, 'allowlist': ['justice'], 'extra': False},
@@ -958,7 +1070,7 @@ class APMHostV2Tests(unittest.TestCase):
                 project_plugins({'x-host-v2-plugins': selection})
 
     def test_malformed_host_v2_plugin_allowlist_entries_are_rejected(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         for allowlist in ([None], [1], ['']):
             with self.subTest(allowlist=allowlist), self.assertRaisesRegex(
                 RuntimeError, 'unique list of nonempty strings'
@@ -971,7 +1083,7 @@ class APMHostV2Tests(unittest.TestCase):
                 })
 
     def test_missing_host_v2_plugin_declaration_is_rejected(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
             project_plugins({
                 'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
@@ -979,7 +1091,7 @@ class APMHostV2Tests(unittest.TestCase):
             })
 
     def test_duplicate_host_v2_plugin_declaration_is_rejected(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
             project_plugins({
                 'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},
@@ -990,7 +1102,7 @@ class APMHostV2Tests(unittest.TestCase):
             })
 
     def test_justice_package_prefix_collision_is_rejected(self):
-        project_plugins = runpy.run_path(str(SCRIPT))['project_host_plugins']
+        project_plugins = _project_host_plugins
         with self.assertRaisesRegex(RuntimeError, 'exactly one APM plugin declaration'):
             project_plugins({
                 'x-host-v2-plugins': {'enabled': True, 'allowlist': ['justice']},

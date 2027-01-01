@@ -25,6 +25,7 @@ from typing import Any, Callable, NoReturn, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
 from apm_runtime import isolated_apm_env  # noqa: E402
+from plugin_catalog import definitions as plugin_definitions  # noqa: E402
 from profile_process import run_bounded  # noqa: E402
 from v3_apply_lock import apply_lock
 
@@ -52,7 +53,7 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 FREEDOM_PERMISSION_V3_KEY = "x-freedom-permission-v3"
 FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.8.0"
-FREEDOM_NEXUS_APM_PACKAGE = "@yohi/nexus@3.0.0"
+FREEDOM_NEXUS_APM_PACKAGE = "@yohi/nexus@3.0.1"
 FREEDOM_DEPLOYED_PIN = re.compile(r"@yohi/freedom@\d+\.\d+\.\d+")
 FREEDOM_PRIMARY_AGENT_ID = "freedom/murrue"
 FREEDOM_NEXUS_AGENT_IDS = frozenset({
@@ -248,7 +249,7 @@ def _validate_freedom_nexus_binding(source: dict) -> None:
     server = nexus[0]
     if (server.get("command") != "npx"
             or server.get("args") != ["-y", FREEDOM_NEXUS_APM_PACKAGE, "http-bridge"]):
-        stop(f"{FREEDOM_PERMISSION_V3_KEY} requires the pinned Nexus 3.0.0 APM contract")
+            stop(f"{FREEDOM_PERMISSION_V3_KEY} requires the pinned Nexus 3.0.1 APM contract")
     # The built-in Freedom profiles deny `execute`, so Code Mode MCP tools are
     # unreachable. Only direct tools make the allow rules effective.
     if server.get("codemode") is not False:
@@ -330,18 +331,57 @@ def _validate_plugin_options(selection: dict) -> None:
         ("justice_follow_session_move", _valid_justice_follow_session_move),
         ("justice_session_state", _valid_justice_session_state),
         ("justice_diagnostics", _valid_justice_diagnostics),
-        ("aegis_audit", _valid_aegis_audit),
     )
     for name, validator in validators:
         if name in selection and not validator(selection[name]):
             stop(f"x-host-v2-plugins.{name} is invalid")
 
 
-def _validate_aegis_selection(selection: dict, allowlist: list[str]) -> None:
-    if "aegis" in allowlist and "aegis_audit" not in selection:
-        stop("x-host-v2-plugins.aegis_audit is required when aegis is enabled")
+def _empty_legacy_plugin_declaration(source: dict) -> bool:
+    opencode = source.get("x-opencode")
+    plugins = opencode.get("plugins") if isinstance(opencode, dict) else None
+    return (isinstance(plugins, dict) and set(plugins) == {"packages"}
+            and isinstance(plugins["packages"], list) and not plugins["packages"])
+
+
+def _aegis_audit_config(source: dict) -> dict[str, object] | None:
+    opencode = source.get("x-opencode")
+    if not isinstance(opencode, dict) or not isinstance(opencode.get("plugins"), dict):
+        return None
+    if _empty_legacy_plugin_declaration(source):
+        return None
+    try:
+        definition = plugin_definitions(source).get(HOST_V2_PLUGIN_PACKAGE_NAMES["aegis"])
+    except RuntimeError as exc:
+        stop(str(exc))
+    if definition is None:
+        return None
+    options = definition["options"]
+    config = options.get("config")
+    if config is None:
+        return None
+    if not isinstance(config, dict) or set(config) != {"audit"}:
+        stop("x-opencode.plugins.@yohi/aegis.options.config is invalid")
+    audit = config["audit"]
+    if not _valid_aegis_audit(audit):
+        stop("x-opencode.plugins.@yohi/aegis.options.config.audit is invalid")
+    return cast(dict[str, object], audit)
+
+
+def _validate_aegis_selection(
+    source: dict, selection: dict, allowlist: list[str],
+) -> dict[str, object] | None:
+    legacy = selection.get("aegis_audit")
+    canonical = _aegis_audit_config(source)
+    if legacy is not None and canonical is not None and legacy != canonical:
+        stop("Aegis audit settings conflict between x-opencode.plugins and x-host-v2-plugins")
+    if "aegis_audit" in selection and not _valid_aegis_audit(legacy):
+        stop("x-host-v2-plugins.aegis_audit is invalid")
+    if "aegis" in allowlist and canonical is None and legacy is None:
+        stop("Aegis audit settings are required via x-host-v2-plugins.aegis_audit or x-opencode.plugins")
     if "aegis" not in allowlist and "aegis_audit" in selection:
         stop("x-host-v2-plugins.aegis_audit requires aegis in the allowlist")
+    return canonical if canonical is not None else legacy
 
 
 def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
@@ -368,7 +408,7 @@ def _plugin_selection(source: dict) -> tuple[bool, list[str]] | None:
     unsupported = set(allowlist) - HOST_V2_PLUGIN_IDS
     if unsupported:
         stop(f"unsupported Host V2 plugin candidate(s): {sorted(unsupported)}")
-    _validate_aegis_selection(selection, allowlist)
+    _validate_aegis_selection(source, selection, allowlist)
     if enabled and not allowlist:
         stop("enabled Host V2 plugin selection must include at least one plugin")
     return enabled, allowlist
@@ -378,21 +418,24 @@ def _project_plugin_declarations(
     source: dict, allowlist: list[str], *,
     freedom_policy: dict[str, object] | None = None,
 ) -> list[HostPlugin]:
-    declarations = source.get("plugin")
-    if (not isinstance(declarations, list)
-            or any(not isinstance(item, str) or not item for item in declarations)):
-        stop("APM plugin declarations must be a list of nonempty strings")
+    try:
+        declarations = plugin_definitions(source)
+    except RuntimeError as exc:
+        if _empty_legacy_plugin_declaration(source):
+            declarations = {}
+        else:
+            stop(str(exc))
     projected: list[HostPlugin] = []
     selection = source["x-host-v2-plugins"]
     for plugin_id in allowlist:
         package_name = HOST_V2_PLUGIN_PACKAGE_NAMES[plugin_id]
-        matches = [
-            item for item in declarations
-            if item == package_name or item.startswith(f"{package_name}@")
-        ]
-        if len(matches) != 1:
+        definition = declarations.get(package_name)
+        if definition is None:
             stop(f"enabled {plugin_id} plugin must have exactly one APM plugin declaration")
-        options: dict[str, object] = {}
+        package_pin = definition["package"]
+        options = deepcopy(definition["options"])
+        if plugin_id == "freedom" and "policy" in options:
+            stop("Freedom Permission v3 policy must not be defined in shared x-opencode plugin options")
         if plugin_id == "justice":
             for key, source_key in (
                 ("presets", "justice_presets"),
@@ -404,15 +447,18 @@ def _project_plugin_declarations(
                 if source_key in selection:
                     options[key] = deepcopy(selection[source_key])
         elif plugin_id == "aegis":
-            options["config"] = {"audit": deepcopy(selection["aegis_audit"])}
+            audit = _validate_aegis_selection(source, selection, allowlist)
+            if audit is None:
+                stop("Aegis audit settings are required via x-host-v2-plugins.aegis_audit or x-opencode.plugins")
+            options["config"] = {"audit": deepcopy(audit)}
         elif plugin_id == "freedom" and freedom_policy is not None:
-            if matches[0] != FREEDOM_PERMISSION_V3_PACKAGE:
+            if package_pin != FREEDOM_PERMISSION_V3_PACKAGE:
                 stop("Freedom Permission v3 requires the pinned @yohi/freedom@0.8.0 package")
             options["policy"] = deepcopy(freedom_policy)
         if options:
-            projected.append({"package": matches[0], "options": options})
+            projected.append({"package": package_pin, "options": options})
         else:
-            projected.append(matches[0])
+            projected.append(package_pin)
     return projected
 
 

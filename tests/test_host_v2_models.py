@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import yaml
+
 SCRIPT = Path(__file__).resolve().parents[1] / "host/opencode2/sync_models.py"
 sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("sync_models", SCRIPT)
@@ -17,7 +19,7 @@ assert spec and spec.loader
 models = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(models)
 
-MANIFEST = '''
+_LEGACY_MANIFEST = '''
 name: dotfiles-ai
 enabled_providers:
   - openai
@@ -129,6 +131,33 @@ opencode_v2:
       enabled: true
       auth_method: docker_custom_secret
 '''
+
+
+def _namespaced_manifest(text: str) -> str:
+    manifest = yaml.safe_load(text)
+    manifest.pop("enabled_providers", None)
+    catalog = manifest.pop("provider")
+    legacy = manifest.pop("opencode_v2")
+    opencode = manifest["x-opencode"]
+    opencode["providers"] = catalog
+    opencode["models"] = {
+        "default_model": legacy["default_model"],
+        "allowed_models": legacy["allowed_models"],
+    }
+    host = opencode["host"]
+    host.pop("default_model", None)
+    host.pop("allowed_models", None)
+    sandbox = opencode["sandbox"]
+    sandbox.pop("default_model", None)
+    sandbox.update({
+        "deny_provider_fallback": legacy["deny_provider_fallback"],
+        "deny_guest_auth": legacy["deny_guest_auth"],
+        "providers": legacy["providers"],
+    })
+    return yaml.safe_dump(manifest, sort_keys=False)
+
+
+MANIFEST = _namespaced_manifest(_LEGACY_MANIFEST)
 
 
 class HostV2ModelTests(unittest.TestCase):
@@ -301,7 +330,9 @@ class HostV2ModelTests(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), before)
 
     def test_bad_model_catalog_stops(self):
-        self.apm.write_text(MANIFEST.replace("gpt-6-luna, gpt-6-sol", "gpt-6-sol"))
+        manifest = yaml.safe_load(MANIFEST)
+        manifest["x-opencode"]["providers"]["openai"]["whitelist"] = ["gpt-6-sol"]
+        self.apm.write_text(yaml.safe_dump(manifest, sort_keys=False))
         with self.assertRaisesRegex(RuntimeError, "missing from OpenAI catalog"):
             models.main(["--check"])
 
@@ -316,10 +347,10 @@ class HostV2ModelTests(unittest.TestCase):
             models.main(["--apply"])
 
     def test_additional_paid_provider_requires_explicit_owner(self):
-        # "enabled_providers:\n  - openai" (2-space dash) only matches the
-        # legacy top-level list; the x-opencode.host mirror uses 6-space items.
-        self.apm.write_text(MANIFEST.replace("enabled_providers:\n  - openai",
-            "enabled_providers:\n  - strange-paid-service\n  - openai"))
+        manifest = yaml.safe_load(MANIFEST)
+        manifest["x-opencode"]["host"]["enabled_providers"].insert(
+            0, "strange-paid-service")
+        self.apm.write_text(yaml.safe_dump(manifest, sort_keys=False))
         with self.assertRaisesRegex(RuntimeError, "parity scope changed"):
             models.main(["--check"])
 
@@ -346,10 +377,10 @@ class HostV2ModelTests(unittest.TestCase):
         self.assertEqual(self.v1.read_text(), "v1-sentinel")
 
     def test_extra_model_variant_is_native_array(self):
-        self.apm.write_text(MANIFEST.replace(
-            "name: GPT-6 Luna (Cloudflare)\n        variants: {default: {reasoningEffort: max}}",
-            "name: GPT-6 Luna (Cloudflare)\n        variants: "
-            "{default: {reasoningEffort: max}, low: {reasoningEffort: low}}"))
+        manifest = yaml.safe_load(MANIFEST)
+        manifest["x-opencode"]["providers"]["cloudflare-ai-gateway"]["models"][
+            "openai/gpt-6-luna"]["variants"]["low"] = {"reasoningEffort": "low"}
+        self.apm.write_text(yaml.safe_dump(manifest, sort_keys=False))
         expected = models.expected_config()
         entry = expected["providers"][models.UNIFIED]["models"]["openai/gpt-6-luna"]
         self.assertEqual(entry["settings"], {"reasoningEffort": "max"})

@@ -305,8 +305,8 @@ class LauncherFlowTests(unittest.TestCase):
             b'default_model: openai/gpt-6-luna',
             b'default_model: openai/gpt-6.1-sol',
         ).replace(
-            b'    - openai/gpt-6-luna\n    - cloudflare-ai-gateway-custom/',
-            b'    - openai/gpt-6.1-sol\n    - cloudflare-ai-gateway-custom/',
+            b'      - openai/gpt-6-luna\n      - cloudflare-ai-gateway-custom/',
+            b'      - openai/gpt-6.1-sol\n      - cloudflare-ai-gateway-custom/',
         ).replace(
             b'model: openai/gpt-6-luna',
             b'model: openai/gpt-6.1-sol',

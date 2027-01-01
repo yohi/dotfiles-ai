@@ -14,6 +14,8 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+APM_PIN = yaml.safe_load((ROOT / "apm.yml").read_text(encoding="utf-8"))[
+    "x-versions"]["apm"]
 sys.path.insert(0, str(ROOT / "_scripts"))
 sys.path.insert(0, str(ROOT / "host/opencode2"))
 import path_safety  # noqa: E402
@@ -78,7 +80,7 @@ def test_progress_forwarder_rejects_malformed_labels(capsys):
     ("APM_HOST_V2_STOP: claude: existing MCP table changed outside profile writer secret", 1,
      "UNCLASSIFIED_HOST_FAILURE"),
     ("", -15, "APM_SIGNAL"),
-    ("APM_HOST_V2_STOP: APM version 0.39.0 does not match the manifest pin 1.0.1", 1,
+    (f"APM_HOST_V2_STOP: APM version 0.39.0 does not match the manifest pin {APM_PIN}", 1,
      "APM_VERSION_MISMATCH"),
     ("ProfileError: codex: isolated frozen MCP replay failed (exit=1; "
      "reason=NETWORK_RESOLUTION_FAILED)", 1, "NETWORK_RESOLUTION_FAILED"),
@@ -237,7 +239,7 @@ def test_canonical_writer_switches_profile_without_changing_raw_stage(tmp_path, 
         write_receipt(home, {"profile": name, "status": "pending"})
         contract["_host_apply"](argparse.Namespace(
             manifest=ROOT / "apm.yml", stage=stage, home=home,
-            runtime_profile=name, apm_version="1.0.1",
+            runtime_profile=name, apm_version=APM_PIN,
         ))
         path = home / ".config/opencode-v2/opencode/opencode.json"
         current = json.loads(path.read_text())

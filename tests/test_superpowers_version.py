@@ -23,14 +23,11 @@ class SuperpowersVersionTests(unittest.TestCase):
         dependency = dependencies[0]
         version = dependency["ref"]
         self.assertRegex(version, r"^v\d+\.\d+\.\d+$")
-        native = [
-            item for item in manifest["plugin"]
-            if isinstance(item, str) and item.startswith(
-                "superpowers@git+https://github.com/obra/superpowers.git#")
-        ]
-        self.assertEqual(native, [
-            f"superpowers@git+https://github.com/obra/superpowers.git#{version}"
-        ])
+        native = manifest["x-opencode"]["plugins"]["superpowers"]["version"]
+        self.assertEqual(
+            native,
+            f"git+https://github.com/obra/superpowers.git#{version}",
+        )
         approval = manifest["executables"]["allow"]
         approval_key = "obra/superpowers"
         self.assertIn(approval_key, approval)

@@ -6,20 +6,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_curated_console_free_models() -> None:
     cfg = yaml.safe_load((ROOT / "apm.yml").read_text())
-    assert set(cfg["provider"]["opencode"]["whitelist"]) == {
+    providers = cfg["x-opencode"]["providers"]
+    assert set(providers["opencode"]["whitelist"]) == {
         "glm-5.3-flash-free", "deepseek-v4.1-flash-free",
         "minimax-m3.1-flash-free", "longcat-2.5-preview-free",
     }
-    assert set(cfg["provider"]["opencode-go"]["whitelist"]) == {
+    assert set(providers["opencode-go"]["whitelist"]) == {
         "kimi-k2.7-code", "kimi-k3", "glm-5.3-flash",
         "deepseek-v4.1-flash", "longcat-2.5-preview-free",
         "minimax-m3.1-flash-free", "beam-free",
     }
-    assert "cloudflare-ai-gateway-dynamic" not in cfg["enabled_providers"]
+    assert "cloudflare-ai-gateway-dynamic" not in cfg["x-opencode"]["host"]["enabled_providers"]
 
 def test_unwanted_custom_catalogs_are_absent() -> None:
     cfg = yaml.safe_load((ROOT / "apm.yml").read_text())
-    names = cfg["provider"]["cloudflare-ai-gateway-custom"]["models"]
+    names = cfg["x-opencode"]["providers"]["cloudflare-ai-gateway-custom"]["models"]
     forbidden = ("custom-aihubmix/", "custom-zenmax/", "custom-token-router/",
                  "custom-nvidia/")
     assert not any(k.startswith(forbidden) for k in names)

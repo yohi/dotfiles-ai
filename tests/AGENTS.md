@@ -90,6 +90,14 @@ production code must follow (see
 
 ## Other rules
 
+- **Do not hard-code project version pins in tests.** When a test exercises the
+  repository's current APM, OpenCode, plugin, or other dependency version, read
+  that version from its source of truth (for example, `apm.yml`) instead of
+  duplicating a literal in the test, fixture manifest, fake CLI output, or
+  expected error text. Keep fixed versions only when they are intentional
+  inputs for a specific invalid-version, mismatch, or compatibility case, and
+  make that purpose clear.
+
 - **No live network calls.** Tests must never hit a real HTTP endpoint; use
   `unittest.mock.patch('requests.Session.get')` or
   `monkeypatch.setattr(client.session, "get", fake)`. Live-inference tests

@@ -279,6 +279,9 @@ args = ["mcp-server-sqlite", "--db-path", "${HOME}/.mcp/sqlite/sqlite.db"]
 
 APM によって直接管理されます。
 ホスト上の `~/.context-store` および `~/.nexus` にデータを永続化します。
+ChronosGraph v3.4.2 へ切り替える際は、v3.4.1 以前のプロセスをすべて止めてから
+起動してください。同じ SQLite DB を旧版と v3.4.2 のプロセスで共有する混在運用は
+禁止です。この設定更新では実プロセスの停止、DB migration、ロックファイル削除は行いません。
 
 ---
 
@@ -384,6 +387,6 @@ APM によって直接管理されます。
 | サーバー | GitHub | ドキュメント |
 | :--- | :--- | :--- |
 | **SkillPort** | https://github.com/gotalab/skillport | https://github.com/gotalab/skillport#readme |
-| **Chronos Graph** | https://github.com/yohi/chronos-graph | https://github.com/yohi/chronos-graph/tree/v3.0.0 |
+| **Chronos Graph** | https://github.com/yohi/chronos-graph | https://github.com/yohi/chronos-graph/tree/v3.4.2 |
 | **Sequential Thinking** | https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking | npm: @modelcontextprotocol/server-sequential-thinking |
 | **Filesystem** | https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem | npm: @modelcontextprotocol/server-filesystem |

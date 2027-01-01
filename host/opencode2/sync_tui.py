@@ -16,6 +16,7 @@ from path_safety import check_chain, config_directory, validate_host_paths
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "_scripts"))
+from plugin_catalog import definitions as plugin_definitions  # noqa: E402
 from v3_apply_lock import apply_lock  # noqa: E402
 
 SECTION = "x-host-v2-tui-plugins"
@@ -30,33 +31,17 @@ VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?
 
 
 def canonical_versions(manifest: dict) -> dict[str, str]:
-    """Resolve Host TUI versions from their existing canonical declarations."""
-    declarations = manifest.get("plugin", [])
-    if not isinstance(declarations, list):
-        raise RuntimeError("invalid canonical plugin version declarations")
-
+    """Resolve Host TUI versions from the shared plugin definition map."""
+    declarations = plugin_definitions(manifest)
     versions = {}
-    for name in (HERDR, AGENT_GRAPH):
-        prefix = f"@yohi/{name}@"
-        matches = []
-        for entry in declarations:
-            package = entry if isinstance(entry, str) else (
-                entry.get("package") if isinstance(entry, dict) else None
-            )
-            if isinstance(package, str) and package.startswith(prefix):
-                matches.append(package[len(prefix):])
-        if len(matches) != 1 or not re.fullmatch(VERSION, matches[0]):
+    for name in NAMES:
+        package_name = f"@yohi/{name}"
+        definition = declarations.get(package_name)
+        package = definition.get("package") if definition else None
+        version = package.rpartition("@")[2] if isinstance(package, str) else ""
+        if not re.fullmatch(VERSION, version):
             raise RuntimeError(f"invalid canonical plugin version declaration for {name}")
-        versions[name] = matches[0]
-
-    phase4 = manifest.get("x-oc2-phase4")
-    artifacts = phase4.get("artifacts") if isinstance(phase4, dict) else None
-    artifact = artifacts.get(SIBYL) if isinstance(artifacts, dict) else None
-    if (not isinstance(artifact, dict) or artifact.get("package") != f"@yohi/{SIBYL}"
-            or not isinstance(artifact.get("version"), str)
-            or not re.fullmatch(VERSION, artifact["version"])):
-        raise RuntimeError(f"invalid canonical artifact version for {SIBYL}")
-    versions[SIBYL] = artifact["version"]
+        versions[name] = version
     return versions
 
 
@@ -92,28 +77,42 @@ def selection(manifest: dict) -> tuple[bool, dict] | None:
     if SECTION not in manifest:
         return None
     config = manifest[SECTION]
-    if (not isinstance(config, dict) or set(config) != {"enabled", "plugins"}
+    if (not isinstance(config, dict) or set(config) not in (
+                {"enabled"}, {"enabled", "plugins"})
             or type(config["enabled"]) is not bool
-            or not isinstance(config["plugins"], dict)
-            or set(config["plugins"]) != set(NAMES)):
+            or ("plugins" in config and (
+                not isinstance(config["plugins"], dict)
+                or set(config["plugins"]) != set(NAMES)))):
         raise RuntimeError(f"invalid {SECTION} selection")
+    definitions = plugin_definitions(manifest)
     versions = canonical_versions(manifest)
     desired = {}
     for name in NAMES:
-        spec = config["plugins"][name]
-        expected_keys = {"version", "options"} if name == COMPACT else {"options"}
-        if (not isinstance(spec, dict) or set(spec) != expected_keys
-                or (name == COMPACT and (
-                    not isinstance(spec["version"], str)
-                    or not re.fullmatch(VERSION, spec["version"])
-                ))
-                or not isinstance(spec["options"], dict)
-                or any(not isinstance(key, str) for key in spec["options"])):
-            raise RuntimeError(f"invalid Host TUI declaration: {name}")
-        json.dumps(spec["options"], allow_nan=False)
-        version = spec["version"] if name == COMPACT else versions[name]
+        package_name = f"@yohi/{name}"
+        definition = definitions.get(package_name)
+        if definition is None:
+            raise RuntimeError(f"invalid Host TUI plugin definition: {name}")
+        version = versions[name]
+        options = definition["options"]
+        legacy_plugins = config.get("plugins")
+        if isinstance(legacy_plugins, dict) and name in legacy_plugins:
+            legacy = legacy_plugins[name]
+            if not isinstance(legacy, dict) or set(legacy) != (
+                    {"version", "options"} if name == COMPACT else {"options"}):
+                raise RuntimeError(f"invalid legacy Host TUI declaration: {name}")
+            legacy_options = legacy["options"]
+            if not isinstance(legacy_options, dict):
+                raise RuntimeError(f"invalid legacy Host TUI options: {name}")
+            if name == COMPACT:
+                version = legacy["version"]
+                if not isinstance(version, str) or not re.fullmatch(VERSION, version):
+                    raise RuntimeError(f"invalid legacy Host TUI version: {name}")
+            options = {**options, **legacy_options}
+        if not isinstance(options, dict) or any(not isinstance(key, str) for key in options):
+            raise RuntimeError(f"invalid Host TUI plugin options: {name}")
+        json.dumps(options, allow_nan=False)
         desired[name] = {
-            "package": f"@yohi/{name}@{version}", "options": spec["options"],
+            "package": f"@yohi/{name}@{version}", "options": options,
         }
     return config["enabled"], desired
 

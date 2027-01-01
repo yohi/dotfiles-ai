@@ -29,8 +29,8 @@ SCRIPT = REPO_ROOT / "_scripts" / "generate-config.py"
 MANIFEST = REPO_ROOT / "apm.yml"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
-# The pinned tool versions this SSOT must declare (design §6).
-EXPECTED_VERSIONS = {"apm": "1.0.1", "opencode": "2.5.1", "uv": "0.11.19"}
+# The manifest remains the version source for normal-path expectations.
+EXPECTED_VERSIONS = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))["x-versions"]
 
 # Flags that bypass APM's frozen replay, security scan, or approval gates
 # (install.md: --force deploys despite critical findings; --trust-* and
@@ -53,9 +53,9 @@ def _module():
 def _minimal_manifest(versions_block: str | None = None, extra: str = "") -> str:
     versions = versions_block if versions_block is not None else (
         "x-versions:\n"
-        '  apm: "1.0.1"\n'
-        '  opencode: "2.5.1"\n'
-        '  uv: "0.11.19"\n'
+        f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
+        f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+        f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n'
     )
     return (
         "name: fixture\n"
@@ -86,20 +86,22 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
             "name: fixture-again\n"
             "version: 1.0.0\n"
             "x-versions:\n"
-            '  apm: "1.0.1"\n'
-            '  opencode: "2.5.1"\n'
-            '  uv: "0.11.19"\n'
+            f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
+            f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+            f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n'
         ),
         "yaml anchor and alias": (
             "name: fixture\n"
             "version: 1.0.0\n"
             "x-versions: &versions\n"
-            '  apm: "1.0.1"\n'
-            '  opencode: "2.5.1"\n'
-            '  uv: "0.11.19"\n'
+            f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
+            f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+            f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n'
             "targets: *versions\n"
         ),
         "unknown custom key": _minimal_manifest(extra="mystery_field: true\n"),
+        "known legacy unprefixed key": _minimal_manifest(
+            extra="default_agent: sisyphus\n"),
         "invalid version value": _minimal_manifest(versions_block=(
             "x-versions:\n"
             "  apm: latest\n"
@@ -109,7 +111,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
         "non-mapping x-versions": _minimal_manifest(versions_block="x-versions: 4\n"),
         "missing version keys": _minimal_manifest(versions_block=(
             "x-versions:\n"
-            '  apm: "1.0.1"\n'
+            f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
         )),
         "not a mapping": "just a scalar\n",
     }
@@ -118,7 +120,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
     # read_versions enforces the x-versions shape. Both fail closed.
     _LOAD_VIOLATIONS = {
         "duplicate top-level key", "yaml anchor and alias",
-        "unknown custom key", "not a mapping",
+        "unknown custom key", "known legacy unprefixed key", "not a mapping",
     }
     _VERSION_VIOLATIONS = {
         "invalid version value", "non-mapping x-versions", "missing version keys",
@@ -141,7 +143,7 @@ def test_manifest_rejects_duplicate_anchor_and_bad_version(tmp_path: Path) -> No
     # read_versions must be strict on its own input shape too (defence in
     # depth when the manifest came from another reader).
     anchored = {
-        "x-versions": {"apm": "1.0.1", "opencode": "2.5.1", "uv": "0.11.19"},
+        "x-versions": EXPECTED_VERSIONS.copy(),
         "name": "fixture",
     }
     assert mod.read_versions(anchored) == EXPECTED_VERSIONS
@@ -188,9 +190,9 @@ def test_bootstrap_rejects_single_quoted_duplicate_x_versions_header(
     manifest.write_text(
         _minimal_manifest()
         + "'x-versions':\n"
-        '  apm: "1.0.1"\n'
-        '  opencode: "2.5.1"\n'
-        '  uv: "0.11.19"\n',
+        f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
+        f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+        f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n',
         encoding="utf-8",
     )
 
@@ -205,11 +207,11 @@ def test_bootstrap_comment_and_blank_lines_keep_the_fixed_block_contract(
     manifest = tmp_path / "apm.yml"
     manifest.write_text(
         "x-versions:\n"
-        '  apm: "1.0.1"\n'
+        f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
         "   \t\n"
         "# full-line comment\n"
-        '  opencode: "2.5.1"\n'
-        '  uv: "0.11.19"\n'
+        f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+        f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n'
         "name: fixture\n",
         encoding="utf-8",
     )
@@ -218,14 +220,14 @@ def test_bootstrap_comment_and_blank_lines_keep_the_fixed_block_contract(
 
     for invalid_block in (
         "x-versions:\n"
-        '  apm: "1.0.1"\n'
-        '  opencode: "2.5.1"\n'
+        f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
+        f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
         '  uv: "latest"\n',
         "x-versions:\n"
-        '  apm: "1.0.1"\n'
+        f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
         "    unexpected: value\n"
-        '  opencode: "2.5.1"\n'
-        '  uv: "0.11.19"\n',
+        f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+        f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n',
     ):
         manifest.write_text(invalid_block, encoding="utf-8")
         with pytest.raises(mod.ManifestContractError):
@@ -249,6 +251,13 @@ def test_versions_contract() -> None:
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert proc.stderr == "", "successful --versions must stay quiet on stderr"
     assert json.loads(proc.stdout) == EXPECTED_VERSIONS
+
+
+def test_apm_manifest_does_not_carry_ignored_legacy_lists() -> None:
+    manifest = _module().load_manifest(MANIFEST)
+
+    assert "skills" not in manifest
+    assert "exports" not in manifest
 
 
 # ---------------------------------------------------------------------------
@@ -281,26 +290,30 @@ def test_bootstrap_uv_no_pyyaml(tmp_path: Path) -> None:
     assert ok.returncode == 0, ok.stderr or ok.stdout
     # If generate-config.py lazily imported the blocked PyYAML module, the
     # interpreter would abort before printing; the bare scalar is the proof.
-    assert ok.stdout == "0.11.19\n"
+    assert ok.stdout == f'{EXPECTED_VERSIONS["uv"]}\n'
 
     invalid = {
         "missing": _minimal_manifest(versions_block=""),
         "duplicate": _minimal_manifest() + _minimal_manifest().split("name: fixture\n", 1)[1],
         "anchored": "x-versions: &versions\n"
-                    '  apm: "1.0.1"\n'
-                    '  opencode: "2.5.1"\n'
-                    '  uv: "0.11.19"\n',
-        "flow-style": 'x-versions: {apm: "1.0.1", opencode: "2.5.1", uv: "0.11.19"}\n',
+                    f'  apm: "{EXPECTED_VERSIONS["apm"]}"\n'
+                    f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+                    f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n',
+        "flow-style": (
+            f'x-versions: {{apm: "{EXPECTED_VERSIONS["apm"]}", '
+            f'opencode: "{EXPECTED_VERSIONS["opencode"]}", '
+            f'uv: "{EXPECTED_VERSIONS["uv"]}"}}\n'
+        ),
         "bad-value": _minimal_manifest(versions_block=(
             "x-versions:\n"
             "  apm: latest\n"
-            '  opencode: "2.5.1"\n'
-            '  uv: "0.11.19"\n'
+            f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+            f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n'
         )),
         "wrong-indent": "x-versions:\n"
-                        'apm: "1.0.1"\n'
-                        '  opencode: "2.5.1"\n'
-                        '  uv: "0.11.19"\n',
+                        f'apm: "{EXPECTED_VERSIONS["apm"]}"\n'
+                        f'  opencode: "{EXPECTED_VERSIONS["opencode"]}"\n'
+                        f'  uv: "{EXPECTED_VERSIONS["uv"]}"\n',
     }
     for label, text in invalid.items():
         path = tmp_path / "boot" / (label + ".yml")
@@ -363,6 +376,20 @@ def test_owner_opencode_jsonc_does_not_override_managed_ssot(
         assert not re.search(rf'(?m)^  "{key}"\s*:', text), (
             f"{key} is managed by apm.yml and must not be redefined in JSONC")
     assert '"opencode-vibeguard@latest"' not in text
+
+
+def test_project_manifest_uses_only_apm_standard_or_extension_keys() -> None:
+    mod = _module()
+    manifest = mod.load_manifest(MANIFEST)
+
+    assert all(
+        key in mod.APM_STANDARD_KEYS or mod._EXTENSION_KEY_RE.fullmatch(key)
+        for key in manifest
+    )
+    assert not {
+        "default_agent", "agent", "plugin", "provider", "opencode_v2",
+        "enabled_providers", "experimental", "exports", "skills",
+    } & set(manifest)
 
 
 # ---------------------------------------------------------------------------
@@ -626,7 +653,7 @@ def test_apply_validates_host_stage_before_refreshing_shared_skills(
 
     monkeypatch.setattr(sync_apm, "_run_managed_writer", reject_invalid_host_stage)
     with pytest.raises(RuntimeError, match="invalid Host stage"):
-        sync_apm.apply("fake-apm", home, "1.0.1")
+        sync_apm.apply("fake-apm", home, EXPECTED_VERSIONS["apm"])
 
     assert (installed / "SKILL.md").read_text(
         encoding="utf-8") == "installed-old\n"
@@ -815,18 +842,11 @@ def _host_plugins(mod, sync_apm_mod) -> list:
 
 
 def _package_pin(manifest: dict, package_name: str) -> str:
-    packages = [
-        entry.get("package") if isinstance(entry, dict) else entry
-        for entry in manifest["plugin"]
-    ]
-    matches = [
-        package
-        for package in packages
-        if isinstance(package, str)
-        and package.startswith(f"{package_name}@")
-    ]
-    assert len(matches) == 1, f"expected one {package_name} pin in {MANIFEST}"
-    return matches[0]
+    definition = manifest["x-opencode"]["plugins"].get(package_name)
+    assert isinstance(definition, dict) and isinstance(
+        definition.get("version"), str
+    ), f"expected one {package_name} pin in {MANIFEST}"
+    return f"{package_name}@{definition['version']}"
 
 
 def _apm_state(servers: dict, plugins: list, snapshot: str = "/nowhere/snapshot-abc") -> dict:
@@ -865,12 +885,13 @@ class TestHostNativeRender:
     def test_plugin_package_name_is_parsed_before_url_reference(self) -> None:
         mod = _module()
         manifest = mod.load_manifest(MANIFEST)
-        manifest["plugin"][0] = (
-            "superpowers@git+ssh://git@github.com/obra/superpowers.git#v0.0.0")
+        manifest["x-opencode"]["plugins"]["superpowers"]["version"] = (
+            "git+ssh://git@github.com/obra/superpowers.git#v0.0.0")
 
         rendered = mod.render_opencode_config(manifest, "host")
 
-        assert rendered["plugins"][0] == manifest["plugin"][0]
+        assert rendered["plugins"][0] == (
+            "superpowers@git+ssh://git@github.com/obra/superpowers.git#v0.0.0")
 
     def test_host_preserves_existing_provider_set(self) -> None:
         mod = _module()
@@ -880,6 +901,15 @@ class TestHostNativeRender:
         # Native V2 catalog provider stays empty (no V1 whitelist on purpose).
         assert providers["ollama-cloud"] == {}
         assert providers["openai"]["models"]["gpt-6-luna"] == {"modelID": "gpt-6-luna"}
+
+    def test_host_render_uses_namespaced_providers_without_legacy_enabled_list(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        assert "enabled_providers" not in manifest
+
+        rendered = mod.render_opencode_config(manifest, "host")
+
+        assert len(rendered["policies"]) == len(manifest["x-opencode"]["host"]["enabled_providers"]) + 2
         policies = rendered["policies"]
         assert policies[0] == {"action": "provider.use", "resource": "*",
                                "effect": "deny"}
@@ -893,14 +923,30 @@ class TestHostNativeRender:
         assert rendered["model"] == "openai/gpt-6-luna"
         assert set(rendered["providers"]["openai"]["models"]) >= {"gpt-6-luna"}
 
+    def test_host_render_rejects_mismatched_legacy_sandbox_model_selection(self) -> None:
+        mod = _module()
+        manifest = copy.deepcopy(mod.load_manifest(MANIFEST))
+        opencode = manifest["x-opencode"]
+        models = opencode.pop("models")
+        opencode["host"].update(models)
+        opencode["sandbox"]["default_model"] = (
+            "cloudflare-ai-gateway-custom/custom-ollama-cloud/kimi-k2.7-code"
+        )
+        opencode["sandbox"]["allowed_models"] = list(models["allowed_models"])
+
+        with pytest.raises(
+                mod.ConfigContractError,
+                match="Host and Sandbox model selections must stay aligned"):
+            mod.render_opencode_config(manifest, "host")
+
     def test_render_plugins_match_approved_ssot_resolution(self) -> None:
         mod = _module()
         sync_apm_mod = _sync_apm()
         manifest = mod.load_manifest(MANIFEST)
+        manifest["x-opencode"]["plugins"]["@yohi/justice"]["version"] = "99.0.0"
+        manifest["x-opencode"]["plugins"]["@yohi/freedom"]["version"] = "99.0.1"
         plugins = mod.render_opencode_config(manifest, "host")["plugins"]
-        assert plugins == _host_plugins(mod, sync_apm_mod)
-        assert _package_pin(manifest, "@yohi/justice") == "@yohi/justice@6.19.0"
-        assert _package_pin(manifest, "@yohi/freedom") == "@yohi/freedom@0.8.0"
+        assert plugins == sync_apm_mod.project_host_plugins(manifest)
         # Host selection stays independent of Sandbox and native TUI-only pins.
         expected = [
             _package_pin(manifest, "superpowers"),
@@ -1014,12 +1060,9 @@ class TestHostNativeRender:
         manifest = mod.load_manifest(MANIFEST)
         baseline = mod.render_opencode_config(manifest, "sandbox")
         justice = _package_pin(manifest, "@yohi/justice")
-        selection = manifest["x-host-v2-plugins"]
-        delegation = selection["justice_delegation"]
-        del selection["justice_presets"]
-        del selection["justice_follow_session_move"]
-        del selection["justice_session_state"]
-        del selection["justice_diagnostics"]
+        definition = manifest["x-opencode"]["plugins"]["@yohi/justice"]
+        delegation = definition["options"]["delegation"]
+        definition["options"] = {"delegation": delegation}
         assert {"package": justice, "options": {"delegation": delegation}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
@@ -1030,17 +1073,14 @@ class TestHostNativeRender:
         manifest = mod.load_manifest(MANIFEST)
         baseline = mod.render_opencode_config(manifest, "sandbox")
         justice = _package_pin(manifest, "@yohi/justice")
-        selection = manifest["x-host-v2-plugins"]
-        presets = selection["justice_presets"]
-        del selection["justice_delegation"]
-        del selection["justice_follow_session_move"]
-        del selection["justice_session_state"]
-        del selection["justice_diagnostics"]
+        definition = manifest["x-opencode"]["plugins"]["@yohi/justice"]
+        presets = definition["options"]["presets"]
+        definition["options"] = {"presets": presets}
         assert {"package": justice, "options": {"presets": presets}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
-        del selection["justice_presets"]
+        definition["options"] = {}
         assert justice in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
@@ -1049,17 +1089,14 @@ class TestHostNativeRender:
         manifest = mod.load_manifest(MANIFEST)
         baseline = mod.render_opencode_config(manifest, "sandbox")
         justice = _package_pin(manifest, "@yohi/justice")
-        selection = manifest["x-host-v2-plugins"]
-        session_state = selection["justice_session_state"]
-        del selection["justice_presets"]
-        del selection["justice_delegation"]
-        del selection["justice_follow_session_move"]
-        del selection["justice_diagnostics"]
+        definition = manifest["x-opencode"]["plugins"]["@yohi/justice"]
+        session_state = definition["options"]["sessionState"]
+        definition["options"] = {"sessionState": session_state}
         assert {"package": justice, "options": {"sessionState": session_state}} in (
             mod.render_opencode_config(manifest, "host")["plugins"]
         )
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
-        del selection["justice_session_state"]
+        definition["options"] = {}
         assert justice in mod.render_opencode_config(manifest, "host")["plugins"]
         assert mod.render_opencode_config(manifest, "sandbox") == baseline
 
@@ -1096,6 +1133,22 @@ class TestSandboxNativeRender:
         assert set(rendered) == {"model", "providers", "policies"}
         assert set(rendered["providers"]) == {"openai", "cloudflare-ai-gateway-custom"}
         assert rendered["model"] == "openai/gpt-6-luna"
+
+    def test_sandbox_render_uses_namespaced_model_catalog_without_legacy_sections(self) -> None:
+        mod = _module()
+        manifest = mod.load_manifest(MANIFEST)
+        assert "opencode_v2" not in manifest
+        assert "provider" not in manifest
+        assert "enabled_providers" not in manifest["x-opencode"]["sandbox"]
+        assert "default_model" not in manifest["x-opencode"]["host"]
+        assert "allowed_models" not in manifest["x-opencode"]["host"]
+        assert "default_model" not in manifest["x-opencode"]["sandbox"]
+        assert "allowed_models" not in manifest["x-opencode"]["sandbox"]
+        assert manifest["x-opencode"]["models"]["default_model"] == "openai/gpt-6-luna"
+
+        rendered = mod.render_opencode_config(manifest, "sandbox")
+
+        assert rendered["model"] == manifest["x-opencode"]["models"]["default_model"]
         assert set(rendered["providers"]["openai"]["models"]) == {"gpt-6-luna"}
 
         custom = rendered["providers"]["cloudflare-ai-gateway-custom"]
@@ -1113,6 +1166,27 @@ class TestSandboxNativeRender:
         }
         assert set(custom["models"]) == {"custom-ollama-cloud/kimi-k2.7-code"}
         assert rendered["policies"] == _SANDBOX_EXPECTED_POLICIES
+
+    def test_sandbox_render_accepts_legacy_mirror_shape_for_direct_callers(self) -> None:
+        mod = _module()
+        current = mod.load_manifest(MANIFEST)
+        legacy = copy.deepcopy(current)
+        opencode = legacy["x-opencode"]
+        models = opencode.pop("models")
+        legacy["provider"] = opencode.pop("providers")
+        opencode["host"].update(models)
+        sandbox = opencode.pop("sandbox")
+        legacy["experimental"] = sandbox["experimental"]
+        sandbox_provider_selections = sandbox["providers"]
+        legacy["opencode_v2"] = {
+            **models,
+            "deny_provider_fallback": sandbox["deny_provider_fallback"],
+            "deny_guest_auth": sandbox["deny_guest_auth"],
+            "providers": sandbox_provider_selections,
+        }
+
+        assert mod.render_opencode_config(legacy, "sandbox") == mod.render_opencode_config(
+            current, "sandbox")
 
     def test_sandbox_cannot_inherit_unapproved_provider(self) -> None:
         mod = _module()

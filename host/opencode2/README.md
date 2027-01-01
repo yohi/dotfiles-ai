@@ -170,7 +170,7 @@ APM release: https://github.com/microsoft/apm/releases/tag/v1.0.1
 ## Host V2 Quota plugin
 
 The Host selection in `apm.yml` includes
-`@slkiser/opencode-quota@6.3.0` (published on npm). Its package exports both
+`@slkiser/opencode-quota@6.7.1` (published on npm). Its package exports both
 server and TUI entrypoints. Register it once in the managed `opencode.json`
 plugin list; do not add a second entry to `cli.json` or use
 `opencode plugin add` against the managed config. Sandbox selection is unchanged.
@@ -192,39 +192,46 @@ review local edits before committing them. Keep credentials out of it.
 Other Quota runtime files remain ignored. Status Line is not the core TUI
 footer; coexistence with Compact is subject to host acceptance.
 
-Upstream: https://github.com/slkiser/opencode-quota/tree/v6.3.0
+Upstream: https://github.com/slkiser/opencode-quota/tree/v6.7.1
 
 ## Host V2 Justice Model Presets, Delegation Map, and Session State Context
 
 The Host explicitly enables Justice's built-in model presets, Delegation
-Map, and Session State Context through `apm.yml`; the Justice package pin
-stays in the existing `plugin` list.
+Map, and Session State Context through the `options` on the Justice entry in
+`x-opencode.plugins`. Its version and options stay together; the Host
+allowlist remains in `x-host-v2-plugins`.
 
 ```yaml
-x-host-v2-plugins:
-  enabled: true
-  allowlist: [superpowers, justice, opencode-quota, freedom, akane]
-  justice_presets:
-    enabled: true
-    disabled: []
-  justice_delegation:
-    enabled: true
-    roles:
-      implementer: [implementer, mechanical, complex-implementer]
-      task-reviewer: reviewer
-      final-reviewer: final-reviewer
-  justice_session_state:
-    enabled: true
+x-opencode:
+  plugins:
+    "@yohi/justice":
+      version: "6.19.0"
+      options:
+        presets:
+          enabled: true
+          disabled: []
+        delegation:
+          enabled: true
+          roles:
+            implementer: [implementer, mechanical, complex-implementer]
+            task-reviewer: reviewer
+            final-reviewer: final-reviewer
+        sessionState:
+          enabled: true
 ```
 
 Only the allowlisted Justice entry is rendered as a native
 `{"package": "@yohi/justice@6.16.0", "options": {"presets": ...,
 "delegation": ..., "sessionState": ...}}` object.
 Other entries remain strings, and the APM dependency projection, Sandbox
-and TUI plugin selection are unchanged. Set `enabled: false` under any of
-`justice_presets`, `justice_delegation`, or `justice_session_state` to opt
-out independently without removing Justice. Omitting all three sections
-restores the legacy string entry and Justice's default OFF.
+and TUI plugin selection are unchanged. To opt out independently without
+removing Justice, set `enabled: false` in the corresponding shared option:
+`x-opencode.plugins["@yohi/justice"].options.presets`,
+`x-opencode.plugins["@yohi/justice"].options.delegation`, or
+`x-opencode.plugins["@yohi/justice"].options.sessionState`. Omitting one of
+these options preserves that option's shared value; it does not remove the
+shared options object. The entry returns to a legacy string only when no
+shared options or old Justice settings remain.
 `disabled` contains preset IDs, not model IDs (e.g. `gpt-6` or
 `gpt-6.2-sol`). `sessionState` must be an object with a boolean `enabled`
 (`{"enabled": true}`) as required by Justice 6.16.0; it is a read-only
@@ -366,7 +373,7 @@ profile. Its empty override adds no MCP, Web, or Code Mode permission. It uses
 Freedom's built-in orchestrator profile and does not inherit the Nexus grants
 assigned to the five specialists.
 Only `freedom/kira`, `freedom/andrew`, `freedom/meyrin`, `freedom/athrun`, and
-`freedom/mu` receive exact Nexus 3.0.0 MCP rules for `semantic_search`,
+`freedom/mu` receive exact Nexus 3.0.1 MCP rules for `semantic_search`,
 `grep_search`, `hybrid_search`, `get_context`, `get_file_outline`,
 `get_symbol_source`, `get_symbol_context`, and `index_status`. LSP navigation,
 `reindex`, unknown tools, and other MCP namespaces are not allowlisted.
@@ -383,7 +390,7 @@ MCP tools would be unreachable despite the allow rules. This is a server-wide
 setting: Nexus tools are direct tools for Personal and Work and for every
 agent, whether or not the policy is enabled.
 
-The Nexus 3.0.0 binding is checked only while the policy is enabled. Entries
+The Nexus 3.0.1 binding is checked only while the policy is enabled. Entries
 already deployed by an earlier Freedom pin or tool list do not block the next
 sync; the rendered entry replaces them.
 
@@ -397,9 +404,11 @@ Upstream: https://github.com/yohi/freedom/releases/tag/v0.8.0
 ## Host V2 Akane and Sibyl
 
 Akane is selected as a Host server plugin using the existing exact package
-pin in `plugin`. Sibyl is selected independently as a native TUI plugin
-using `x-host-v2-tui-plugins`; do not register it on the server or use
-the removed Akane TUI entry. Sandbox artifact pins are unchanged.
+pin in `x-opencode.plugins`. Sibyl is selected independently as a native TUI
+plugin using `x-host-v2-tui-plugins`; do not register it on the server or use
+the removed Akane TUI entry. Package versions and options are co-located in
+`x-opencode.plugins`; Phase 4 artifact integrity metadata remains in
+`x-oc2-phase4`.
 Akane uses its upstream defaults (including watchdog recovery Ping);
 Sibyl enables the observer but hides model/provider and message/reasoning
 text. Actual watchdog behavior, the shared state contract and combined
@@ -409,9 +418,10 @@ does not stop the server watchdog. Check package access before syncing.
 
 ## Host V2 Native TUI plugins
 
-`x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI selection.
-It does not enter the APM dependency projection, the Host server plugin list
-or Sandbox. Each entry pins an exact published GitHub Packages version.
+`x-host-v2-tui-plugins` in `apm.yml` is the separate Host TUI enable/disable
+selection. Package versions and options come from the shared
+`x-opencode.plugins` definitions and do not enter the APM dependency
+projection or Sandbox. Each TUI entry pins an exact published GitHub Packages version.
 OpenCode resolves packages using its registry configuration on TUI startup.
 No local checkout, independent installer or source build is required by sync.
 
@@ -421,9 +431,9 @@ package authentication outside this repository; never put credentials in
 `apm.yml` or `cli.json`. Check npm registry access without installing:
 
 ```bash
-npm view @yohi/herdr-opencode-child-panes@2.1.0 version --registry=https://npm.pkg.github.com
+npm view @yohi/herdr-opencode-child-panes@2.4.1 version --registry=https://npm.pkg.github.com
 npm view @yohi/opencode-tui-compact@0.2.0-alpha.1 version --registry=https://npm.pkg.github.com
-npm view @yohi/sibyl@3.0.1 version --registry=https://npm.pkg.github.com
+npm view @yohi/sibyl@3.0.2 version --registry=https://npm.pkg.github.com
 npm view @yohi/akane@3.0.1 version --registry=https://npm.pkg.github.com
 make check-host-tui
 make sync-host-tui
