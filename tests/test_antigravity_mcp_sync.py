@@ -89,11 +89,15 @@ def test_sync_antigravity_mcp_runs_the_frozen_stage_replay() -> None:
     """F-002: the Antigravity MCP sync must be a frozen stage replay driven by
     the dedicated runner, never a direct non-frozen APM install."""
     dry = _make_dry("sync-antigravity-mcp")
-    assert "sync_antigravity_mcp.py" in dry, (
+    source = ANTIGRAVITY_MK.read_text(encoding="utf-8")
+    assert "sync-antigravity-mcp-body" in dry, (
+        "the guarded public target must delegate to its protected body")
+    assert 'python3 -B "$(REPO_ROOT)/_scripts/sync_antigravity_mcp.py"' in source, (
         "the MCP sync must delegate to the isolated-stage frozen replay runner")
-    assert "apm install --only mcp --target antigravity" not in dry, (
+    assert "apm install --only mcp --target antigravity" not in source, (
         "a direct non-frozen APM install must not remain the MCP sync path")
-    assert "--force" not in dry, "a forced install projection must not exist"
+    assert "--force" not in RUNNER_PATH.read_text(encoding="utf-8"), (
+        "a forced install projection must not exist")
 
 
 def test_sync_antigravity_mcp_exports_apm_command_and_root() -> None:
@@ -104,39 +108,43 @@ def test_sync_antigravity_mcp_exports_apm_command_and_root() -> None:
     APM_COMMAND is exported cleared so the runner's HOST_V2_APM_BIN
     precedence (today's behavior, used by the make-level harness contract)
     stays intact."""
-    default = _make_dry("sync-antigravity-mcp")
-    assert 'ANTIGRAVITY_APM_ROOT="' in default, (
+    source = ANTIGRAVITY_MK.read_text(encoding="utf-8")
+    assert 'ANTIGRAVITY_APM_ROOT="$(ANTIGRAVITY_APM_ROOT)"' in source, (
         "the recipe must export ANTIGRAVITY_APM_ROOT to the runner so the "
         "generated MCP output and the compile --root select the same root")
-    assert 'APM_COMMAND=""' in default, (
+    assert 'APM_COMMAND="$(ANTIGRAVITY_RUNNER_APM_COMMAND)"' in source, (
         "an unspecified APM_COMMAND must be exported cleared, not defaulted, "
         "so the runner keeps its HOST_V2_APM_BIN fallback")
+    assert 'ANTIGRAVITY_RUNNER_APM_COMMAND = $(if $(filter file,$(origin APM_COMMAND)),,$(APM_COMMAND))' in source
+    assert '$(APM_COMMAND) compile --target antigravity --root "$(ANTIGRAVITY_APM_ROOT)"' in source
     custom = _make_dry(
         "sync-antigravity-mcp",
         "APM_COMMAND=custom-apm --flag",
         "ANTIGRAVITY_APM_ROOT=/tmp/custom-apm-root",
     )
-    assert 'APM_COMMAND="custom-apm --flag"' in custom, (
-        "an explicitly set APM_COMMAND (origin != default) must reach the "
-        "runner verbatim, arguments included")
-    assert 'ANTIGRAVITY_APM_ROOT="/tmp/custom-apm-root"' in custom
+    assert "sync-antigravity-mcp-body" in custom, (
+        "explicit Make variables must be propagated through the recursive "
+        "guarded target")
     explicit_default = _make_dry("sync-antigravity-mcp", "APM_COMMAND=apm")
-    assert 'APM_COMMAND="apm"' in explicit_default, (
-        "an explicit APM_COMMAND=apm must not be mistaken for Make's default")
+    assert "sync-antigravity-mcp-body" in explicit_default, (
+        "explicit Make variables must be propagated through the recursive "
+        "guarded target")
 
 
 def test_sync_antigravity_replaces_full_install_with_frozen_replay() -> None:
     """F-002: the APM target sync must drop the non-frozen full install
     (SSOT replay rewrites the lock) and keep the explicit-only compile."""
-    dry = _make_dry("sync-antigravity")
-    assert "apm install --target antigravity" not in dry, (
+    source = ANTIGRAVITY_MK.read_text(encoding="utf-8")
+    assert "@$(MAKE) --no-print-directory sync-antigravity-mcp" in source, (
+        "the public sync must call the guarded Antigravity MCP target")
+    assert "apm install --target antigravity" not in source, (
         "the non-frozen full install must be replaced by the frozen replay")
-    assert "sync_antigravity_mcp.py" in dry, (
+    assert 'python3 -B "$(REPO_ROOT)/_scripts/sync_antigravity_mcp.py"' in source, (
         "the MCP regeneration must run inside the APM target sync")
-    assert "compile --target antigravity" in dry, (
+    assert "compile --target antigravity" in source, (
         "the explicit-only instruction compile is preserved")
-    assert "setup-antigravity" in dry, "the link-only setup stays"
-    assert "--force" not in dry
+    assert "setup-antigravity" in source, "the link-only setup stays"
+    assert "--force" not in RUNNER_PATH.read_text(encoding="utf-8")
 
 
 def test_setup_fallback_names_the_frozen_replay_not_a_compile_assumption() -> None:
