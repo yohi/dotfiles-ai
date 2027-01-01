@@ -7,8 +7,12 @@
         link clean-internal lint init sync update update-lock check check-updates \
         secrets status clean configure-git-ignore doctor \
         setup-impl update-impl sync-impl update-lock-impl \
+        sync-impl-body profile-plan-impl profile-stage-impl \
+        profile-client-stage-impl profile-plan-body profile-stage-body \
+        profile-client-stage-body update-lock-body \
         install-apm-impl install-opencode-impl update-apm-impl update-opencode-impl \
-        sync-preflight sync-apm-stage sync-profiles sync-host-tui check-host-tui
+        sync-preflight sync-apm-stage sync-apm-stage-impl sync-profiles \
+        sync-host-tui check-host-tui
 
 # --- Standard Entry Points (V3) ---
 all: setup ## [完全セットアップ] bootstrap、固定版インストール、SSOT 同期を一括実行する
@@ -48,7 +52,10 @@ update-impl:
 sync: ## [同期] frozen lockfile リプレイと設定配備 (ツールの暗黙更新・git pull なし)
 	@$(call v3_locked,sync-impl)
 
-sync-impl: sync-preflight
+sync-impl:
+	@$(call v3_apm_shared,sync-impl-body)
+
+sync-impl-body: sync-preflight
 	@mode=$$(.venv/bin/python -B _scripts/profile_deploy.py --mode) || exit 1; \
 	if [ "$$mode" = profile ]; then \
 		.venv/bin/python -B _scripts/profile_deploy.py && \
@@ -74,12 +81,30 @@ sync-legacy-impl:
 # Read-only candidate command; never invokes an installer or a live writer.
 .PHONY: profile-plan profile-stage profile-client-stage profile-sync
 profile-plan: ## [Runtime Profile] Personal / Work の実効候補を表示（配備なし）
+	@$(MAKE) --no-print-directory profile-plan-impl
+
+profile-plan-impl:
+	@$(call v3_apm_shared,profile-plan-body)
+
+profile-plan-body:
 	@.venv/bin/python -B _scripts/profile_stage.py
 
 profile-stage: ## [Runtime Profile] 隔離 Host frozen replay と候補検証（配備なし）
+	@$(MAKE) --no-print-directory profile-stage-impl
+
+profile-stage-impl:
+	@$(call v3_apm_shared,profile-stage-body)
+
+profile-stage-body:
 	@.venv/bin/python -B _scripts/profile_stage.py --replay-host
 
 profile-client-stage: ## [Runtime Profile] 全クライアントの隔離候補検証
+	@$(MAKE) --no-print-directory profile-client-stage-impl
+
+profile-client-stage-impl:
+	@$(call v3_apm_shared,profile-client-stage-body)
+
+profile-client-stage-body:
 	@.venv/bin/python -B _scripts/profile_stage.py --replay-clients
 
 profile-sync: sync ## [Runtime Profile] canonical sync の別名
@@ -91,7 +116,7 @@ sync-host-tui: ## [Host V2] Native TUI Plugin のみを cli.json に同期する
 	@.venv/bin/python -B host/opencode2/sync_tui.py --apply
 
 update-lock: ## [lock 更新] クリーンな作業木から隔離 worktree で lock を再生成する
-	@$(call v3_locked,update-lock-impl)
+	@$(MAKE) --no-print-directory update-lock-impl
 
 check: doctor ## [整合確認] 読み取り専用の整合性確認・診断
 

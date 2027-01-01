@@ -20,6 +20,7 @@ CODEX_CONFIG     := $(REPO_ROOT)/codex/config.toml
         sync-skillport-doc sync-agents-rules link-user-agents link-agent-commands \
         clean-legacy clean-legacy-skills \
         sync-preflight sync-apm-stage sync-profiles
+.PHONY: sync-apm-stage-body
 
 # ============================================================
 # V3 sync 内部ステップ (main.mk の sync-impl から直列実行される)
@@ -38,6 +39,12 @@ sync-preflight: ## (sync 内部) SSOT と作業木の整合を確認する (書�
 	@echo "✅ sync preflight 完了"
 
 sync-apm-stage: ## (sync 内部) frozen APM stage install/compile → V2 live config への取り込み
+	@$(call v3_apm_shared,sync-apm-stage-impl)
+
+sync-apm-stage-impl:
+	@$(call v3_apm_shared,sync-apm-stage-body)
+
+sync-apm-stage-body:
 	@echo "🔁 APM frozen stage replay を実行中..."
 	@if [ -z "$(APM_VERSION)" ]; then \
 		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。先に 'make setup' (bootstrap) を実行してください"; \

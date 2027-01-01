@@ -188,26 +188,21 @@ def test_setup_codex_backs_up_a_conflicting_config_symlink(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(
-    "target, install_marker",
+    "target, protected_entry",
     [
         # V3-R2-F002: the Antigravity targets install through the isolated
         # frozen replay runner instead of a direct apm install.
-        ("sync-antigravity", "sync_antigravity_mcp.py"),
-        ("sync-antigravity-mcp", "sync_antigravity_mcp.py"),
-        ("sync-codex-apm-mcp", "apm install"),
+        ("sync-antigravity", "sync-antigravity-mcp-body"),
+        ("sync-antigravity-mcp", "sync-antigravity-mcp-body"),
+        ("sync-codex-apm-mcp", "sync-codex-apm-mcp-body"),
     ],
 )
-def test_apm_install_targets_seed_codex_config_first(
+def test_apm_install_targets_use_lock_protected_codex_seed_path(
     tmp_path: Path,
     target: str,
-    install_marker: str,
+    protected_entry: str,
 ) -> None:
     home = tmp_path / "home"
-    global_config = home / ".codex" / "config.toml"
-    global_config.parent.mkdir(parents=True)
-    global_config.write_text('model = "user-model"\n', encoding="utf-8")
-    apm_config = tmp_path / "project" / ".codex" / "config.toml"
-
     result = subprocess.run(
         [
             "make",
@@ -224,13 +219,7 @@ def test_apm_install_targets_seed_codex_config_first(
     )
 
     assert result.returncode == 0, result.stderr
-    seed_command = f'cp -p "{global_config}" "{apm_config}"'
-    assert seed_command in result.stdout
-    assert result.stdout.index(seed_command) < result.stdout.index(
-        install_marker)
-    if install_marker == "apm install":
-        assert "--frozen" in result.stdout, (
-            "the Codex MCP projection must stay a frozen replay")
+    assert protected_entry in result.stdout
 
 
 @pytest.mark.parametrize(

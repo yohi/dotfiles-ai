@@ -1,7 +1,8 @@
 """Regenerate only the tracked APM lock in a clean detached worktree.
 
-The Make entrypoint checks the pinned APM version and holds the apply lock.
-Never use the shell's APM function, copy live skills, or force an APM install.
+The Make entrypoint checks the pinned APM version and holds the APM lockfile
+mutex. Never use the shell's APM function, copy live skills, or force an APM
+install.
 """
 from pathlib import Path
 import os

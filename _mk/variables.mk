@@ -38,13 +38,25 @@ endef
 # setup/update chains; the version stays a static default (no network probe).
 OPCODE_VERSION ?= 0.2.0
 
-# --- Exclusive apply lock (setup / update / sync / update-lock / install) ---
+# --- Exclusive apply lock (setup / update / sync / install) ---
 V3_LOCK_DIR := $(HOME)/.local/state/dotfiles-ai-v3
 V3_LOCK := $(V3_LOCK_DIR)/apply.$(shell id -u).lock
+V3_APM_LOCK := $(V3_LOCK_DIR)/apm-lock.$(shell id -u).lock
 
-# Run one internal impl target while holding the per-user apply lock.
+# Run one internal impl target while holding both the per-user apply lock and
+# the shared APM lockfile mutex. update-lock uses the exclusive APM side alone.
 define v3_locked
-bash -c 'set -e -o pipefail; mkdir -p "$(V3_LOCK_DIR)" || { echo "❌ 排他ロック用ディレクトリを作成できません: $(V3_LOCK_DIR)" >&2; exit 1; }; exec 9>>"$(V3_LOCK)"; if ! flock -n 9; then echo "❌ 排他ロックを拒否しました: 別の dotfiles-ai 適用処理 (setup/update/sync/update-lock) が実行中です ($(V3_LOCK))" >&2; exit 1; fi; DOTFILES_V3_LOCK_FD=9 $(MAKE) --no-print-directory $(1);'
+bash -c 'set -e -o pipefail; mkdir -p "$(V3_LOCK_DIR)" || { echo "❌ 排他ロック用ディレクトリを作成できません: $(V3_LOCK_DIR)" >&2; exit 1; }; exec 9>>"$(V3_LOCK)"; if ! flock -n 9; then echo "❌ 排他ロックを拒否しました: 別の dotfiles-ai 適用処理 (setup/update/sync/install) が実行中です ($(V3_LOCK))" >&2; exit 1; fi; exec 8>>"$(V3_APM_LOCK)"; if ! flock -n -s 8; then echo "❌ APM lockfile operation is in progress ($(V3_APM_LOCK))" >&2; exit 1; fi; DOTFILES_V3_LOCK_FD=9 $(MAKE) --no-print-directory $(1);'
+endef
+
+# Run an internal target under the shared side of the APM lockfile mutex.
+define v3_apm_shared
+bash -c 'set -e -o pipefail; mkdir -p "$(V3_LOCK_DIR)" || { echo "❌ APM lockfile mutex directory cannot be created: $(V3_LOCK_DIR)" >&2; exit 1; }; exec 8>>"$(V3_APM_LOCK)"; if ! flock -n -s 8; then echo "❌ APM lockfile operation is in progress ($(V3_APM_LOCK))" >&2; exit 1; fi; $(MAKE) --no-print-directory $(1);'
+endef
+
+# Regenerate the lock only when no shared APM lock consumer is active.
+define v3_apm_exclusive
+bash -c 'set -e -o pipefail; mkdir -p "$(V3_LOCK_DIR)" || { echo "❌ APM lockfile mutex directory cannot be created: $(V3_LOCK_DIR)" >&2; exit 1; }; exec 8>>"$(V3_APM_LOCK)"; if ! flock -n -x 8; then echo "❌ APM lockfile operation is in progress ($(V3_APM_LOCK))" >&2; exit 1; fi; $(MAKE) --no-print-directory $(1);'
 endef
 
 # Helper for conditional echo

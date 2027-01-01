@@ -84,6 +84,11 @@ after compile, with existing APM same-name outputs taking precedence. The
 APM snapshot is the only owner of the live commands adapter; the legacy
 Make command linker and cleaner no longer write/remove it.
 
+`make update-lock` uses a separate APM lockfile mutex, so lock regeneration can
+run while a managed OpenCode session is active. It remains serialized against
+APM replay and sync; those live configuration operations still require the
+existing apply lock.
+
 ## Microsoft APM (Host V2 only, opt-in)
 
 Microsoft APM **v1.0.1 exactly** is required (pinned by `apm.yml`; any other
