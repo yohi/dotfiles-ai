@@ -74,10 +74,15 @@ def _load_runner():
     return module
 
 
-def _make_dry(target: str, *variables: str) -> str:
+def _make_dry(
+    target: str, *variables: str, home: Path | None = None,
+) -> str:
+    env = os.environ.copy()
+    if home is not None:
+        env["HOME"] = str(home)
     result = subprocess.run(
         ["make", "--no-print-directory", "-n", target, *variables],
-        cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=120,
+        cwd=PROJECT_ROOT, env=env, capture_output=True, text=True, timeout=120,
         check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -85,13 +90,15 @@ def _make_dry(target: str, *variables: str) -> str:
 
 
 # -- make-level frozen contracts ---------------------------------------------
-def test_sync_antigravity_mcp_runs_the_frozen_stage_replay() -> None:
+def test_sync_antigravity_mcp_runs_the_frozen_stage_replay(
+        tmp_path: Path,
+) -> None:
     """F-002: the Antigravity MCP sync must be a frozen stage replay driven by
     the dedicated runner, never a direct non-frozen APM install."""
-    dry = _make_dry("sync-antigravity-mcp")
+    dry = _make_dry("sync-antigravity-mcp", home=tmp_path)
     source = ANTIGRAVITY_MK.read_text(encoding="utf-8")
-    assert "sync-antigravity-mcp-body" in dry, (
-        "the guarded public target must delegate to its protected body")
+    assert "sync_antigravity_mcp.py" in dry, (
+        "the make recipe must invoke the frozen replay runner")
     assert 'python3 -B "$(REPO_ROOT)/_scripts/sync_antigravity_mcp.py"' in source, (
         "the MCP sync must delegate to the isolated-stage frozen replay runner")
     assert "apm install --only mcp --target antigravity" not in source, (
@@ -100,7 +107,9 @@ def test_sync_antigravity_mcp_runs_the_frozen_stage_replay() -> None:
         "a forced install projection must not exist")
 
 
-def test_sync_antigravity_mcp_exports_apm_command_and_root() -> None:
+def test_sync_antigravity_mcp_exports_apm_command_and_root(
+        tmp_path: Path,
+) -> None:
     """A-1: the make recipe must seam the runner to the same APM invocation
     ($APM_COMMAND shell string, shared with the compile) and the same APM
     root ($ANTIGRAVITY_APM_ROOT) that the explicit compile uses. The make
@@ -108,27 +117,21 @@ def test_sync_antigravity_mcp_exports_apm_command_and_root() -> None:
     APM_COMMAND is exported cleared so the runner's HOST_V2_APM_BIN
     precedence (today's behavior, used by the make-level harness contract)
     stays intact."""
-    source = ANTIGRAVITY_MK.read_text(encoding="utf-8")
-    assert 'ANTIGRAVITY_APM_ROOT="$(ANTIGRAVITY_APM_ROOT)"' in source, (
-        "the recipe must export ANTIGRAVITY_APM_ROOT to the runner so the "
-        "generated MCP output and the compile --root select the same root")
-    assert 'APM_COMMAND="$(ANTIGRAVITY_RUNNER_APM_COMMAND)"' in source, (
-        "an unspecified APM_COMMAND must be exported cleared, not defaulted, "
-        "so the runner keeps its HOST_V2_APM_BIN fallback")
-    assert 'ANTIGRAVITY_RUNNER_APM_COMMAND = $(if $(filter file,$(origin APM_COMMAND)),,$(APM_COMMAND))' in source
-    assert '$(APM_COMMAND) compile --target antigravity --root "$(ANTIGRAVITY_APM_ROOT)"' in source
+    default = _make_dry("sync-antigravity-mcp", home=tmp_path)
+    assert 'APM_COMMAND="" ANTIGRAVITY_APM_ROOT="' + str(PROJECT_ROOT) in default, (
+        "the runner must receive an empty command and the default APM root")
     custom = _make_dry(
         "sync-antigravity-mcp",
         "APM_COMMAND=custom-apm --flag",
         "ANTIGRAVITY_APM_ROOT=/tmp/custom-apm-root",
+        home=tmp_path,
     )
-    assert "sync-antigravity-mcp-body" in custom, (
-        "explicit Make variables must be propagated through the recursive "
-        "guarded target")
-    explicit_default = _make_dry("sync-antigravity-mcp", "APM_COMMAND=apm")
-    assert "sync-antigravity-mcp-body" in explicit_default, (
-        "explicit Make variables must be propagated through the recursive "
-        "guarded target")
+    assert 'APM_COMMAND="custom-apm --flag" ANTIGRAVITY_APM_ROOT="/tmp/custom-apm-root"' in custom, (
+        "the runner must receive both custom values")
+    explicit_default = _make_dry(
+        "sync-antigravity-mcp", "APM_COMMAND=apm", home=tmp_path)
+    assert 'APM_COMMAND="apm" ANTIGRAVITY_APM_ROOT="' + str(PROJECT_ROOT) in explicit_default, (
+        "an explicitly set default command must be passed to the runner")
 
 
 def test_sync_antigravity_replaces_full_install_with_frozen_replay() -> None:

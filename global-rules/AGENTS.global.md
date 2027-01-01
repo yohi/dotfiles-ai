@@ -105,6 +105,8 @@ model/provider policy, and native permissions.
   original command's exit status on failure. Wait for child processes to exit
   before cleanup, and validate the exact target path before removing anything.
 - Preserve evidence, logs, and resume data needed for diagnosis or continuation.
+  When retaining resume data in an owner-known temporary directory, report
+  both why it is being retained and where the data is located.
   Do not duplicate large temporary dependencies such as `.venv` or
   `node_modules` unnecessarily; prefer safe reuse of existing environments and
   caches. Avoid CUDA dependencies for CPU-only checks only when compatibility
