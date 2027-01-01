@@ -25,7 +25,6 @@ PROJECT_SETTINGS_CONFIG := $(REPO_ROOT)/antigravity/settings.json
 .PHONY: install-antigravity install-antigravity-ide install-antigravity-hub install-antigravity-cli
 .PHONY: setup-antigravity setup-antigravity-mcp setup-antigravity-mcp-impl \
         sync-antigravity sync-antigravity-mcp uninstall-antigravity check-antigravity \
-        sync-antigravity-mcp-body \
         clean-antigravity-install
 
 # Antigravity一式をインストール
@@ -73,11 +72,7 @@ ANTIGRAVITY_RUNNER_APM_COMMAND = $(if $(filter file,$(origin APM_COMMAND)),,$(AP
 
 # F-002: Antigravity の MCP は apm.yml SSOT の frozen stage replay のみから
 # 再生成する (lock 不変・--force なし・検証済み成果物のみ配備)。
-sync-antigravity-mcp: ## Antigravity 向けMCPをSSOTから frozen stage replay で生成
-	@$(call v3_apm_shared,sync-antigravity-mcp-body)
-
-sync-antigravity-mcp-body:
-	@$(MAKE) --no-print-directory sync-codex-apm-seed
+sync-antigravity-mcp: sync-codex-apm-seed ## Antigravity 向けMCPをSSOTから frozen stage replay で生成
 	@if [ -f ".env" ]; then \
 		set -a; . ./.env; set +a; \
 		APM_COMMAND="$(ANTIGRAVITY_RUNNER_APM_COMMAND)" ANTIGRAVITY_APM_ROOT="$(ANTIGRAVITY_APM_ROOT)" \

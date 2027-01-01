@@ -4,9 +4,7 @@
 # ============================================================
 
 .PHONY: install-apm update-apm apm-install install-apm-impl update-apm-impl \
-        apm-frozen-replay apm-frozen-replay-run-impl \
-        apm-frozen-replay-impl update-lock-impl
-.PHONY: apm-frozen-replay-body update-lock-body
+        apm-frozen-replay apm-frozen-replay-impl update-lock-impl
 
 install-apm: ## APM 固定版 (apm-cli==$(APM_VERSION)) を uv tool で導入する
 	@$(call v3_locked,install-apm-impl)
@@ -60,16 +58,10 @@ update-apm-impl:
 
 # sync の内部ステップ: 既存版が違うときも暗黙更新せず停止する。
 apm-frozen-replay: ## frozen lockfile をリプレイし compile する (sync 内部ステップ)
-	@$(call v3_apm_shared,apm-frozen-replay-run-impl)
-
-apm-frozen-replay-run-impl:
 	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --run -- \
 		$(MAKE) --no-print-directory apm-frozen-replay-impl
 
 apm-frozen-replay-impl:
-	@$(call v3_apm_shared,apm-frozen-replay-body)
-
-apm-frozen-replay-body:
 	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-legacy-lock
 	@if [ "$(APM_VERSION)" != "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM_VERSION の上書きは apm.yml の固定版 ($(APM_PINNED_VERSION)) と一致しません"; \
@@ -89,9 +81,6 @@ apm-frozen-replay-body:
 	@apm compile
 
 update-lock-impl: ## (内部) apm install --no-frozen で apm.lock.yaml を更新する
-	@$(call v3_apm_exclusive,update-lock-body)
-
-update-lock-body:
 	@if [ -z "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。lockfile は更新しません"; \
 		exit 1; \

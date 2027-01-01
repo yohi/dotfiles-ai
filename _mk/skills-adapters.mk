@@ -4,8 +4,7 @@
 
 SKILL_ADAPTERS ?= opencode claude skillport
 
-.PHONY: seed-runtime-skills seed-runtime-skills-run-impl seed-runtime-skills-impl \
-        setup-skill-adapters check-skill-adapters sync-skills-to-agents
+.PHONY: seed-runtime-skills seed-runtime-skills-impl setup-skill-adapters check-skill-adapters sync-skills-to-agents
 
 define link_skill_adapter
 	@if [ -e "$(1)" ] && [ ! -L "$(1)" ]; then \
@@ -23,12 +22,6 @@ endef
 # preserving custom/unmatched runtime entries; this target remains a
 # seed-only path for fresh checkouts. The root install is pin-guarded/frozen.
 seed-runtime-skills: ## Seed the shared skill runtime only when it is absent
-	@$(call v3_apm_shared,seed-runtime-skills-run-impl)
-
-seed-runtime-skills-run-impl:
-	@$(call v3_apm_shared,seed-runtime-skills-run-body)
-
-seed-runtime-skills-run-body:
 	@if [ -d "$(RUNTIME_SKILLS_DIR)" ]; then \
 		echo "[SKIP] Shared runtime skills already exist"; \
 	else \

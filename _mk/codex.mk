@@ -15,7 +15,6 @@ APM_COMMAND ?= apm
 
 .PHONY: setup-codex sync-codex sync-codex-apm-seed sync-codex-apm-seed-impl \
         sync-codex-impl sync-codex-apm-mcp sync-codex-apm-mcp-impl \
-        sync-codex-apm-seed-body sync-codex-apm-mcp-body \
         uninstall-codex check-codex install-packages-codex
 
 # Codex CLI のインストール
@@ -148,9 +147,6 @@ sync-codex-apm-seed: ## APM install 前に既存Codex設定をプロジェクト
 		$(MAKE) --no-print-directory sync-codex-apm-seed-impl
 
 sync-codex-apm-seed-impl:
-	@$(call v3_apm_shared,sync-codex-apm-seed-body)
-
-sync-codex-apm-seed-body:
 	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-legacy-lock
 	@mkdir -p "$(dir $(CODEX_APM_CONFIG))"
 	@if [ ! -f "$(CODEX_APM_CONFIG)" ]; then \
@@ -168,9 +164,6 @@ sync-codex-apm-mcp: ## APMからCodexプロジェクト設定を生成 (frozen: 
 		$(MAKE) --no-print-directory sync-codex-apm-mcp-impl
 
 sync-codex-apm-mcp-impl:
-	@$(call v3_apm_shared,sync-codex-apm-mcp-body)
-
-sync-codex-apm-mcp-body:
 	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-legacy-lock
 	@$(MAKE) --no-print-directory sync-codex-apm-seed
 	@if [ -f ".env" ]; then \
