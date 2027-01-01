@@ -10,6 +10,7 @@ install-apm: ## APM 固定版 (apm-cli==$(APM_VERSION)) を uv tool で導入す
 	@$(call v3_locked,install-apm-impl)
 
 install-apm-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-apply-lock
 	@if [ -z "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。先に 'make setup' (bootstrap) を実行してください"; \
 		exit 1; \
@@ -38,6 +39,7 @@ update-apm: ## APM を SSOT 固定版へ明示更新する (管理済み版の�
 	@$(call v3_locked,update-apm-impl)
 
 update-apm-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-apply-lock
 	@if [ -z "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。先に 'make setup' (bootstrap) を実行してください"; \
 		exit 1; \
@@ -81,6 +83,7 @@ apm-frozen-replay-impl:
 	@apm compile
 
 update-lock-impl: ## (内部) apm install --no-frozen で apm.lock.yaml を更新する
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-apply-lock
 	@if [ -z "$(APM_PINNED_VERSION)" ]; then \
 		echo "❌ APM 固定版を apm.yml (x-versions) から解決できません。lockfile は更新しません"; \
 		exit 1; \

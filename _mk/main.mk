@@ -28,6 +28,7 @@ setup: ## [初回構築] bootstrap → 固定版 install → sync を排他実�
 # follow-up steps.
 
 setup-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-apply-lock
 	@$(MAKE) --no-print-directory bootstrap
 	@$(MAKE) --no-print-directory setup-apm-env
 	@$(MAKE) --no-print-directory install-apm-impl
@@ -39,6 +40,7 @@ update: ## [明示更新] SSOT 固定版へ更新し、sync する (依存解決
 	@$(call v3_locked,update-impl)
 
 update-impl:
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-apply-lock
 	@$(MAKE) --no-print-directory bootstrap
 	@$(MAKE) --no-print-directory update-apm-impl
 	@$(MAKE) --no-print-directory update-opencode-impl
@@ -49,6 +51,7 @@ sync: ## [同期] frozen lockfile リプレイと設定配備 (ツールの暗�
 	@$(call v3_locked,sync-impl)
 
 sync-impl: sync-preflight
+	@python3 -B "$(REPO_ROOT)/_scripts/profile_legacy_guard.py" --require-apply-lock
 	@mode=$$(.venv/bin/python -B _scripts/profile_deploy.py --mode) || exit 1; \
 	if [ "$$mode" = profile ]; then \
 		.venv/bin/python -B _scripts/profile_deploy.py && \

@@ -708,6 +708,13 @@ def _sync_fixture(tmp_path: Path, *home_dirs: str) -> Fixture:
     "sync-claude-apm-mcp-impl",
     "setup-antigravity-mcp-impl",
     "apm-frozen-replay-impl",
+    "install-apm-impl",
+    "update-apm-impl",
+    "setup-impl",
+    "update-impl",
+    "sync-impl",
+    "sync-apm-stage",
+    "update-lock-impl",
     "seed-runtime-skills-impl",
 ])
 def test_internal_make_writer_targets_refuse_direct_execution(
