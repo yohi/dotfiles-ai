@@ -342,7 +342,7 @@ The reason codes intentionally exclude configuration values and credentials.
 
 ## Host V2 Freedom Agent Library
 
-Freedom `@yohi/freedom@0.9.0` is selected only for Host V2, after the
+Freedom `@yohi/freedom@0.10.0` is selected only for Host V2, after the
 existing server plugins, with OpenCode `2.5.1` (the upstream supported host).
 Use the canonical managed plugin list, not `opencode plugin add`.
 It registers eight agents (`freedom/kira`, `andrew`, `meyrin`, `lacus`,
@@ -355,7 +355,7 @@ Session Preparation and handoff are not enabled (upstream G3 failed).
 No fixed model is configured; the active profile's provider policy remains
 in force. Read-only roles are not an OS sandbox. Later hooks can override
 the guard, so actual co-load and permission behavior must be tested.
-The v0.9.0 GitHub Packages artifact is published. These configuration tests
+The v0.10.0 GitHub Packages artifact is published. These configuration tests
 do not prove artifact retrieval or actual Host V2 / TUI loading. Do not add
 Freedom to the isolated OC2 Sandbox or relax plugin/permission gates to load it.
 
@@ -405,8 +405,9 @@ runtime as part of an isolated test.
 
 ### Native Worktree opt-in and model limits
 
-Freedom 0.9.0's `freedom/murrue.worktree` schema is accepted by the APM
-projection validator, but the checked-in policy intentionally leaves Murrue's
+Freedom 0.9.0 introduced the `freedom/murrue.worktree` schema, which remains
+accepted by the APM projection validator at the current 0.10.0 pin. The
+checked-in policy intentionally leaves Murrue's
 override empty. No Owner-approved canonical project list was supplied, and a
 worktree opt-in with an empty project list is invalid upstream. Do not replace
 this with a broad or guessed root. Once a project is approved, register only
@@ -437,27 +438,33 @@ OpenCode 2.5.1 keeps the session model separate from the selected primary
 agent. Freedom 0.10.0's Murrue definition integrity check permits only the
 Native `permissions` override; adding a `model` or `variant` override changes
 the definition and causes the worktree guard to fail closed. Therefore this
-repository does not claim to pin Murrue to Sol High. The GPT-6.2 Sol ID exists
-in the declared OpenAI catalog, but ChatGPT Pro does not establish API or
-OCTG entitlement, and no credential or live billing check is performed. Its
-Justice availability is consequently `UNKNOWN` with `openai-api` as the
-provider billing route. Do not treat a Justice recommendation as the model
-actually executed.
+repository does not claim to pin Murrue to Sol High. The Personal standard
+source declares `openai/gpt-6.2-sol` with `billingRef: chatgpt-pro` and
+`availability: AVAILABLE`; the Work profile declares its Bedrock route with
+`billingRef: work-bedrock` and `availability: UNKNOWN`. These are configuration
+declarations, not checks of credentials, account entitlement, actual billing,
+or the model that executes. ChatGPT Pro does not by itself establish API or
+OCTG entitlement. Do not treat a Justice recommendation as the model actually
+executed.
 
 Personal Justice standard candidates live in `opencode/justice.source.jsonc`.
 While the Owner-reported Claude usage boost remains active, architecture and
 planning prefer Sol → Luna; spec-review and plan-review prefer Sonnet →
 DeepSeek Flash; coding and complex-coding prefer Sonnet → Kimi Code; review
-and final-review prefer Sol → Luna. Requirements, mechanical, controller,
-exploration, and library-research remain unchanged. Candidate ordering is not
-proof of the model actually executed. Do not switch by date.
+and final-review prefer Sol → Luna. Mechanical, controller, exploration, and
+library-research remain unchanged. Requirements currently uses Sonnet →
+DeepSeek Flash, following the spec-review chain; unlike the other listed
+unchanged categories, this omits the Sol fallback present at the base revision.
+Candidate ordering is not proof of the model actually executed. Do not switch
+by date.
 
 After the Owner confirms the boost has ended, update the candidates in that
 same source to the post-boost chains: architecture and planning Sol → Luna;
 spec-review and plan-review Sonnet → DeepSeek Flash; coding and complex-coding
 Luna → Kimi Code; review and final-review Sonnet → DeepSeek Flash. Keep
-requirements and mechanical unchanged. These chains keep creation and review
-fallback families separate, but do not guarantee the family actually executed.
+requirements at Sonnet → DeepSeek Flash and mechanical unchanged. These chains
+keep creation and review fallback families separate, but do not guarantee the
+family actually executed.
 When review is required, Murrue must use the actual implementation model
 (including fallback) to select a review candidate from a different model
 family. If implementation provenance is unknown or no approved different-family
