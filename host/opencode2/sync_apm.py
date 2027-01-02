@@ -519,12 +519,24 @@ def _freedom_permission_v3(source: dict) -> tuple[bool, dict[str, object] | None
     if "policy" in selection:
         candidate = selection["policy"]
         git_plugin_identities = _declared_git_plugin_identities(source)
+        expected_plugin_identities = _declared_host_plugin_identities(
+            source, git_plugin_identities=git_plugin_identities,
+        )
+        agents = candidate.get("agents") if isinstance(candidate, dict) else None
+        has_identity_opt_in = (
+            isinstance(agents, dict)
+            and any(
+                isinstance(override, dict)
+                and bool({"worktree", "documents"} & set(override))
+                for override in agents.values()
+            )
+        )
+        if has_identity_opt_in and expected_plugin_identities is None:
+            stop(f"{FREEDOM_PERMISSION_V3_KEY}.policy is invalid")
         if not _valid_freedom_policy(
             candidate,
             git_plugin_identities=git_plugin_identities,
-            expected_plugin_identities=_declared_host_plugin_identities(
-                source, git_plugin_identities=git_plugin_identities,
-            ),
+            expected_plugin_identities=expected_plugin_identities,
         ):
             stop(f"{FREEDOM_PERMISSION_V3_KEY}.policy is invalid")
         policy = cast(dict[str, object], candidate)

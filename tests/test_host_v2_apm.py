@@ -652,6 +652,21 @@ class APMHostV2Tests(unittest.TestCase):
         )
         self.assertEqual(work, work_before_documents)
 
+    def test_freedom_v3_rejects_opt_ins_when_host_plugin_identities_are_unresolved(self) -> None:
+        """Do not skip the Host identity binding when its expected set is unknown."""
+        manifest, _ = _host_git_worktree_manifest()
+        namespace = runpy.run_path(str(SCRIPT))
+        validation_globals = namespace['_freedom_permission_v3'].__globals__
+
+        with mock.patch.dict(
+            validation_globals,
+            {'plugin_definitions': mock.Mock(side_effect=RuntimeError('unresolved'))},
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError, 'x-freedom-permission-v3.policy'
+            ):
+                namespace['_freedom_permission_v3'](manifest)
+
     def test_freedom_v3_documents_opt_in_does_not_require_worktree_opt_in(self) -> None:
         """Keep specialist document projects independent from Murrue worktrees."""
         manifest, worktree = _host_git_worktree_manifest()

@@ -31,7 +31,7 @@
       "model": "cloudflare-ai-gateway-custom/custom-ollama-cloud/deepseek-v4.1-flash"
     },
     "controller-model": {
-      "model": "@luna"
+      "model": "@sonnet"
     },
     "architecture": {
       "models": [
@@ -71,7 +71,6 @@
     "debugging": {
       "models": [
         "@luna",
-        "@sol",
         "@deepseek-flash"
         // "@command-deepseek"
       ]
@@ -90,16 +89,10 @@
       ]
     },
     "requirements": {
-      "models": [
-        "@luna",
-        "@sonnet"
-      ]
+      "model": "@spec-review"
     },
     "final-review": {
-      "models": [
-        "@sol",
-        "@luna"
-      ]
+      "model": "@architecture"
     },
     "exploration": {
       "models": [
@@ -118,14 +111,13 @@
     "mechanical": {
       "models": [
         "@glm-flash",
-        "@kimi-code"
+        "@deepseek-flash"
       ]
     },
     "writing": {
       "models": [
-        "@luna",
-        "@sonnet",
-        "@kimi-code"
+        "@kimi-code",
+        "@sonnet"
       ]
     }
     // "goto-kimi": {
@@ -384,18 +376,6 @@
           ]
         },
         "spec-review": {
-          "models": [
-            "@bedrock-sonnet",
-            "@bedrock-sol"
-          ]
-        },
-        "requirements": {
-          "models": [
-            "@bedrock-luna",
-            "@bedrock-sonnet"
-          ]
-        },
-        "final-review": {
           "models": [
             "@bedrock-sonnet",
             "@bedrock-sol"

@@ -185,29 +185,92 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
         for name in ("kimi-k2.7-code", "glm-5.3-flash", "deepseek-v4.1-flash"))
     sonnet, sol, luna = "claude-agent/sonnet", "openai/gpt-6.2-sol", "openai/gpt-6-luna"
     first = {
-        "controller": luna, "architect": sol, "planner": sol, "plan-reviewer": sonnet,
+        "controller": sonnet, "architect": sol, "planner": sol, "plan-reviewer": sonnet,
         "implementer": sonnet, "complex-implementer": sonnet, "debugger": luna,
         "reviewer": sol, "spec-reviewer": sonnet, "explorer": glm, "librarian": deepseek,
-        "mechanical": glm, "writer": luna, "requirements": luna,
+        "mechanical": glm, "writer": kimi, "requirements": sonnet,
         "final-reviewer": sol, "evidence-research": deepseek,
     }
     expected_chains = {
-        "controller": [luna],
+        "controller": [sonnet],
         "architect": [sol, luna],
         "planner": [sol, luna],
         "plan-reviewer": [sonnet, deepseek],
         "implementer": [sonnet, kimi],
         "complex-implementer": [sonnet, kimi],
-        "debugger": [luna, sol, deepseek],
+        "debugger": [luna, deepseek],
         "reviewer": [sol, luna],
         "spec-reviewer": [sonnet, deepseek],
         "explorer": [glm, deepseek],
         "librarian": [deepseek, glm],
-        "mechanical": [glm, kimi],
-        "writer": [luna, sonnet, kimi],
-        "requirements": [luna, sonnet],
+        "mechanical": [glm, deepseek],
+        "writer": [kimi, sonnet],
+        "requirements": [sonnet, deepseek],
         "final-reviewer": [sol, luna],
         "evidence-research": [deepseek, glm],
+    }
+    expected_work_chains = {
+        "controller": ["amazon-bedrock/global.anthropic.claude-sonnet-5-5"],
+        "architect": [
+            "amazon-bedrock/global.anthropic.claude-opus-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "planner": [
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+            "amazon-bedrock/global.openai.gpt-6-luna",
+        ],
+        "plan-reviewer": [
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "implementer": [
+            "amazon-bedrock/global.openai.gpt-6.1-terra",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "complex-implementer": [
+            "amazon-bedrock/global.anthropic.claude-opus-5-5",
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+        ],
+        "debugger": [
+            "amazon-bedrock/global.openai.gpt-6.1-terra",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "reviewer": [
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "spec-reviewer": [
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+        ],
+        "explorer": [
+            "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "librarian": [
+            "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "mechanical": [
+            "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+            "amazon-bedrock/global.openai.gpt-6-luna",
+        ],
+        "writer": [
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+            "amazon-bedrock/global.openai.gpt-6-luna",
+        ],
+        "requirements": [
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+        ],
+        "final-reviewer": [
+            "amazon-bedrock/global.anthropic.claude-opus-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "evidence-research": [
+            "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
     }
     for name in ("personal", "work"):
         host = contract["render_profile_host_config"](manifest, name)
@@ -233,7 +296,7 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
                 return "gpt"
             return model.split("/", 1)[0]
 
-        assert chain("requirements") != chain("spec-reviewer")
+        assert chain("requirements") == chain("spec-reviewer")
         assert chain("evidence-research") == chain("librarian")
         assert all(requests[request_id]["allowFallback"] is True
                    for request_id in ("requirements", "final-reviewer", "evidence-research"))
@@ -252,8 +315,9 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
                     {family(model) for model in chain(reviewer)}
                 )
         else:
-            assert all(model.startswith("amazon-bedrock/")
-                       for request_id in requests for model in chain(request_id))
+            assert {request_id: chain(request_id) for request_id in requests} == (
+                expected_work_chains
+            )
 
 
 def test_murrue_native_denies_shell_edit_execute_without_other_agent_override():

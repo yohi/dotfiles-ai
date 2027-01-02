@@ -452,8 +452,8 @@ and final-review prefer Sol → Luna. Requirements, mechanical, controller,
 exploration, and library-research remain unchanged. Candidate ordering is not
 proof of the model actually executed. Do not switch by date.
 
-After the Owner confirms the boost has ended, use the documented post-boost
-chains in that same source: architecture and planning Sol → Luna;
+After the Owner confirms the boost has ended, update the candidates in that
+same source to the post-boost chains: architecture and planning Sol → Luna;
 spec-review and plan-review Sonnet → DeepSeek Flash; coding and complex-coding
 Luna → Kimi Code; review and final-review Sonnet → DeepSeek Flash. Keep
 requirements and mechanical unchanged. These chains keep creation and review
