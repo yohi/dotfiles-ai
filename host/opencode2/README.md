@@ -434,7 +434,7 @@ documented `recovered` ID path. An unconfirmed move blocks further delegation
 until the session and its children are confirmed at the target.
 
 OpenCode 2.5.1 keeps the session model separate from the selected primary
-agent. Freedom 0.9.0's Murrue definition integrity check permits only the
+agent. Freedom 0.10.0's Murrue definition integrity check permits only the
 Native `permissions` override; adding a `model` or `variant` override changes
 the definition and causes the worktree guard to fail closed. Therefore this
 repository does not claim to pin Murrue to Sol High. The GPT-6.2 Sol ID exists
@@ -445,30 +445,48 @@ provider billing route. Do not treat a Justice recommendation as the model
 actually executed.
 
 Personal Justice standard candidates live in `opencode/justice.source.jsonc`.
-The Owner-reported Claude usage boost through 2027-01-03 is reflected in the
-current Personal candidates: Sonnet leads Kira implementation, Sol leads
-Andrew review, and GLM Flash leads Kira mechanical work. Candidate ordering is
-not proof of the model actually executed. Do not switch by date; after the
-Owner confirms the boost has ended, restore these post-boost orders in that
-source: coding `@luna` → `@kimi-code` → `@sonnet`; review, plan-review,
-spec-review, and final-review `@sonnet` → `@deepseek-flash` → `@sol`;
-planning `@luna` → `@sol` → `@sonnet`; requirements `@sonnet` → `@luna`;
-mechanical `@glm-flash` → `@kimi-code`. Justice's model/fallback chain is
-advisory: when review is required, Murrue must use the actual implementation
-model (including fallback) to select a review candidate from a different
-model family. If implementation provenance is unknown or no approved
-different-family candidate is available, report `UNKNOWN` or stop for Owner
-choice rather than silently using the same family. No repository router
-enforces this rule.
+While the Owner-reported Claude usage boost remains active, architecture and
+planning prefer Sol → Luna; spec-review and plan-review prefer Sonnet →
+DeepSeek Flash; coding and complex-coding prefer Sonnet → Kimi Code; review
+and final-review prefer Sol → Luna. Requirements, mechanical, controller,
+exploration, and library-research remain unchanged. Candidate ordering is not
+proof of the model actually executed. Do not switch by date.
+
+After the Owner confirms the boost has ended, use the documented post-boost
+chains in that same source: architecture and planning Sol → Luna;
+spec-review and plan-review Sonnet → DeepSeek Flash; coding and complex-coding
+Luna → Kimi Code; review and final-review Sonnet → DeepSeek Flash. Keep
+requirements and mechanical unchanged. These chains keep creation and review
+fallback families separate, but do not guarantee the family actually executed.
+When review is required, Murrue must use the actual implementation model
+(including fallback) to select a review candidate from a different model
+family. If implementation provenance is unknown or no approved different-family
+candidate is available, report `UNKNOWN` or stop for Owner choice rather than
+silently using the same family. No repository router enforces this rule.
+
+Freedom 0.10.0 adds the opt-in `documents` permission for Athrun design
+documents and Lacus plans. Each specialist's explicit Project list is
+independent of Murrue's Native Worktree opt-in. The repository config keeps
+documents disabled until an Owner approves a permanent Project and the complete
+non-built-in Plugin identity list is verified from the running Host; temporary
+integration-test Projects are not allowlisted. Existing-document changes still
+require native approval on every call. This does not make the final write
+atomic: later plugins, Host API callers, and time-of-check/time-of-use races
+remain trust boundaries. Formatter settings must remain effectively disabled;
+if they cannot be confirmed as disabled, Freedom refuses the document
+operation. The actual Host Plugin inventory must be rechecked after any
+Owner-approved sync and restart.
 
 Keep the established role boundary: Murrue coordinates and delegates; Athrun
-authors architecture; Lacus authors plans; Cagalli analyses requirements; Kira
-saves documents and implements/tests; Andrew reviews independently; Mu
-diagnoses; Meyrin explores; Erica evaluates evidence. Drafting a design or
-plan is distinct from saving it. Follow any mandatory Superpowers approval or
-review step; do not add extra review rounds or bypass required ones.
+authors architecture and, when explicitly opted in, saves its design documents;
+Lacus authors plans and, when explicitly opted in, saves them; Cagalli analyses
+requirements; Kira implements/tests and remains available to save documents
+when the specialist opt-in is absent; Andrew reviews independently; Mu
+diagnoses; Meyrin explores; Erica evaluates evidence. Drafting a design or plan
+is distinct from saving it. Follow any mandatory Superpowers approval or review
+step; do not add extra review rounds or bypass required ones.
 
-Upstream: https://github.com/yohi/freedom/releases/tag/v0.9.0
+Upstream: https://github.com/yohi/freedom/releases/tag/v0.10.0
 
 ## Host V2 Akane and Sibyl
 

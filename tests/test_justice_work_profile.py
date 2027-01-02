@@ -121,7 +121,9 @@ def test_projected_justice_profiles_and_freedom_bindings():
         )
         if name == "personal":
             assert isinstance(freedom, dict)
-            assert freedom["options"]["policy"]["agents"]["freedom/murrue"] == {}
+            assert freedom["options"]["policy"] == manifest[
+                "x-freedom-permission-v3"
+            ]["policy"]
         else:
             assert freedom == freedom_pin
         justice = next(item for item in host["plugins"] if isinstance(item, dict)
@@ -183,28 +185,28 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
         for name in ("kimi-k2.7-code", "glm-5.3-flash", "deepseek-v4.1-flash"))
     sonnet, sol, luna = "claude-agent/sonnet", "openai/gpt-6.2-sol", "openai/gpt-6-luna"
     first = {
-        "controller": luna, "architect": sol, "planner": sol, "plan-reviewer": sol,
+        "controller": luna, "architect": sol, "planner": sol, "plan-reviewer": sonnet,
         "implementer": sonnet, "complex-implementer": sonnet, "debugger": luna,
-        "reviewer": sol, "spec-reviewer": sol, "explorer": glm, "librarian": deepseek,
+        "reviewer": sol, "spec-reviewer": sonnet, "explorer": glm, "librarian": deepseek,
         "mechanical": glm, "writer": luna, "requirements": luna,
         "final-reviewer": sol, "evidence-research": deepseek,
     }
     expected_chains = {
         "controller": [luna],
-        "architect": [sol, sonnet],
-        "planner": [sol, luna, sonnet],
-        "plan-reviewer": [sol, deepseek, sonnet],
-        "implementer": [sonnet, luna, kimi],
-        "complex-implementer": [sonnet, luna, sol, kimi],
+        "architect": [sol, luna],
+        "planner": [sol, luna],
+        "plan-reviewer": [sonnet, deepseek],
+        "implementer": [sonnet, kimi],
+        "complex-implementer": [sonnet, kimi],
         "debugger": [luna, sol, deepseek],
-        "reviewer": [sol, deepseek, sonnet],
-        "spec-reviewer": [sol, deepseek, sonnet],
+        "reviewer": [sol, luna],
+        "spec-reviewer": [sonnet, deepseek],
         "explorer": [glm, deepseek],
         "librarian": [deepseek, glm],
         "mechanical": [glm, kimi],
         "writer": [luna, sonnet, kimi],
         "requirements": [luna, sonnet],
-        "final-reviewer": [sol, deepseek, sonnet],
+        "final-reviewer": [sol, luna],
         "evidence-research": [deepseek, glm],
     }
     for name in ("personal", "work"):
@@ -220,16 +222,35 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
             spec = result["categories"][requests[request_id]["category"]]
             return spec["models"] if "models" in spec else [spec["model"]]
 
-        for request_id in ("requirements", "final-reviewer"):
-            assert chain(request_id) != chain(
-                "spec-reviewer" if request_id == "requirements" else "architect"
-            )
+        def family(model):
+            if model.startswith("claude-agent/"):
+                return "claude"
+            if "kimi-" in model:
+                return "kimi"
+            if "deepseek-" in model:
+                return "deepseek"
+            if model.startswith("openai/"):
+                return "gpt"
+            return model.split("/", 1)[0]
+
+        assert chain("requirements") != chain("spec-reviewer")
         assert chain("evidence-research") == chain("librarian")
         assert all(requests[request_id]["allowFallback"] is True
                    for request_id in ("requirements", "final-reviewer", "evidence-research"))
         if name == "personal":
             assert {request_id: chain(request_id)[0] for request_id in requests} == first
             assert {request_id: chain(request_id) for request_id in requests} == expected_chains
+            for creator, reviewer in (
+                ("architect", "spec-reviewer"),
+                ("planner", "plan-reviewer"),
+                ("implementer", "reviewer"),
+                ("complex-implementer", "reviewer"),
+                ("implementer", "final-reviewer"),
+                ("complex-implementer", "final-reviewer"),
+            ):
+                assert {family(model) for model in chain(creator)}.isdisjoint(
+                    {family(model) for model in chain(reviewer)}
+                )
         else:
             assert all(model.startswith("amazon-bedrock/")
                        for request_id in requests for model in chain(request_id))

@@ -36,29 +36,26 @@
     "architecture": {
       "models": [
         "@sol",
-        "@sonnet"
+        "@luna"
       ]
     },
     "planning": {
       "models": [
         "@sol",
-        "@luna",
-        "@sonnet"
+        "@luna"
         // "@goto-kimi",
         // "@command-kimi"
       ]
     },
     "plan-review": {
       "models": [
-        "@sol",
-        "@deepseek-flash",
-        "@sonnet"
+        "@sonnet",
+        "@deepseek-flash"
       ]
     },
     "coding": {
       "models": [
         "@sonnet",
-        "@luna",
         "@kimi-code"
         // "@goto-kimi",
         // "@command-kimi"
@@ -67,8 +64,6 @@
     "complex-coding": {
       "models": [
         "@sonnet",
-        "@luna",
-        "@sol",
         "@kimi-code"
         // "@goto-kimi"
       ]
@@ -84,16 +79,14 @@
     "review": {
       "models": [
         "@sol",
-        "@deepseek-flash",
-        "@sonnet"
+        "@luna"
         // "@command-deepseek"
       ]
     },
     "spec-review": {
       "models": [
-        "@sol",
-        "@deepseek-flash",
-        "@sonnet"
+        "@sonnet",
+        "@deepseek-flash"
       ]
     },
     "requirements": {
@@ -105,8 +98,7 @@
     "final-review": {
       "models": [
         "@sol",
-        "@deepseek-flash",
-        "@sonnet"
+        "@luna"
       ]
     },
     "exploration": {

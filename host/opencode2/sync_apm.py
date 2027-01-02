@@ -22,6 +22,7 @@ import sys
 import tempfile
 import time
 from typing import Any, Callable, NoReturn, cast
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_scripts"))
 from apm_runtime import isolated_apm_env  # noqa: E402
@@ -52,10 +53,11 @@ HOST_V2_PLUGIN_PACKAGE_NAMES = {
 }
 HOST_V2_PLUGIN_IDS = frozenset(HOST_V2_PLUGIN_PACKAGE_NAMES)
 FREEDOM_PERMISSION_V3_KEY = "x-freedom-permission-v3"
-FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.9.0"
+FREEDOM_PERMISSION_V3_PACKAGE = "@yohi/freedom@0.10.0"
 FREEDOM_NEXUS_APM_PACKAGE = "@yohi/nexus@3.0.1"
 FREEDOM_DEPLOYED_PIN = re.compile(r"@yohi/freedom@\d+\.\d+\.\d+")
 FREEDOM_PRIMARY_AGENT_ID = "freedom/murrue"
+FREEDOM_DOCUMENT_AGENT_IDS = frozenset({"freedom/athrun", "freedom/lacus"})
 FREEDOM_NEXUS_AGENT_IDS = frozenset({
     "freedom/kira",
     "freedom/andrew",
@@ -187,8 +189,102 @@ def _valid_justice_options(value: object) -> bool:
                  or _valid_justice_diagnostics(value["diagnostics"])))
 
 
-def _valid_freedom_policy(value: object) -> bool:
-    """Accept the fixed v3 Nexus policy and Murrue's upstream worktree opt-in."""
+def _declared_git_plugin_identities(source: dict) -> frozenset[tuple[str, str]]:
+    """Bind Git Plugin identities to exact declarations and resolved lock commits."""
+    try:
+        definitions = plugin_definitions(source)
+        lock_path = REPO / APM_LOCK_FILE
+        if lock_path.is_symlink() or not lock_path.is_file():
+            return frozenset()
+        lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, RuntimeError, yaml.YAMLError):
+        return frozenset()
+    if not isinstance(lock, dict) or not isinstance(lock.get("dependencies"), list):
+        return frozenset()
+
+    identities: set[tuple[str, str]] = set()
+    for package_name, definition in definitions.items():
+        target = definition.get("package")
+        prefix = f"{package_name}@"
+        if not isinstance(target, str) or not target.startswith(prefix):
+            continue
+        declared_source = target[len(prefix):]
+        if not declared_source.startswith("git+https://"):
+            continue
+        if any(ord(char) < 32 or ord(char) == 127 for char in declared_source):
+            continue
+        try:
+            parsed = urlsplit(declared_source[4:])
+            host = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            continue
+        path_parts = parsed.path.strip("/").split("/")
+        if (parsed.scheme != "https" or not host or parsed.username is not None
+                or parsed.password is not None or port is not None or parsed.query
+                or not parsed.fragment or len(path_parts) != 2
+                or not path_parts[1].endswith(".git")):
+            continue
+        repo_url = f"{path_parts[0]}/{path_parts[1][:-4]}"
+        matches = [
+            item for item in lock["dependencies"]
+            if isinstance(item, dict)
+            and item.get("name") == package_name
+            and isinstance(item.get("host"), str)
+            and item["host"].lower() == host.lower()
+            and item.get("repo_url") == repo_url
+            and item.get("resolved_ref") == parsed.fragment
+            and isinstance(item.get("resolved_commit"), str)
+            and re.fullmatch(r"[0-9a-f]{40}", item["resolved_commit"]) is not None
+        ]
+        if len(matches) == 1:
+            identities.add((target, matches[0]["resolved_commit"]))
+    return frozenset(identities)
+
+
+def _declared_host_plugin_identities(
+    source: dict,
+    *,
+    git_plugin_identities: frozenset[tuple[str, str]],
+) -> frozenset[tuple[str, str]] | None:
+    """Resolve selected Host Plugin identities from APM declarations and lock."""
+    selection = source.get("x-host-v2-plugins")
+    allowlist = selection.get("allowlist") if isinstance(selection, dict) else None
+    if (not isinstance(allowlist, list)
+            or any(not isinstance(item, str) for item in allowlist)
+            or len(allowlist) != len(set(allowlist))):
+        return None
+    try:
+        definitions = plugin_definitions(source)
+    except RuntimeError:
+        return None
+    identities: set[tuple[str, str]] = set()
+    for plugin_id in allowlist:
+        if plugin_id not in HOST_V2_PLUGIN_PACKAGE_NAMES:
+            return None
+        package_name = HOST_V2_PLUGIN_PACKAGE_NAMES[plugin_id]
+        definition = definitions.get(package_name)
+        target = definition.get("package") if isinstance(definition, dict) else None
+        if not isinstance(target, str) or not target.startswith(f"{package_name}@"):
+            return None
+        if target.startswith(f"{package_name}@git+"):
+            if not any(identity[0] == target for identity in git_plugin_identities):
+                return None
+        else:
+            version = target.rsplit("@", maxsplit=1)[-1]
+            if re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version) is None:
+                return None
+        identities.add(("package", target))
+    return frozenset(identities)
+
+
+def _valid_freedom_policy(
+    value: object,
+    *,
+    git_plugin_identities: frozenset[tuple[str, str]] = frozenset(),
+    expected_plugin_identities: frozenset[tuple[str, str]] | None = None,
+) -> bool:
+    """Accept the fixed v3 Nexus policy and the scoped upstream opt-ins."""
     if (not isinstance(value, dict)
             or set(value) != {"version", "profiles", "agents", "observe"}
             or type(value["version"]) is not int
@@ -199,20 +295,49 @@ def _valid_freedom_policy(value: object) -> bool:
             or value["observe"]):
         return False
     agents = value["agents"]
-    if (not isinstance(agents, dict)
-            or set(agents) not in (
-                FREEDOM_NEXUS_AGENT_IDS,
-                FREEDOM_NEXUS_AGENT_IDS | {FREEDOM_PRIMARY_AGENT_ID},
-            )):
+    allowed_agent_sets = {
+        FREEDOM_NEXUS_AGENT_IDS | extra
+        for extra in (
+            frozenset(),
+            frozenset({FREEDOM_PRIMARY_AGENT_ID}),
+            frozenset({"freedom/lacus"}),
+            frozenset({FREEDOM_PRIMARY_AGENT_ID, "freedom/lacus"}),
+        )
+    }
+    if not isinstance(agents, dict) or set(agents) not in allowed_agent_sets:
         return False
     for agent, override in agents.items():
         if agent == FREEDOM_PRIMARY_AGENT_ID:
             if not isinstance(override, dict) or set(override) - {"worktree"}:
                 return False
-            if "worktree" in override and not _valid_murrue_worktree(override["worktree"]):
+            if ("worktree" in override
+                    and not _valid_murrue_worktree(
+                        override["worktree"], git_plugin_identities=git_plugin_identities,
+                        expected_plugin_identities=expected_plugin_identities,
+                    )):
                 return False
             continue
-        if not isinstance(override, dict) or set(override) != {"mcp"}:
+        if agent == "freedom/lacus":
+            if (not isinstance(override, dict) or set(override) != {"documents"}
+                    or not _valid_freedom_documents(
+                        override["documents"],
+                        git_plugin_identities=git_plugin_identities,
+                        expected_plugin_identities=expected_plugin_identities,
+                    )):
+                return False
+            continue
+        allowed_keys = (
+            {"mcp", "documents"} if agent in FREEDOM_DOCUMENT_AGENT_IDS else {"mcp"}
+        )
+        if (not isinstance(override, dict) or "mcp" not in override
+                or set(override) - allowed_keys):
+            return False
+        if ("documents" in override
+                and not _valid_freedom_documents(
+                    override["documents"],
+                    git_plugin_identities=git_plugin_identities,
+                    expected_plugin_identities=expected_plugin_identities,
+                )):
             return False
         rules = override["mcp"]
         if not isinstance(rules, list) or len(rules) != len(FREEDOM_NEXUS_TOOL_IDS):
@@ -232,8 +357,13 @@ def _valid_freedom_policy(value: object) -> bool:
     return True
 
 
-def _valid_murrue_worktree(value: object) -> bool:
-    """Validate Freedom 0.9.0's fail-closed native worktree configuration."""
+def _valid_murrue_worktree(
+    value: object,
+    *,
+    git_plugin_identities: frozenset[tuple[str, str]] = frozenset(),
+    expected_plugin_identities: frozenset[tuple[str, str]] | None = None,
+) -> bool:
+    """Validate Freedom 0.10.0's fail-closed native worktree configuration."""
     if (not isinstance(value, dict)
             or not {"projects", "plugins"} <= set(value) <= {"projects", "plugins", "recovered"}):
         return False
@@ -254,22 +384,81 @@ def _valid_murrue_worktree(value: object) -> bool:
         roots.append(project["root"])
     if len(roots) != len(set(roots)):
         return False
-    plugins = value["plugins"]
-    if not isinstance(plugins, list) or not plugins:
+    plugin_ids = _plugin_identities(
+        value["plugins"], git_plugin_identities=git_plugin_identities,
+    )
+    if (plugin_ids is None
+            or (expected_plugin_identities is not None
+                and plugin_ids != expected_plugin_identities)):
         return False
+    recovered = value.get("recovered", [])
+    return (isinstance(recovered, list)
+            and all(isinstance(item, str)
+                    and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", item) is not None
+                    for item in recovered)
+            and len(recovered) == len(set(recovered)))
+
+
+def _valid_freedom_documents(
+    value: object,
+    *,
+    git_plugin_identities: frozenset[tuple[str, str]] = frozenset(),
+    expected_plugin_identities: frozenset[tuple[str, str]] | None = None,
+) -> bool:
+    """Bind specialist document writes to explicit project and plugin identities."""
+    if not isinstance(value, dict) or set(value) != {"projects", "plugins"}:
+        return False
+    projects = value["projects"]
+    if not isinstance(projects, list) or not projects:
+        return False
+    roots: list[str] = []
+    for root in projects:
+        if (not isinstance(root, str) or not os.path.isabs(root)
+                or ".." in Path(root).parts or "\x00" in root):
+            return False
+        roots.append(root)
+    if len(roots) != len(set(roots)):
+        return False
+    plugins = _plugin_identities(
+        value["plugins"], git_plugin_identities=git_plugin_identities,
+    )
+    return (plugins is not None
+            and (expected_plugin_identities is None
+                 or plugins == expected_plugin_identities))
+
+
+def _plugin_identities(
+    plugins: object,
+    *,
+    git_plugin_identities: frozenset[tuple[str, str]] = frozenset(),
+) -> frozenset[tuple[str, str]] | None:
+    """Validate exact plugin identity shapes and reject duplicate identities."""
+    if not isinstance(plugins, list) or not plugins:
+        return None
     identities: set[tuple[str, str]] = set()
     for plugin in plugins:
         if not isinstance(plugin, dict):
-            return False
-        if (set(plugin) == {"type", "target", "version"}
-                and plugin["type"] == "package"
-                and isinstance(plugin["target"], str)
-                and isinstance(plugin["version"], str)
-                and re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", plugin["version"])
-                and plugin["target"].endswith(f"@{plugin['version']}")
-                and (not plugin["target"].startswith("@yohi/freedom@")
-                     or (plugin["target"] == FREEDOM_PERMISSION_V3_PACKAGE
-                         and plugin["version"] == "0.9.0"))):
+            return None
+        npm_package = (
+            set(plugin) == {"type", "target", "version"}
+            and plugin["type"] == "package"
+            and isinstance(plugin["target"], str)
+            and isinstance(plugin["version"], str)
+            and re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", plugin["version"])
+            and plugin["target"].endswith(f"@{plugin['version']}")
+            and (not plugin["target"].startswith("@yohi/freedom@")
+                 or (plugin["target"] == FREEDOM_PERMISSION_V3_PACKAGE
+                     and plugin["version"] == "0.10.0"))
+        )
+        git_package = (
+            set(plugin) == {"type", "target", "version"}
+            and plugin["type"] == "package"
+            and isinstance(plugin["target"], str)
+            and isinstance(plugin["version"], str)
+            and re.fullmatch(r"[0-9a-f]{40}", plugin["version"]) is not None
+            and (plugin["target"], plugin["version"]) in git_plugin_identities
+        )
+        if npm_package or git_package:
             identity = ("package", plugin["target"])
         elif (set(plugin) == {"type", "path"}
                 and plugin["type"] == "local"
@@ -278,16 +467,11 @@ def _valid_murrue_worktree(value: object) -> bool:
                 and ".." not in Path(plugin["path"]).parts):
             identity = ("local", plugin["path"])
         else:
-            return False
+            return None
         if identity in identities:
-            return False
+            return None
         identities.add(identity)
-    recovered = value.get("recovered", [])
-    return (isinstance(recovered, list)
-            and all(isinstance(item, str)
-                    and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", item) is not None
-                    for item in recovered)
-            and len(recovered) == len(set(recovered)))
+    return frozenset(identities)
 
 
 def _validate_freedom_nexus_binding(source: dict) -> None:
@@ -334,7 +518,14 @@ def _freedom_permission_v3(source: dict) -> tuple[bool, dict[str, object] | None
     policy = None
     if "policy" in selection:
         candidate = selection["policy"]
-        if not _valid_freedom_policy(candidate):
+        git_plugin_identities = _declared_git_plugin_identities(source)
+        if not _valid_freedom_policy(
+            candidate,
+            git_plugin_identities=git_plugin_identities,
+            expected_plugin_identities=_declared_host_plugin_identities(
+                source, git_plugin_identities=git_plugin_identities,
+            ),
+        ):
             stop(f"{FREEDOM_PERMISSION_V3_KEY}.policy is invalid")
         policy = cast(dict[str, object], candidate)
     if enabled:
@@ -518,7 +709,10 @@ def _project_plugin_declarations(
             options["config"] = {"audit": deepcopy(audit)}
         elif plugin_id == "freedom" and freedom_policy is not None:
             if package_pin != FREEDOM_PERMISSION_V3_PACKAGE:
-                stop("Freedom Permission v3 requires the pinned @yohi/freedom@0.9.0 package")
+                stop(
+                    "Freedom Permission v3 requires the pinned "
+                    f"{FREEDOM_PERMISSION_V3_PACKAGE} package"
+                )
             options["policy"] = deepcopy(freedom_policy)
         if options:
             projected.append({"package": package_pin, "options": options})
