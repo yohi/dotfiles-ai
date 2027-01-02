@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from copy import deepcopy
 from pathlib import Path
 import runpy
 import subprocess
@@ -92,6 +93,47 @@ def _freedom_v3_dependencies(*, nexus_pin: str | None = None) -> dict:
             'codemode': False,
         }],
     }
+
+
+def _host_git_worktree_manifest() -> tuple[dict, dict]:
+    """Build the current SSOT projection with the observed Git Plugin fixture."""
+    manifest = yaml.safe_load(
+        SCRIPT.parents[2].joinpath('apm.yml').read_text(encoding='utf-8')
+    )
+    policy = _freedom_v3_policy()
+    plugin_versions = manifest['x-opencode']['plugins']
+    worktree = {
+        'projects': [{
+            'root': '/srv/approved-project',
+            'directory': '.native-worktrees',
+        }],
+        'plugins': [
+            {
+                'type': 'package',
+                'target': (
+                    'superpowers@'
+                    + plugin_versions['superpowers']['version']
+                ),
+                'version': '22f0b463e7a5e579904dd6211a520321035526f7',
+            },
+            *[
+                {
+                    'type': 'package',
+                    'target': f'{package}@{plugin_versions[package]["version"]}',
+                    'version': plugin_versions[package]['version'],
+                }
+                for package in (
+                    '@yohi/justice',
+                    '@slkiser/opencode-quota',
+                    '@yohi/freedom',
+                    '@yohi/akane',
+                )
+            ],
+        ],
+    }
+    policy['agents']['freedom/murrue'] = {'worktree': worktree}
+    manifest['x-freedom-permission-v3']['policy'] = policy
+    return manifest, worktree
 
 
 def _expected_projected_plugins() -> list[object]:
@@ -447,6 +489,265 @@ class APMHostV2Tests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, 'x-freedom-permission-v3.policy'):
             project_plugins(manifest, runtime_profile='personal')
+
+    def test_freedom_v3_accepts_only_the_native_murrue_worktree_contract(self) -> None:
+        """Validate Murrue's upstream v0.9 worktree opt-in without widening tools."""
+        namespace = runpy.run_path(str(SCRIPT))
+        self.assertEqual(
+            namespace['FREEDOM_WORKTREE_TOOLS'],
+            {'opencode_worktree_list', 'opencode_worktree_create', 'opencode_session_move'},
+        )
+        self.assertEqual(namespace['FREEDOM_PERMISSION_V3_PACKAGE'], _package_pin('@yohi/freedom'))
+        policy = _freedom_v3_policy()
+        policy['agents']['freedom/murrue'] = {
+            'worktree': {
+                'projects': [{
+                    'root': '/srv/approved-project',
+                    'directory': '.native-worktrees',
+                }],
+                'plugins': [{
+                    'type': 'package',
+                    'target': _package_pin('@yohi/freedom'),
+                    'version': yaml.safe_load(
+                        SCRIPT.parents[2].joinpath('apm.yml').read_text(encoding='utf-8')
+                    )['x-opencode']['plugins']['@yohi/freedom']['version'],
+                }],
+            },
+        }
+
+        self.assertTrue(namespace['_valid_freedom_policy'](policy))
+        local_worktree = deepcopy(
+            policy['agents']['freedom/murrue']['worktree']
+        )
+        local_worktree['plugins'].append({
+            'type': 'local',
+            'path': '/srv/approved/plugin.js',
+        })
+        self.assertTrue(namespace['_valid_murrue_worktree'](local_worktree))
+
+        for invalid in (
+            {'projects': [], 'plugins': policy['agents']['freedom/murrue']['worktree']['plugins']},
+            {'projects': policy['agents']['freedom/murrue']['worktree']['projects'], 'plugins': []},
+            {
+                **policy['agents']['freedom/murrue']['worktree'],
+                'projects': [{'root': '/srv/approved-project', 'directory': '.native-worktrees',
+                              'extra': True}],
+            },
+            {
+                **policy['agents']['freedom/murrue']['worktree'],
+                'projects': [{'root': [], 'directory': '.native-worktrees'}],
+            },
+            {
+                **policy['agents']['freedom/murrue']['worktree'],
+                'plugins': [{'type': 'package', 'target': '@yohi/freedom@0.8.0',
+                             'version': '0.8.0'}],
+            },
+        ):
+            candidate = dict(policy)
+            candidate['agents'] = dict(policy['agents'])
+            candidate['agents']['freedom/murrue'] = {'worktree': invalid}
+            self.assertFalse(namespace['_valid_freedom_policy'](candidate))
+
+    def test_freedom_v3_projects_host_git_plugin_identity_from_ssot_lock(self) -> None:
+        """Keep a Git Plugin's exact Host target and locked commit in Personal."""
+        manifest, worktree = _host_git_worktree_manifest()
+        freedom_pin = _package_pin('@yohi/freedom')
+        superpowers = worktree['plugins'][0]
+
+        personal = _project_host_plugins(manifest, runtime_profile='personal')
+        work = _project_host_plugins(manifest, runtime_profile='work')
+        personal_freedom = next(
+            plugin for plugin in personal
+            if isinstance(plugin, dict) and plugin.get('package') == freedom_pin
+        )
+
+        self.assertEqual(
+            personal_freedom['options']['policy']['agents']['freedom/murrue']
+            ['worktree']['plugins'][0],
+            superpowers,
+        )
+        self.assertIn(freedom_pin, work)
+
+    def test_freedom_v3_rejects_unbound_git_plugin_identities(self) -> None:
+        """Reject Git targets, refs, SHAs, shapes, and duplicates outside SSOT."""
+        manifest, worktree = _host_git_worktree_manifest()
+        git_plugin = worktree['plugins'][0]
+        freedom_index = next(
+            index for index, plugin in enumerate(worktree['plugins'])
+            if plugin['target'] == _package_pin('@yohi/freedom')
+        )
+
+        mutations = (
+            ('unapproved target', lambda candidate, plugins: plugins[0].update(
+                target='superpowers@git+https://github.com/obra/superpowers.git#other'
+            )),
+            ('source ref drift', lambda candidate, plugins: candidate[
+                'x-opencode'
+            ]['plugins']['superpowers'].update(
+                version='git+https://github.com/obra/superpowers.git#v7.0.3'
+            )),
+            ('short sha', lambda candidate, plugins: plugins[0].update(
+                version=git_plugin['version'][:-1]
+            )),
+            ('empty sha', lambda candidate, plugins: plugins[0].update(version='')),
+            ('malformed sha', lambda candidate, plugins: plugins[0].update(
+                version='z' + git_plugin['version'][1:]
+            )),
+            ('non-string sha', lambda candidate, plugins: plugins[0].update(
+                version=None
+            )),
+            ('extra field', lambda candidate, plugins: plugins[0].update(
+                extra='not-approved'
+            )),
+            ('duplicate identity', lambda candidate, plugins: plugins.append(
+                deepcopy(git_plugin)
+            )),
+            ('Freedom pin drift', lambda candidate, plugins: plugins[freedom_index].update(
+                target='@yohi/freedom@0.8.0', version='0.8.0'
+            )),
+        )
+
+        for label, mutate in mutations:
+            with self.subTest(identity_case=label):
+                candidate = deepcopy(manifest)
+                plugins = (
+                    candidate['x-freedom-permission-v3']['policy']
+                    ['agents']['freedom/murrue']['worktree']['plugins']
+                )
+                mutate(candidate, plugins)
+                with self.assertRaisesRegex(
+                    RuntimeError, 'x-freedom-permission-v3.policy'
+                ):
+                    _project_host_plugins(candidate, runtime_profile='personal')
+
+    def test_freedom_v3_accepts_scoped_athrun_and_lacus_documents(self) -> None:
+        """Accept document writes only for both designated specialists and project."""
+        manifest, worktree = _host_git_worktree_manifest()
+        work_before_documents = _project_host_plugins(
+            deepcopy(manifest), runtime_profile='work'
+        )
+        policy = manifest['x-freedom-permission-v3']['policy']
+        documents = {
+            'projects': [worktree['projects'][0]['root']],
+            'plugins': deepcopy(worktree['plugins']),
+        }
+        policy['agents']['freedom/athrun']['documents'] = deepcopy(documents)
+        policy['agents']['freedom/lacus'] = {'documents': deepcopy(documents)}
+
+        personal = _project_host_plugins(manifest, runtime_profile='personal')
+        work = _project_host_plugins(manifest, runtime_profile='work')
+        freedom = next(
+            plugin for plugin in personal
+            if isinstance(plugin, dict)
+            and plugin.get('package') == _package_pin('@yohi/freedom')
+        )
+
+        self.assertEqual(
+            freedom['options']['policy']['agents']['freedom/athrun']['documents'],
+            documents,
+        )
+        self.assertEqual(
+            freedom['options']['policy']['agents']['freedom/lacus']['documents'],
+            documents,
+        )
+        self.assertEqual(work, work_before_documents)
+
+    def test_freedom_v3_rejects_opt_ins_when_host_plugin_identities_are_unresolved(self) -> None:
+        """Do not skip the Host identity binding when its expected set is unknown."""
+        manifest, _ = _host_git_worktree_manifest()
+        namespace = runpy.run_path(str(SCRIPT))
+        validation_globals = namespace['_freedom_permission_v3'].__globals__
+
+        with mock.patch.dict(
+            validation_globals,
+            {'plugin_definitions': mock.Mock(side_effect=RuntimeError('unresolved'))},
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError, 'x-freedom-permission-v3.policy'
+            ):
+                namespace['_freedom_permission_v3'](manifest)
+
+    def test_freedom_v3_documents_opt_in_does_not_require_worktree_opt_in(self) -> None:
+        """Keep specialist document projects independent from Murrue worktrees."""
+        manifest, worktree = _host_git_worktree_manifest()
+        policy = manifest['x-freedom-permission-v3']['policy']
+        project = '/srv/approved-documents-project'
+        documents = {
+            'projects': [project],
+            'plugins': deepcopy(worktree['plugins']),
+        }
+        policy['agents']['freedom/murrue'] = {}
+        policy['agents']['freedom/athrun']['documents'] = deepcopy(documents)
+        policy['agents']['freedom/lacus'] = {'documents': deepcopy(documents)}
+
+        personal = _project_host_plugins(manifest, runtime_profile='personal')
+        freedom = next(
+            plugin for plugin in personal
+            if isinstance(plugin, dict)
+            and plugin.get('package') == _package_pin('@yohi/freedom')
+        )
+
+        self.assertEqual(
+            freedom['options']['policy']['agents']['freedom/athrun']['documents'],
+            documents,
+        )
+        self.assertEqual(
+            freedom['options']['policy']['agents']['freedom/lacus']['documents'],
+            documents,
+        )
+
+    def test_freedom_v3_rejects_unscoped_or_malformed_documents(self) -> None:
+        """Fail closed on other agents, malformed paths, plugin drift, and unknown keys."""
+        manifest, worktree = _host_git_worktree_manifest()
+        valid_documents = {
+            'projects': [worktree['projects'][0]['root']],
+            'plugins': deepcopy(worktree['plugins']),
+        }
+        invalid_cases = (
+            ('other agent', 'freedom/kira', valid_documents),
+            ('relative project', 'freedom/athrun', {
+                **valid_documents, 'projects': ['relative/project'],
+            }),
+            ('parent traversal', 'freedom/athrun', {
+                **valid_documents, 'projects': ['/srv/project/../other-project'],
+            }),
+            ('unknown key', 'freedom/athrun', {
+                **valid_documents, 'unexpected': True,
+            }),
+            ('missing plugins', 'freedom/athrun', {
+                'projects': valid_documents['projects'],
+            }),
+            ('empty plugins', 'freedom/athrun', {
+                **valid_documents, 'plugins': [],
+            }),
+            ('plugin drift', 'freedom/athrun', {
+                **valid_documents,
+                'plugins': [
+                    *valid_documents['plugins'][:-1],
+                    {
+                        **valid_documents['plugins'][-1],
+                        'version': '3.0.0',
+                    },
+                ],
+            }),
+            ('duplicate plugin identity', 'freedom/lacus', {
+                **valid_documents,
+                'plugins': [
+                    *valid_documents['plugins'],
+                    deepcopy(valid_documents['plugins'][0]),
+                ],
+            }),
+        )
+        for label, agent, documents in invalid_cases:
+            with self.subTest(case=label):
+                candidate = deepcopy(manifest)
+                candidate_policy = candidate['x-freedom-permission-v3']['policy']
+                candidate_policy['agents'].setdefault(agent, {})
+                candidate_policy['agents'][agent]['documents'] = deepcopy(documents)
+                with self.assertRaisesRegex(
+                    RuntimeError, 'x-freedom-permission-v3.policy'
+                ):
+                    _project_host_plugins(candidate, runtime_profile='personal')
 
     def test_freedom_v3_disabled_preserves_legacy_plugin_string(self) -> None:
         """Keep the legacy Freedom plugin string when v3 is disabled."""

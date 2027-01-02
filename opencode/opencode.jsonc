@@ -20,6 +20,27 @@
       "disable": true
     }
   },
+  "agents": {
+    "freedom/murrue": {
+      "permissions": [
+        {
+          "action": "execute",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    }
+  },
 
   // Server plugins are owned exclusively by the APM-generated opencode.json
   // (apm.yml: x-host-v2-plugins). Native TUI plugins belong in cli.json.

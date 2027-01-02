@@ -1,7 +1,11 @@
 // vim: ft=jsonc
+
 // Managed Justice source. Runtime profile sync renders opencode/justice.jsonc.
 // Edit this source only; availability is owner-declared and does not guarantee quota.
 // OpenCode Go / Command Code GOAT routes are disabled by owner request.
+// Personal standard candidates prioritize the Owner-reported Claude usage boost
+// through 2027-01-03. After the Owner confirms it ended, restore the documented
+// post-boost chains; no date-based profile switch is performed.
 // To restore, reconcile aliases, role chains and policy together, including JSON commas.
 // The generated Global configuration is profile-specific; do not edit it in Model Manager.
 {
@@ -32,36 +36,34 @@
     "architecture": {
       "models": [
         "@sol",
-        "@sonnet"
+        "@luna"
       ]
     },
     "planning": {
       "models": [
-        "@kimi-code",
-        "@sonnet"
+        "@sol",
+        "@luna"
         // "@goto-kimi",
         // "@command-kimi"
       ]
     },
     "plan-review": {
       "models": [
-        "@sol",
         "@sonnet",
         "@deepseek-flash"
       ]
     },
     "coding": {
       "models": [
-        "@kimi-code",
-        "@luna"
+        "@sonnet",
+        "@kimi-code"
         // "@goto-kimi",
         // "@command-kimi"
       ]
     },
     "complex-coding": {
       "models": [
-        "@luna",
-        "@sol",
+        "@sonnet",
         "@kimi-code"
         // "@goto-kimi"
       ]
@@ -76,17 +78,21 @@
     "review": {
       "models": [
         "@sol",
-        "@sonnet",
-        "@deepseek-flash"
+        "@luna"
         // "@command-deepseek"
       ]
     },
     "spec-review": {
       "models": [
         "@sonnet",
-        "@sol",
         "@deepseek-flash"
       ]
+    },
+    "requirements": {
+      "model": "@spec-review"
+    },
+    "final-review": {
+      "model": "@architecture"
     },
     "exploration": {
       "models": [
@@ -105,14 +111,12 @@
     "mechanical": {
       "models": [
         "@glm-flash",
-        // "@goto-glm",
         "@deepseek-flash"
       ]
     },
     "writing": {
       "models": [
         "@kimi-code",
-        // "@command-kimi",
         "@sonnet"
       ]
     }
@@ -211,11 +215,11 @@
       "agent": "general"
     },
     "requirements": {
-      "model": "@spec-review",
+      "model": "@requirements",
       "agent": "general"
     },
     "final-review": {
-      "model": "@architecture",
+      "model": "@final-review",
       "agent": "general"
     },
     "evidence-research": {
@@ -702,11 +706,11 @@
         "availability": "UNKNOWN"
       },
       "openai/gpt-6-luna": {
-        "billingRef": "chatgpt-plus",
+        "billingRef": "chatgpt-pro",
         "availability": "AVAILABLE"
       },
       "openai/gpt-6.2-sol": {
-        "billingRef": "chatgpt-plus",
+        "billingRef": "chatgpt-pro",
         "availability": "AVAILABLE"
       },
       "claude-agent/sonnet": {

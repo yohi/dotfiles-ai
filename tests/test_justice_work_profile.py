@@ -1,6 +1,7 @@
 """Work Justice role routing contract; no network or live model calls."""
 from pathlib import Path
 import json
+import re
 
 import pytest
 import yaml
@@ -120,7 +121,9 @@ def test_projected_justice_profiles_and_freedom_bindings():
         )
         if name == "personal":
             assert isinstance(freedom, dict)
-            assert freedom["options"]["policy"]["agents"]["freedom/murrue"] == {}
+            assert freedom["options"]["policy"] == manifest[
+                "x-freedom-permission-v3"
+            ]["policy"]
         else:
             assert freedom == freedom_pin
         justice = next(item for item in host["plugins"] if isinstance(item, dict)
@@ -182,11 +185,92 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
         for name in ("kimi-k2.7-code", "glm-5.3-flash", "deepseek-v4.1-flash"))
     sonnet, sol, luna = "claude-agent/sonnet", "openai/gpt-6.2-sol", "openai/gpt-6-luna"
     first = {
-        "controller": sonnet, "architect": sol, "planner": kimi, "plan-reviewer": sol,
-        "implementer": kimi, "complex-implementer": luna, "debugger": luna,
+        "controller": sonnet, "architect": sol, "planner": sol, "plan-reviewer": sonnet,
+        "implementer": sonnet, "complex-implementer": sonnet, "debugger": luna,
         "reviewer": sol, "spec-reviewer": sonnet, "explorer": glm, "librarian": deepseek,
         "mechanical": glm, "writer": kimi, "requirements": sonnet,
         "final-reviewer": sol, "evidence-research": deepseek,
+    }
+    expected_chains = {
+        "controller": [sonnet],
+        "architect": [sol, luna],
+        "planner": [sol, luna],
+        "plan-reviewer": [sonnet, deepseek],
+        "implementer": [sonnet, kimi],
+        "complex-implementer": [sonnet, kimi],
+        "debugger": [luna, deepseek],
+        "reviewer": [sol, luna],
+        "spec-reviewer": [sonnet, deepseek],
+        "explorer": [glm, deepseek],
+        "librarian": [deepseek, glm],
+        "mechanical": [glm, deepseek],
+        "writer": [kimi, sonnet],
+        "requirements": [sonnet, deepseek],
+        "final-reviewer": [sol, luna],
+        "evidence-research": [deepseek, glm],
+    }
+    expected_work_chains = {
+        "controller": ["amazon-bedrock/global.anthropic.claude-sonnet-5-5"],
+        "architect": [
+            "amazon-bedrock/global.anthropic.claude-opus-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "planner": [
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+            "amazon-bedrock/global.openai.gpt-6-luna",
+        ],
+        "plan-reviewer": [
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "implementer": [
+            "amazon-bedrock/global.openai.gpt-6.1-terra",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "complex-implementer": [
+            "amazon-bedrock/global.anthropic.claude-opus-5-5",
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+        ],
+        "debugger": [
+            "amazon-bedrock/global.openai.gpt-6.1-terra",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "reviewer": [
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "spec-reviewer": [
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+        ],
+        "explorer": [
+            "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "librarian": [
+            "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "mechanical": [
+            "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+            "amazon-bedrock/global.openai.gpt-6-luna",
+        ],
+        "writer": [
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+            "amazon-bedrock/global.openai.gpt-6-luna",
+        ],
+        "requirements": [
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+            "amazon-bedrock/global.openai.gpt-6.2-sol",
+        ],
+        "final-reviewer": [
+            "amazon-bedrock/global.anthropic.claude-opus-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
+        "evidence-research": [
+            "amazon-bedrock/global.anthropic.claude-haiku-5-5",
+            "amazon-bedrock/global.anthropic.claude-sonnet-5-5",
+        ],
     }
     for name in ("personal", "work"):
         host = contract["render_profile_host_config"](manifest, name)
@@ -201,15 +285,62 @@ def test_eight_freedom_agents_and_request_model_candidates(monkeypatch):
             spec = result["categories"][requests[request_id]["category"]]
             return spec["models"] if "models" in spec else [spec["model"]]
 
-        for new, reused in (("requirements", "spec-reviewer"), ("final-reviewer", "architect"),
-                            ("evidence-research", "librarian")):
-            assert chain(new) == chain(reused)
-            assert requests[new]["allowFallback"] is True
+        def family(model):
+            if model.startswith("claude-agent/"):
+                return "claude"
+            if "kimi-" in model:
+                return "kimi"
+            if "deepseek-" in model:
+                return "deepseek"
+            if model.startswith("openai/"):
+                return "gpt"
+            return model.split("/", 1)[0]
+
+        assert chain("requirements") == chain("spec-reviewer")
+        assert chain("evidence-research") == chain("librarian")
+        assert all(requests[request_id]["allowFallback"] is True
+                   for request_id in ("requirements", "final-reviewer", "evidence-research"))
         if name == "personal":
             assert {request_id: chain(request_id)[0] for request_id in requests} == first
+            assert {request_id: chain(request_id) for request_id in requests} == expected_chains
+            for creator, reviewer in (
+                ("architect", "spec-reviewer"),
+                ("planner", "plan-reviewer"),
+                ("implementer", "reviewer"),
+                ("complex-implementer", "reviewer"),
+                ("implementer", "final-reviewer"),
+                ("complex-implementer", "final-reviewer"),
+            ):
+                assert {family(model) for model in chain(creator)}.isdisjoint(
+                    {family(model) for model in chain(reviewer)}
+                )
         else:
-            assert all(model.startswith("amazon-bedrock/")
-                       for request_id in requests for model in chain(request_id))
+            assert {request_id: chain(request_id) for request_id in requests} == (
+                expected_work_chains
+            )
+
+
+def test_murrue_native_denies_shell_edit_execute_without_other_agent_override():
+    source = (ROOT / "opencode/opencode.jsonc").read_text(encoding="utf-8")
+    uncommented = "\n".join(
+        line for line in source.splitlines() if not line.lstrip().startswith("//")
+    )
+    config = json.loads(re.sub(r",\s*([}\]])", r"\1", uncommented))
+    assert config["agents"]["freedom/murrue"] == {
+        "permissions": [{
+            "action": "execute",
+            "resource": "*",
+            "effect": "deny",
+        }, {
+            "action": "shell",
+            "resource": "*",
+            "effect": "deny",
+        }, {
+            "action": "edit",
+            "resource": "*",
+            "effect": "deny",
+        }],
+    }
 
 
 def test_disabled_personal_subscription_routes_absent():

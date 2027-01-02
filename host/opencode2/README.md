@@ -342,7 +342,7 @@ The reason codes intentionally exclude configuration values and credentials.
 
 ## Host V2 Freedom Agent Library
 
-Freedom `@yohi/freedom@0.8.0` is selected only for Host V2, after the
+Freedom `@yohi/freedom@0.10.0` is selected only for Host V2, after the
 existing server plugins, with OpenCode `2.5.1` (the upstream supported host).
 Use the canonical managed plugin list, not `opencode plugin add`.
 It registers eight agents (`freedom/kira`, `andrew`, `meyrin`, `lacus`,
@@ -355,7 +355,7 @@ Session Preparation and handoff are not enabled (upstream G3 failed).
 No fixed model is configured; the active profile's provider policy remains
 in force. Read-only roles are not an OS sandbox. Later hooks can override
 the guard, so actual co-load and permission behavior must be tested.
-The v0.8.0 GitHub Packages artifact is published. These configuration tests
+The v0.10.0 GitHub Packages artifact is published. These configuration tests
 do not prove artifact retrieval or actual Host V2 / TUI loading. Do not add
 Freedom to the isolated OC2 Sandbox or relax plugin/permission gates to load it.
 
@@ -379,6 +379,10 @@ Only `freedom/kira`, `freedom/andrew`, `freedom/meyrin`, `freedom/athrun`, and
 `reindex`, unknown tools, and other MCP namespaces are not allowlisted.
 The policy does not add Native rules, Shell access, Code Mode, WebSearch,
 WebFetch, Session Preparation, or handoff.
+The tracked OpenCode V2 user config adds an agent-scoped `execute * deny` rule
+for `freedom/murrue`. This is required for the three upstream worktree tools to
+be exposed as direct tools rather than Code Mode; it grants no shell, edit,
+remove, or execute access.
 Murrue's upstream fixed ceiling denies direct edit and shell and restricts
 delegation to the eight Freedom specialists; specialist permissions remain
 separate. The default OpenCode agent is unchanged, and selecting Murrue in the
@@ -399,7 +403,97 @@ permissions. Host/Plugin ordering and simultaneous Justice/Aegis loading
 remain separate runtime checks. Do not enable the policy in the normal
 runtime as part of an isolated test.
 
-Upstream: https://github.com/yohi/freedom/releases/tag/v0.8.0
+### Native Worktree opt-in and model limits
+
+Freedom 0.9.0 introduced the `freedom/murrue.worktree` schema, which remains
+accepted by the APM projection validator at the current 0.10.0 pin. The
+checked-in policy intentionally leaves Murrue's
+override empty. No Owner-approved canonical project list was supplied, and a
+worktree opt-in with an empty project list is invalid upstream. Do not replace
+this with a broad or guessed root. Once a project is approved, register only
+its canonical checkout and `.native-worktrees` placement, verify that the
+directory is ignored, and list every non-built-in plugin exactly as the Host
+reports it. APM declarations are candidates, not proof of the plugins actually
+loaded. A mismatch must leave the three tools unavailable.
+
+For an approved checkout, the project entry candidate is:
+
+```json
+{
+  "root": "<Owner-approved canonical checkout>",
+  "directory": ".native-worktrees"
+}
+```
+
+Confirm the exact non-built-in package identities and versions from the
+running Host before adding `plugins`; do not copy the APM allowlist as if it
+were runtime evidence. Keep the documented Git hook, LFS, `includeIf`,
+partial-clone, PATH and single-Host-process restrictions. On
+`CREATION_UNVERIFIED`, do not retry or remove anything automatically: compare
+both Host and Git worktree lists, perform Owner-directed cleanup, then use the
+documented `recovered` ID path. An unconfirmed move blocks further delegation
+until the session and its children are confirmed at the target.
+
+OpenCode 2.5.1 keeps the session model separate from the selected primary
+agent. Freedom 0.10.0's Murrue definition integrity check permits only the
+Native `permissions` override; adding a `model` or `variant` override changes
+the definition and causes the worktree guard to fail closed. Therefore this
+repository does not claim to pin Murrue to Sol High. The Personal standard
+source declares `openai/gpt-6.2-sol` with `billingRef: chatgpt-pro` and
+`availability: AVAILABLE`; the Work profile declares its Bedrock route with
+`billingRef: work-bedrock` and `availability: UNKNOWN`. These are configuration
+declarations, not checks of credentials, account entitlement, actual billing,
+or the model that executes. ChatGPT Pro does not by itself establish API or
+OCTG entitlement. Do not treat a Justice recommendation as the model actually
+executed.
+
+Personal Justice standard candidates live in `opencode/justice.source.jsonc`.
+While the Owner-reported Claude usage boost remains active, architecture and
+planning prefer Sol → Luna; spec-review and plan-review prefer Sonnet →
+DeepSeek Flash; coding and complex-coding prefer Sonnet → Kimi Code; review
+and final-review prefer Sol → Luna. Mechanical, controller, exploration, and
+library-research remain unchanged. Requirements currently uses Sonnet →
+DeepSeek Flash, following the spec-review chain; unlike the other listed
+unchanged categories, this omits the Sol fallback present at the base revision.
+Candidate ordering is not proof of the model actually executed. Do not switch
+by date.
+
+After the Owner confirms the boost has ended, update the candidates in that
+same source to the post-boost chains: architecture and planning Sol → Luna;
+spec-review and plan-review Sonnet → DeepSeek Flash; coding and complex-coding
+Luna → Kimi Code; review and final-review Sonnet → DeepSeek Flash. Keep
+requirements at Sonnet → DeepSeek Flash and mechanical unchanged. These chains
+keep creation and review fallback families separate, but do not guarantee the
+family actually executed.
+When review is required, Murrue must use the actual implementation model
+(including fallback) to select a review candidate from a different model
+family. If implementation provenance is unknown or no approved different-family
+candidate is available, report `UNKNOWN` or stop for Owner choice rather than
+silently using the same family. No repository router enforces this rule.
+
+Freedom 0.10.0 adds the opt-in `documents` permission for Athrun design
+documents and Lacus plans. Each specialist's explicit Project list is
+independent of Murrue's Native Worktree opt-in. The repository config keeps
+documents disabled until an Owner approves a permanent Project and the complete
+non-built-in Plugin identity list is verified from the running Host; temporary
+integration-test Projects are not allowlisted. Existing-document changes still
+require native approval on every call. This does not make the final write
+atomic: later plugins, Host API callers, and time-of-check/time-of-use races
+remain trust boundaries. Formatter settings must remain effectively disabled;
+if they cannot be confirmed as disabled, Freedom refuses the document
+operation. The actual Host Plugin inventory must be rechecked after any
+Owner-approved sync and restart.
+
+Keep the established role boundary: Murrue coordinates and delegates; Athrun
+authors architecture and, when explicitly opted in, saves its design documents;
+Lacus authors plans and, when explicitly opted in, saves them; Cagalli analyses
+requirements; Kira implements/tests and remains available to save documents
+when the specialist opt-in is absent; Andrew reviews independently; Mu
+diagnoses; Meyrin explores; Erica evaluates evidence. Drafting a design or plan
+is distinct from saving it. Follow any mandatory Superpowers approval or review
+step; do not add extra review rounds or bypass required ones.
+
+Upstream: https://github.com/yohi/freedom/releases/tag/v0.10.0
 
 ## Host V2 Akane and Sibyl
 

@@ -453,7 +453,7 @@ x-opencode:
         diagnostics:
           enabled: true
     "@yohi/freedom":
-      version: "0.8.0"
+      version: "0.10.0"
     "@slkiser/opencode-quota":
       version: "6.7.1"
     "@yohi/akane":
@@ -475,7 +475,7 @@ x-opencode:
       version: "0.6.0"
       options: {}
     "@yohi/herdr-opencode-child-panes":
-      version: "2.4.1"
+      version: "2.5.0"
       options:
         childPanes:
           enabled: true
